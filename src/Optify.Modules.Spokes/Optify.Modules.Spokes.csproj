@@ -2,6 +2,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Optify.Shared\Optify.Shared.csproj" />
+    <ProjectReference Include="..\Optify.Modules.Case\Optify.Modules.Case.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.14" />
   </ItemGroup>
 
   <PropertyGroup>

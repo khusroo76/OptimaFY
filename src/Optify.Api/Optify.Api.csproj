@@ -7,7 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup>
@@ -15,6 +19,7 @@
     <ProjectReference Include="..\Optify.Modules.Case\Optify.Modules.Case.csproj" />
     <ProjectReference Include="..\Optify.Modules.Hub\Optify.Modules.Hub.csproj" />
     <ProjectReference Include="..\Optify.Modules.Spokes\Optify.Modules.Spokes.csproj" />
+    <ProjectReference Include="..\Optify.Modules.Users\Optify.Modules.Users.csproj" />
   </ItemGroup>
 
 </Project>

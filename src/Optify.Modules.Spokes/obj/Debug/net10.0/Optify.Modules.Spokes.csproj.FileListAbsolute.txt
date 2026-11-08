@@ -13,3 +13,6 @@
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/obj/Debug/net10.0/refint/Optify.Modules.Spokes.dll
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/obj/Debug/net10.0/Optify.Modules.Spokes.pdb
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/obj/Debug/net10.0/ref/Optify.Modules.Spokes.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/obj/Debug/net10.0/Optify.Modules.Spokes.sourcelink.json
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/bin/Debug/net10.0/Optify.Modules.Case.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Spokes/bin/Debug/net10.0/Optify.Modules.Case.pdb

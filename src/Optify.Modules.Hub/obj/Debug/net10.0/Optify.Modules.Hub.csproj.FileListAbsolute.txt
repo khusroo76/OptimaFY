@@ -13,3 +13,4 @@
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Hub/obj/Debug/net10.0/refint/Optify.Modules.Hub.dll
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Hub/obj/Debug/net10.0/Optify.Modules.Hub.pdb
 /Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Hub/obj/Debug/net10.0/ref/Optify.Modules.Hub.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Modules.Hub/obj/Debug/net10.0/Optify.Modules.Hub.sourcelink.json
