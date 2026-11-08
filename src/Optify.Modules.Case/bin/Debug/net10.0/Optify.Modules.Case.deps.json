@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Optify.Modules.Case/1.0.0": {
+        "dependencies": {
+          "Optify.Shared": "1.0.0"
+        },
+        "runtime": {
+          "Optify.Modules.Case.dll": {}
+        }
+      },
+      "Optify.Shared/1.0.0": {
+        "runtime": {
+          "Optify.Shared.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Optify.Modules.Case/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Optify.Shared/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

@@ -1,0 +1,11 @@
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/bin/Debug/net10.0/Optify.Shared.deps.json
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/bin/Debug/net10.0/Optify.Shared.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/bin/Debug/net10.0/Optify.Shared.pdb
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.GeneratedMSBuildEditorConfig.editorconfig
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.AssemblyInfoInputs.cache
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.AssemblyInfo.cs
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.csproj.CoreCompileInputs.cache
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/refint/Optify.Shared.dll
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/Optify.Shared.pdb
+/Users/akmalh/Documents/MyWork/My Works/Optimum-KSA/Codes/backoffice/back-office/src/Optify.Shared/obj/Debug/net10.0/ref/Optify.Shared.dll

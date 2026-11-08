@@ -1,0 +1,13 @@
+namespace Optify.Shared.States;
+
+public enum CaseStateId : byte
+{
+    DataValidation = 1,
+    Insufficiency  = 2,
+    Verification   = 3,
+    Reporting      = 4,
+    QA             = 5,
+    Delivered      = 6,
+    SpokeCompleted = 7,
+    SpokeFailed    = 8
+}
