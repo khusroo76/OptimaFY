@@ -11,7 +11,7 @@ public sealed class StateCatalog
         _states = states.ToDictionary(s => s.StateId);
         _transitions = transitions.ToHashSet();
     }
-
+ //
     public StateDefinition Get(byte id) =>
         _states.TryGetValue(id, out var s) ? s : throw new KeyNotFoundException($"State {id} not found");
 
