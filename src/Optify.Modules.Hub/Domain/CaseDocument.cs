@@ -4,6 +4,18 @@ namespace Optify.Modules.Hub.Domain;
 /// A document attached to a case. Uploaded to blob storage; only metadata
 /// is stored here.
 /// </summary>
+
+public enum DocumentType
+{
+    Unknown = 0,
+    LetterOfAuthority = 1, // <-- Mandatory gatekeeper
+    PassportCopy = 2,
+    NationalIdCopy = 3,
+    EducationCertificate = 4,
+    ExperienceLetter = 5
+}
+
+
 public class CaseDocument
 {
     /// <summary>Primary key.</summary>

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Optify.Modules.Users")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f63cb419c55fe7bd7e9872246d6065c6a859df8d")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+55547982193526eedb2d1e3151e7af4e8a1fc5fd")]
 [assembly: System.Reflection.AssemblyProductAttribute("Optify.Modules.Users")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Optify.Modules.Users")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

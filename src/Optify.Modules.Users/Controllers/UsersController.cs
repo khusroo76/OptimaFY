@@ -1,11 +1,15 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Optify.Modules.Users.Services;
+using Optify.Shared.Errors;
+using Optify.Shared.Results;
+
 
 namespace Optify.Modules.Users.Controllers;
 
 /// <summary>
 /// Administrative endpoints for managing users.
+/// All endpoints are POST requests and require the <c>SystemAdmin</c> role.
 /// </summary>
 [ApiController]
 [Route("api/users")]
@@ -25,24 +29,45 @@ public sealed class UsersController : ControllerBase
     }
 
     /// <summary>
-    /// Creates a new user and returns a generated password for their first login.
+    /// Creates a new user and returns a generated password.
     /// </summary>
     /// <param name="request">The user creation payload.</param>
-    /// <returns>The generated password on success.</returns>
-    [HttpPost]
+    [HttpPost("create")]
     public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request)
     {
         var result = await _adminService.CreateUserAsync(request);
-        return result.IsSuccess 
-            ? Ok(new { generatedPassword = result.Value })
-            : BadRequest(new { error = result.Error });
+        
+        if (result.IsSuccess)
+            return Ok(new { generatedPassword = result.Value });
+
+        var errorCode = result.Error?.Contains("exists") == true 
+            ? ErrorCode.DuplicateEmail 
+            : ErrorCode.BusinessError;
+
+        return BadRequest(new ApiErrorResponse
+        {
+            Status = new StatusDto
+            {
+                Success = false,
+                Message = "User creation failed.",
+                Errors = new List<ValidationErrorDto>
+                {
+                    new ValidationErrorDto
+                    {
+                        Code = (int)errorCode,
+                        CodeString = ErrorCodes.GetString(errorCode),
+                        Field = "email",
+                        Message = result.Error ?? "An unexpected error occurred."
+                    }
+                }
+            }
+        });
     }
 
     /// <summary>
-    /// Retrieves a list of all users in the system.
+    /// Retrieves a list of all users.
     /// </summary>
-    /// <returns>A list of user summaries.</returns>
-    [HttpGet]
+    [HttpPost("get-all")]
     public async Task<IActionResult> GetAllUsers()
     {
         var users = await _userService.ListAsync();
@@ -54,51 +79,136 @@ public sealed class UsersController : ControllerBase
     /// </summary>
     /// <param name="id">The user's unique identifier.</param>
     /// <param name="request">The updated details.</param>
-    /// <returns>204 No Content on success.</returns>
-    [HttpPut("{id}")]
+    [HttpPost("{id}/update")]
     public async Task<IActionResult> UpdateUser(string id, [FromBody] UpdateUserRequest request)
     {
         var result = await _adminService.UpdateUserAsync(id, request);
-        return result.IsSuccess ? NoContent() : BadRequest(new { error = result.Error });
+        
+        if (result.IsSuccess) return NoContent();
+
+        return BadRequest(new ApiErrorResponse
+        {
+            Status = new StatusDto
+            {
+                Success = false,
+                Message = "Update failed.",
+                Errors = new List<ValidationErrorDto>
+                {
+                    new ValidationErrorDto
+                    {
+                        Code = (int)ErrorCode.UserNotFound,
+                        CodeString = ErrorCodes.GetString(ErrorCode.UserNotFound),
+                        Field = "id",
+                        Message = result.Error ?? "User not found."
+                    }
+                }
+            }
+        });
     }
 
     /// <summary>
     /// Activates or deactivates a user account.
     /// </summary>
     /// <param name="id">The user's unique identifier.</param>
-    /// <param name="isActive">True to activate, false to deactivate.</param>
-    /// <returns>204 No Content on success.</returns>
-    [HttpPatch("{id}/status")]
-    public async Task<IActionResult> SetStatus(string id, [FromBody] bool isActive)
+    /// <param name="request">The activation status payload.</param>
+    [HttpPost("{id}/status")]
+    public async Task<IActionResult> SetStatus(string id, [FromBody] SetStatusRequest request)
     {
-        var result = await _adminService.SetActivationStatusAsync(id, isActive);
-        return result.IsSuccess ? NoContent() : BadRequest(new { error = result.Error });
+        var result = await _adminService.SetActivationStatusAsync(id, request.IsActive);
+        
+        if (result.IsSuccess) return NoContent();
+
+        return BadRequest(new ApiErrorResponse
+        {
+            Status = new StatusDto
+            {
+                Success = false,
+                Message = "Status update failed.",
+                Errors = new List<ValidationErrorDto>
+                {
+                    new ValidationErrorDto
+                    {
+                        Code = (int)ErrorCode.UserNotFound,
+                        CodeString = ErrorCodes.GetString(ErrorCode.UserNotFound),
+                        Field = "id",
+                        Message = result.Error ?? "User not found."
+                    }
+                }
+            }
+        });
     }
 
     /// <summary>
     /// Resets a user's password and returns a new temporary password.
     /// </summary>
     /// <param name="id">The user's unique identifier.</param>
-    /// <returns>The new temporary password on success.</returns>
     [HttpPost("{id}/reset-password")]
     public async Task<IActionResult> ResetPassword(string id)
     {
         var result = await _adminService.ResetPasswordAsync(id);
-        return result.IsSuccess 
-            ? Ok(new { tempPassword = result.Value }) 
-            : BadRequest(new { error = result.Error });
+        
+        if (result.IsSuccess) 
+            return Ok(new { tempPassword = result.Value });
+
+        return BadRequest(new ApiErrorResponse
+        {
+            Status = new StatusDto
+            {
+                Success = false,
+                Message = "Password reset failed.",
+                Errors = new List<ValidationErrorDto>
+                {
+                    new ValidationErrorDto
+                    {
+                        Code = (int)ErrorCode.UserNotFound,
+                        CodeString = ErrorCodes.GetString(ErrorCode.UserNotFound),
+                        Field = "id",
+                        Message = result.Error ?? "User not found."
+                    }
+                }
+            }
+        });
     }
 
     /// <summary>
     /// Replaces the user's current role with the specified role.
     /// </summary>
     /// <param name="id">The user's unique identifier.</param>
-    /// <param name="role">The new role name.</param>
-    /// <returns>204 No Content on success.</returns>
-    [HttpPut("{id}/role")]
-    public async Task<IActionResult> AssignRole(string id, [FromBody] string role)
+    /// <param name="request">The payload containing the new role name.</param>
+    [HttpPost("{id}/assign-role")]
+    public async Task<IActionResult> AssignRole(string id, [FromBody] AssignRoleRequest request)
     {
-        var result = await _adminService.AssignRoleAsync(id, role);
-        return result.IsSuccess ? NoContent() : BadRequest(new { error = result.Error });
+        var result = await _adminService.AssignRoleAsync(id, request.Role);
+        
+        if (result.IsSuccess) return NoContent();
+
+        var errorCode = result.Error?.Contains("Role") == true 
+            ? ErrorCode.RoleNotFound 
+            : ErrorCode.UserNotFound;
+
+        return BadRequest(new ApiErrorResponse
+        {
+            Status = new StatusDto
+            {
+                Success = false,
+                Message = "Role assignment failed.",
+                Errors = new List<ValidationErrorDto>
+                {
+                    new ValidationErrorDto
+                    {
+                        Code = (int)errorCode,
+                        CodeString = ErrorCodes.GetString(errorCode),
+                        Field = errorCode == ErrorCode.RoleNotFound ? "role" : "id",
+                        Message = result.Error ?? "An unexpected error occurred."
+                    }
+                }
+            }
+        });
     }
 }
+
+/// <summary>Payload for setting a user's activation status.</summary>
+public sealed record SetStatusRequest(bool IsActive);
+
+/// <summary>Payload for assigning a role to a user.</summary>
+public sealed record AssignRoleRequest(string Role);

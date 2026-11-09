@@ -8,6 +8,7 @@ namespace Optify.Modules.Users.Controllers;
 
 /// <summary>
 /// Administrative endpoints for managing roles.
+/// All endpoints are POST requests and require the <c>SystemAdmin</c> role.
 /// </summary>
 [ApiController]
 [Route("api/roles")]
@@ -19,6 +20,7 @@ public sealed class RolesController : ControllerBase
     /// <summary>
     /// Initializes a new instance of the <see cref="RolesController"/> class.
     /// </summary>
+    /// <param name="roleManager">Injected Identity role manager.</param>
     public RolesController(RoleManager<ApplicationRole> roleManager)
     {
         _roleManager = roleManager;
@@ -27,8 +29,10 @@ public sealed class RolesController : ControllerBase
     /// <summary>
     /// Retrieves a list of all roles in the system.
     /// </summary>
-    /// <returns>A list of role details.</returns>
-    [HttpGet]
+    /// <returns>
+    /// <c>200 OK</c> with a list of role details.
+    /// </returns>
+    [HttpPost("get-all")]
     public async Task<IActionResult> GetRoles()
     {
         var roles = await _roleManager.Roles
@@ -41,8 +45,12 @@ public sealed class RolesController : ControllerBase
     /// Creates a new custom role.
     /// </summary>
     /// <param name="request">The role creation payload.</param>
-    /// <returns>The new role ID on success.</returns>
-    [HttpPost]
+    /// <returns>
+    /// <c>200 OK</c> with the new role ID on success.
+    /// <br/>
+    /// <c>400 Bad Request</c> if the role already exists or creation fails.
+    /// </returns>
+    [HttpPost("create")]
     public async Task<IActionResult> CreateRole([FromBody] CreateRoleRequest request)
     {
         if (await _roleManager.RoleExistsAsync(request.Name))
@@ -63,5 +71,11 @@ public sealed class RolesController : ControllerBase
     }
 }
 
+// ============================================================================
+// DATA TRANSFER OBJECTS (DTOs)
+// ============================================================================
+
 /// <summary>Payload for creating a new role.</summary>
+/// <param name="Name">The name of the role (e.g., "Auditor").</param>
+/// <param name="Description">An optional description of the role's purpose.</param>
 public sealed record CreateRoleRequest(string Name, string? Description);
