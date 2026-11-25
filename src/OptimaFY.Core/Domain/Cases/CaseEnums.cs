@@ -1,0 +1,163 @@
+namespace OptimaFY.Core.Domain.Cases;
+
+/// <summary>
+/// Case level stages (BRD v1.3 §4 "Status and Ownership Matrix" + workflow figure).
+/// Values are persisted as TINYINT and must never be renumbered.
+/// </summary>
+public enum CaseStage : byte
+{
+    /// <summary>Applicant submitted the case, not yet assigned.</summary>
+    Submitted = 1,
+
+    /// <summary>System auto-assigned the case to a Validation Agent ("In Progress - Agent Review").</summary>
+    InProgress = 2,
+
+    /// <summary>Insufficiency raised, waiting for the applicant (portal: "Pending (Action Required)").</summary>
+    Pending = 3,
+
+    /// <summary>Applicant submitted corrections, the owner agent is reviewing them.</summary>
+    UnderReview = 4,
+
+    /// <summary>Validation complete, no open insufficiency. Awaiting CSG handover.</summary>
+    Sufficient = 5,
+
+    /// <summary>Handed over to CSG by the Integration engine. Read-only.</summary>
+    SentToCsg = 6,
+
+    /// <summary>Insufficiency fulfilment unsuccessful / 21 working days elapsed. Terminal.</summary>
+    HandedToQa = 7,
+}
+
+/// <summary>
+/// Operational status scoped to a stage (the hub-and-spoke figure's sub-states).
+/// Numeric ranges are grouped per stage so a status can never be confused with another stage's status.
+/// </summary>
+public enum CaseStatusId : byte
+{
+    None = 0,
+
+    // In Progress
+    AgentReview = 1,
+    ParallelChecksRunning = 2,
+    AggregationPending = 3,
+    Aggregated = 4,
+
+    // Pending - mirrors the eight insufficiency statuses (authoritative copy lives in InsuffEngine)
+    InsufficiencyIdentified = 11,
+    RaisedToApplicant = 12,
+    FollowUp1Issued = 13,
+    FollowUp2Issued = 14,
+    ResponseReceived = 15,
+    Resolved = 16,
+    Returned = 17,
+    FulfilmentUnsuccessful = 18,
+
+    // Under Review
+    CorrectionsReceived = 21,
+
+    // Sufficient
+    AwaitingCsgAck = 31,
+}
+
+public enum CaseTransitionTrigger : byte
+{
+    Activate = 1,
+    MarkInsufficient = 2,
+    SubmitCorrections = 3,
+    RejectCorrections = 4,
+    AcceptCorrections = 5,
+    MarkSufficient = 6,
+    SendToCsg = 7,
+    HandToQa = 8,
+}
+
+/// <summary>Who is allowed to drive a transition (BRD §9 permission matrix).</summary>
+public enum CaseActor : byte
+{
+    System = 1,
+    Applicant = 2,
+    ValidationAgent = 3,
+    ImtAgent = 4,
+    TeamLeader = 5,
+    Integration = 6,
+    Admin = 7,
+}
+
+/// <summary>Validation outcome is a field on the case, not a status (BRD §7).</summary>
+public enum ValidationOutcome : byte
+{
+    Unset = 0,
+    Sufficient = 1,
+    Insufficient = 2,
+}
+
+/// <summary>What the applicant sees in the IMS portal.</summary>
+public enum PortalStatus : byte
+{
+    ApplicationInProgress = 1,
+    PendingActionRequired = 2,
+    Closed = 3,
+}
+
+public static class CaseStatusCatalog
+{
+    private static readonly Dictionary<CaseStatusId, CaseStage> StatusToStage = new()
+    {
+        [CaseStatusId.None] = CaseStage.Submitted,
+        [CaseStatusId.AgentReview] = CaseStage.InProgress,
+        [CaseStatusId.ParallelChecksRunning] = CaseStage.InProgress,
+        [CaseStatusId.AggregationPending] = CaseStage.InProgress,
+        [CaseStatusId.Aggregated] = CaseStage.InProgress,
+        [CaseStatusId.InsufficiencyIdentified] = CaseStage.Pending,
+        [CaseStatusId.RaisedToApplicant] = CaseStage.Pending,
+        [CaseStatusId.FollowUp1Issued] = CaseStage.Pending,
+        [CaseStatusId.FollowUp2Issued] = CaseStage.Pending,
+        [CaseStatusId.ResponseReceived] = CaseStage.Pending,
+        [CaseStatusId.Resolved] = CaseStage.Pending,
+        [CaseStatusId.Returned] = CaseStage.Pending,
+        [CaseStatusId.FulfilmentUnsuccessful] = CaseStage.Pending,
+        [CaseStatusId.CorrectionsReceived] = CaseStage.UnderReview,
+        [CaseStatusId.AwaitingCsgAck] = CaseStage.Sufficient,
+    };
+
+    public static CaseStage StageOf(CaseStatusId status) =>
+        StatusToStage.TryGetValue(status, out var stage)
+            ? stage
+            : throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown case status.");
+
+    public static bool IsValidFor(CaseStage stage, CaseStatusId status) =>
+        status == CaseStatusId.None || StageOf(status) == stage;
+
+    public static CaseStatusId DefaultFor(CaseStage stage) => stage switch
+    {
+        CaseStage.Submitted => CaseStatusId.None,
+        CaseStage.InProgress => CaseStatusId.AgentReview,
+        CaseStage.Pending => CaseStatusId.InsufficiencyIdentified,
+        CaseStage.UnderReview => CaseStatusId.CorrectionsReceived,
+        CaseStage.Sufficient => CaseStatusId.AwaitingCsgAck,
+        CaseStage.SentToCsg => CaseStatusId.None,
+        CaseStage.HandedToQa => CaseStatusId.None,
+        _ => CaseStatusId.None,
+    };
+
+    public static PortalStatus ToPortalStatus(CaseStage stage) => stage switch
+    {
+        CaseStage.Pending => PortalStatus.PendingActionRequired,
+        CaseStage.SentToCsg or CaseStage.HandedToQa => PortalStatus.Closed,
+        _ => PortalStatus.ApplicationInProgress,
+    };
+
+    /// <summary>Maps an InsuffEngine status id onto the mirrored case status.</summary>
+    public static CaseStatusId FromInsufficiencyStatus(byte insufficiencyStatus) => insufficiencyStatus switch
+    {
+        1 => CaseStatusId.InsufficiencyIdentified,
+        2 => CaseStatusId.RaisedToApplicant,
+        3 => CaseStatusId.FollowUp1Issued,
+        4 => CaseStatusId.FollowUp2Issued,
+        5 => CaseStatusId.ResponseReceived,
+        6 => CaseStatusId.Resolved,
+        7 => CaseStatusId.Returned,
+        8 => CaseStatusId.FulfilmentUnsuccessful,
+        _ => CaseStatusId.InsufficiencyIdentified,
+    };
+}

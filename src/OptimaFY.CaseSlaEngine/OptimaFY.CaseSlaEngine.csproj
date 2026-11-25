@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>OptimaFY.CaseSlaEngine</RootNamespace>
+    <AssemblyName>OptimaFY.CaseSlaEngine</AssemblyName>
+    <UserSecretsId>optimafy-caseslaengine</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OptimaFY.Core\OptimaFY.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>OptimaFY.InsuffEngine</RootNamespace>
+    <AssemblyName>OptimaFY.InsuffEngine</AssemblyName>
+    <UserSecretsId>optimafy-insuffengine</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OptimaFY.Core\OptimaFY.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+  </ItemGroup>
+
+</Project>

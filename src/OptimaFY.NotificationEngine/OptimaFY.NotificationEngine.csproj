@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>OptimaFY.NotificationEngine</RootNamespace>
+    <AssemblyName>OptimaFY.NotificationEngine</AssemblyName>
+    <UserSecretsId>optimafy-notificationengine</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OptimaFY.Core\OptimaFY.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+  </ItemGroup>
+
+</Project>

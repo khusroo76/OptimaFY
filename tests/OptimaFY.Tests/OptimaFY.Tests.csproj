@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>OptimaFY.Tests</RootNamespace>
+    <AssemblyName>OptimaFY.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OptimaFY.Core\OptimaFY.Core.csproj" />
+    <ProjectReference Include="..\..\src\OptimaFY.CaseEngine\OptimaFY.CaseEngine.csproj" />
+  </ItemGroup>
+
+</Project>

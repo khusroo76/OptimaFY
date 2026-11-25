@@ -1,0 +1,121 @@
+using OptimaFY.Core.Domain.Cases;
+
+namespace OptimaFY.Core.Security;
+
+public sealed class JwtOptions
+{
+    public const string SectionName = "Jwt";
+
+    public string Issuer { get; set; } = "optimafy";
+
+    public string Audience { get; set; } = "optimafy-clients";
+
+    /// <summary>HMAC-SHA256 key; must be at least 32 bytes. Overridden per environment.</summary>
+    public string SigningKey { get; set; } = "optimafy-development-signing-key-0123456789abcdef";
+
+    public int ExpiryMinutes { get; set; } = 480;
+
+    public bool Validate()
+    {
+        return !string.IsNullOrWhiteSpace(Issuer)
+               && !string.IsNullOrWhiteSpace(Audience)
+               && SigningKey.Length >= 32;
+    }
+}
+
+/// <summary>Service-to-service credential used for internal, non user-scoped calls.</summary>
+public sealed class InternalApiKeyOptions
+{
+    public const string SectionName = "InternalAuth";
+
+    public string HeaderName { get; set; } = "X-Internal-Api-Key";
+
+    public string ApiKey { get; set; } = "optimafy-development-internal-key";
+}
+
+/// <summary>
+/// Roles carried by the access token. They mirror the BRD §9 permission matrix one-to-one so a
+/// role maps onto exactly one business actor (<see cref="OptimaFY.Core.Domain.Cases.CaseActor"/>).
+/// </summary>
+public static class Roles
+{
+    public const string Applicant = "applicant";
+    public const string ValidationAgent = "validation_agent";
+    public const string ImtAgent = "imt_agent";
+    public const string TeamLeader = "team_leader";
+    public const string Integration = "integration";
+    public const string Admin = "admin";
+
+    /// <summary>Machine credential; grants service-to-service endpoints only.</summary>
+    public const string Internal = "internal";
+
+    public static readonly string[] All =
+    [
+        Applicant, ValidationAgent, ImtAgent, TeamLeader, Integration, Admin, Internal,
+    ];
+}
+
+public static class Policies
+{
+    /// <summary>Any authenticated business user.</summary>
+    public const string BusinessUser = "policy.business-user";
+
+    /// <summary>Machine-to-machine callers only (internal key or internal role).</summary>
+    public const string InternalService = "policy.internal-service";
+
+    /// <summary>The IMS portal user: submits cases and corrections.</summary>
+    public const string Applicant = "policy.applicant";
+
+    /// <summary>Validation agents and admins: own cases, decide sufficiency, request CSG handover.</summary>
+    public const string ValidationAgent = "policy.validation-agent";
+
+    /// <summary>IMT agents, team leaders and admins: QA desk.</summary>
+    public const string QualityAssurance = "policy.quality-assurance";
+
+    /// <summary>Integration engine credential (machine) or admin.</summary>
+    public const string Integration = "policy.integration";
+
+    /// <summary>Admins only (catalogue and configuration management).</summary>
+    public const string Administrator = "policy.administrator";
+}
+
+public static class AuthSchemes
+{
+    public const string Jwt = "Bearer";
+
+    public const string Internal = "InternalApiKey";
+}
+
+public static class CaseActorRoles
+{
+    /// <summary>Highest privilege wins when a token carries several roles.</summary>
+    public static CaseActor ToActor(IEnumerable<string> roles)
+    {
+        var set = new HashSet<string>(roles, StringComparer.OrdinalIgnoreCase);
+
+        if (set.Contains(Roles.Internal)) return CaseActor.System;
+        if (set.Contains(Roles.Admin)) return CaseActor.Admin;
+        if (set.Contains(Roles.TeamLeader)) return CaseActor.TeamLeader;
+        if (set.Contains(Roles.ImtAgent)) return CaseActor.ImtAgent;
+        if (set.Contains(Roles.ValidationAgent)) return CaseActor.ValidationAgent;
+        if (set.Contains(Roles.Integration)) return CaseActor.Integration;
+        if (set.Contains(Roles.Applicant)) return CaseActor.Applicant;
+
+        return CaseActor.System;
+    }
+
+    public static string ToRole(CaseActor actor) => actor switch
+    {
+        CaseActor.Applicant => Roles.Applicant,
+        CaseActor.ValidationAgent => Roles.ValidationAgent,
+        CaseActor.ImtAgent => Roles.ImtAgent,
+        CaseActor.TeamLeader => Roles.TeamLeader,
+        CaseActor.Integration => Roles.Integration,
+        CaseActor.Admin => Roles.Admin,
+        _ => Roles.Internal,
+    };
+
+    public static bool IsStaff(CaseActor actor) =>
+        actor is CaseActor.ValidationAgent or CaseActor.ImtAgent or CaseActor.TeamLeader
+            or CaseActor.Integration or CaseActor.Admin;
+}

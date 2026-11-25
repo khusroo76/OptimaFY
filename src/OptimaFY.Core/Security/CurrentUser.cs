@@ -1,0 +1,108 @@
+using System.Security.Claims;
+using OptimaFY.Core.Domain.Cases;
+
+namespace OptimaFY.Core.Security;
+
+public static class OptimaFyClaims
+{
+    public const string Subject = "sub";
+
+    public const string Name = "name";
+
+    public const string Role = "role";
+
+    /// <summary>Explicit actor claim; when absent the actor is derived from roles.</summary>
+    public const string Actor = "actor";
+
+    public const string Branch = "branch";
+
+    public const string EmployeeCode = "employee_code";
+}
+
+public interface ICurrentUser
+{
+    Guid SubjectId { get; }
+
+    string SubjectName { get; }
+
+    CaseActor Actor { get; }
+
+    IReadOnlyCollection<string> Roles { get; }
+
+    bool IsInRole(string role);
+
+    bool IsAuthenticated { get; }
+}
+
+public sealed class SystemCurrentUser : ICurrentUser
+{
+    public static readonly SystemCurrentUser Instance = new();
+
+    private SystemCurrentUser()
+    {
+    }
+
+    public Guid SubjectId => Guid.Empty;
+
+    public string SubjectName => "system";
+
+    public CaseActor Actor => CaseActor.System;
+
+    public IReadOnlyCollection<string> Roles { get; } = [Security.Roles.Internal];
+
+    public bool IsInRole(string role) => role == Security.Roles.Internal;
+
+    public bool IsAuthenticated => true;
+}
+
+public sealed class HttpCurrentUser : ICurrentUser
+{
+    public HttpCurrentUser(ClaimsPrincipal? principal)
+    {
+        Principal = principal ?? new ClaimsPrincipal(new ClaimsIdentity());
+    }
+
+    public ClaimsPrincipal Principal { get; }
+
+    public Guid SubjectId
+    {
+        get
+        {
+            var raw = Principal.FindFirst(OptimaFyClaims.Subject)?.Value
+                      ?? Principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
+        }
+    }
+
+    public string SubjectName =>
+        Principal.FindFirst(OptimaFyClaims.Name)?.Value
+        ?? Principal.Identity?.Name
+        ?? string.Empty;
+
+    public CaseActor Actor
+    {
+        get
+        {
+            var explicitActor = Principal.FindFirst(OptimaFyClaims.Actor)?.Value;
+            if (Enum.TryParse<CaseActor>(explicitActor, ignoreCase: true, out var parsed))
+            {
+                return parsed;
+            }
+
+            return CaseActorRoles.ToActor(Roles);
+        }
+    }
+
+    public IReadOnlyCollection<string> Roles =>
+        Principal.FindAll(OptimaFyClaims.Role)
+            .Concat(Principal.FindAll(ClaimTypes.Role))
+            .Select(claim => claim.Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    public bool IsInRole(string role) =>
+        Roles.Contains(role, StringComparer.OrdinalIgnoreCase);
+
+    public bool IsAuthenticated => Principal.Identity?.IsAuthenticated ?? false;
+}

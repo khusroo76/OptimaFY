@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OptimaFY.Core/OptimaFY.Core.csproj" />
+    <Project Path="src/OptimaFY.Gateway/OptimaFY.Gateway.csproj" />
+    <Project Path="src/OptimaFY.IdentityEngine/OptimaFY.IdentityEngine.csproj" />
+    <Project Path="src/OptimaFY.CaseEngine/OptimaFY.CaseEngine.csproj" />
+    <Project Path="src/OptimaFY.SpokeEngine/OptimaFY.SpokeEngine.csproj" />
+    <Project Path="src/OptimaFY.InsuffEngine/OptimaFY.InsuffEngine.csproj" />
+    <Project Path="src/OptimaFY.CaseSlaEngine/OptimaFY.CaseSlaEngine.csproj" />
+    <Project Path="src/OptimaFY.NotificationEngine/OptimaFY.NotificationEngine.csproj" />
+    <Project Path="src/OptimaFY.IntegrationEngine/OptimaFY.IntegrationEngine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OptimaFY.Tests/OptimaFY.Tests.csproj" />
+  </Folder>
+</Solution>

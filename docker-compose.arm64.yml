@@ -1,0 +1,10 @@
+# Apple Silicon overlay: mcr.microsoft.com/mssql/server:2022-latest has no linux/arm64 manifest,
+# so the local stack runs azure-sql-edge instead (same TDS protocol, same tooling).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.arm64.yml up -d
+services:
+  sqlserver:
+    image: mcr.microsoft.com/azure-sql-edge:latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${OPTIMAFY_SA_PASSWORD:-OptimaFY!2026}"
+      MSSQL_PID: Developer

@@ -1,0 +1,12 @@
+**/bin
+**/obj
+**/.vs
+**/.idea
+**/.git
+**/.vscode
+**/*.user
+**/logs
+**/.env
+**/appsettings.Local.json
+**/Dockerfile*
+**/docker-compose*.yml
