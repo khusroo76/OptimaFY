@@ -7,41 +7,13 @@ lifecycle through validation, sufficiency, CSG handover and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
-> **Diagrams.** Every diagram on these pages is Mermaid text inside `::: mermaid` / `:::` delimiters,
+
 > which Azure DevOps renders natively, so the diagrams are diffable and reviewable in the same pull
 > request as the code they describe.
 
 ## Service map
+![OptimaFY.png](/.attachments/OptimaFY-21ab1777-9cbc-47f2-91a6-a5e6ba2d105e.png)
 
-::: mermaid
-graph TB
-    subgraph Clients
-        IMS[IMS portal / Postman]
-    end
-
-    IMS --> GW[Gateway / YARP · :5080]
-
-    GW --> CE[CaseEngine / :5081]
-    GW --> SE[SpokeEngine / :5082]
-    GW --> IE[InsuffEngine / :5083]
-    GW --> SLA[CaseSlaEngine / :5084]
-    GW --> NE[NotificationEngine / :5085]
-    GW --> INT[IntegrationEngine / :5086]
-    GW --> ID[IdentityEngine / :5087]
-
-    CE -->|auto-assign| ID
-    CE -->|commands| K[(Kafka)]
-    K --> SE
-    K --> IE
-    K --> SLA
-    K --> NE
-    K --> INT
-    CE --> BPM[Elsa workflows / optional]
-    BPM -->|internal HTTP| CE
-    BPM -->|internal HTTP| NE
-    BPM -->|internal HTTP| IE
-    INT -->|HMAC-signed webhook| CSG[CSG]
-:::
 
 ## Pages
 
