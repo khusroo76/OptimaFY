@@ -73,6 +73,20 @@ is disabled, and every key in `appsettings.json` is a placeholder overridden by 
 **Done when:** the gateway strips `X-Internal-Api-Key` from inbound public traffic, enforces TLS,
 applies rate limits per client and exposes only the routes a portal needs.
 
+## 9. Read model, reporting and packaging
+
+**Now:** every service owns its write database and serves its own reads; there is no cross-service read
+API, no reporting store and no package assembly. The architecture picture on the
+[home page](Home#service-map) shows `OptimaPI`, a cache / read query database, a Reporting Engine and a
+Package Engine — none of them exist yet.
+
+**Why it was left:** CQRS pays off once read volume or cross-case reporting demand it; adding a
+projection pipeline before that just doubles the moving parts.
+
+**Done when:** `OptimaPI` serves read-only queries from a projection kept current by the same Kafka
+events (`fy.case.events`), the Reporting Engine consumes those events into an analytics store, and the
+Package Engine assembles the document bundle CSG expects — all without a second write path.
+
 ## Priority order
 
 1. Migrations (blocks any real deployment)
@@ -80,3 +94,4 @@ applies rate limits per client and exposes only the routes a portal needs.
 3. Live CSG + email adapters (proves the business outcome)
 4. Elsa runtime (proves the BPM orchestration)
 5. Observability, containers, credential rotation (production readiness)
+6. Read model, reporting and packaging (OptimaPI and friends)

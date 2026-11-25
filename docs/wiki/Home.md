@@ -7,13 +7,26 @@ lifecycle through validation, sufficiency, CSG handover and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
-
-> which Azure DevOps renders natively, so the diagrams are diffable and reviewable in the same pull
-> request as the code they describe.
+> **Diagrams.** The service map below is a committed image under `.attachments/`; every other diagram
+> in this wiki is Mermaid text inside `::: mermaid` / `:::` delimiters, so it renders natively in Azure
+> DevOps and stays reviewable in the same pull request as the code it describes.
 
 ## Service map
-![OptimaFY.png](/.attachments/OptimaFY-21ab1777-9cbc-47f2-91a6-a5e6ba2d105e.png)
 
+![OptimaFY service map: clients call the gateway, which routes to the seven hosts, Kafka and Elsa](/.attachments/service-map.png)
+
+The boxes in that picture map onto this repository as follows: **API Gateway** → `OptimaFY.Gateway`
+(YARP), **OptimaFY Core** → `OptimaFY.CaseEngine` plus the shared `OptimaFY.Core` state machine and
+workflows, **Insuff Engine** → `OptimaFY.InsuffEngine`, **CASE SLA Engine** → `OptimaFY.CaseSlaEngine`,
+**Notification Module** → `OptimaFY.NotificationEngine`, **OptimaWH** → `OptimaFY.IntegrationEngine`
+(CSG handover, OptimaWH push and the signed inbound webhook are one host here).
+
+Two hosts are not drawn because the picture predates them: `OptimaFY.SpokeEngine` (the education,
+employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance,
+assignment lookup). Still target-state only: **OptimaPI** (read-only query API), the **cache / read
+query DB**, **Reporting Engine** and **Package Engine** — tracked in
+[Roadmap and known gaps](10-Roadmap-and-Known-Gaps#9-read-model-reporting-and-packaging). **SCE Portal**
+and **IMS_UI** are front-ends that live outside this repository.
 
 ## Pages
 
@@ -35,7 +48,7 @@ shared `OptimaFY.Core` library.
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 81 xUnit tests, all passing |
+| Tests | 87 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |
