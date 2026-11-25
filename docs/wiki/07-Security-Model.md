@@ -73,7 +73,7 @@ delegates to Entra ID sets `Authority` and drops `SigningKey`.
 `POST /api/integration/csg/webhook` is `AllowAnonymous` because CSG cannot present an OptimaFY token.
 Its credential is an HMAC over the raw request body:
 
-```mermaid
+::: mermaid
 sequenceDiagram
     participant CSG
     participant IE as IntegrationEngine
@@ -86,7 +86,7 @@ sequenceDiagram
     else missing / mismatched
         IE-->>CSG: 401 invalid_signature
     end
-```
+:::
 
 If `Csg:WebhookSecret` is empty the endpoint returns `dependency_unavailable` — it fails **closed**
 rather than accepting unsigned acknowledgements.

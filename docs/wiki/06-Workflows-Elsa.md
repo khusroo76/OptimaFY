@@ -55,8 +55,8 @@ only difference.
 
 ## Case lifecycle shape
 
-```mermaid
-flowchart LR
+::: mermaid
+graph LR
     S([case.activated]) --> P[prefetch spokes]
     P --> D[parallel detection]
     D -->|meter met| H[CSG handover]
@@ -68,7 +68,7 @@ flowchart LR
     W2 -->|no response| U[fulfilment unsuccessful]
     W2 -->|corrections| R[resume validation]
     R --> H
-```
+:::
 
 The workflow calls the services back over HTTP with the internal API key — it never writes to a
 service database. A 4xx on a transition is logged and treated as final (no retry); only transport

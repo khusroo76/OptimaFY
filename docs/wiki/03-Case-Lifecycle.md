@@ -35,7 +35,7 @@ Stage values are persisted as `TINYINT` and **must never be renumbered**.
 
 ## Lifecycle
 
-```mermaid
+::: mermaid
 stateDiagram-v2
     [*] --> Submitted: applicant submits
     Submitted --> InProgress: Activate (auto-assign)
@@ -48,7 +48,7 @@ stateDiagram-v2
     Pending --> HandedToQa: HandToQa
     SentToCsg --> [*]
     HandedToQa --> [*]
-```
+:::
 
 ## Reference numbers
 
@@ -67,7 +67,7 @@ copy, then reports a terminal result back to CaseEngine:
 POST /internal/cases/{caseId}/spokes/{spoke}/result   { "result": "Positive|Negative|NotRequired" }
 ```
 
-```mermaid
+::: mermaid
 sequenceDiagram
     autonumber
     participant CE as CaseEngine
@@ -79,7 +79,7 @@ sequenceDiagram
     SE->>SE: record outcome
     SE->>CE: POST /internal/cases/{id}/spokes/{spoke}/result
     CE->>CE: aggregate
-```
+:::
 
 ## Aggregation
 

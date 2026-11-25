@@ -49,7 +49,7 @@ deployment behind. Anything carried on the wire is a stable contract in `EventEn
 A domain method never publishes directly. It appends an outbox row in the same aggregate change, and
 `OutboxDispatcher<TContext>` publishes afterwards.
 
-```mermaid
+::: mermaid
 sequenceDiagram
     autonumber
     participant S as Application service
@@ -66,7 +66,7 @@ sequenceDiagram
     else broker unavailable
         O->>D: attempt + 1, retry after PollInterval
     end
-```
+:::
 
 | Setting (`Outbox`) | Default | Meaning |
 |---|---|---|

@@ -7,23 +7,28 @@ lifecycle through validation, sufficiency, CSG handover and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
+> **Diagrams.** Every diagram is Mermaid text inside `::: mermaid` / `:::` delimiters, which Azure
+> DevOps renders natively — they stay diffable and need no binary assets. Screenshots and exported
+> images, once supplied, belong in `.attachments/` and are referenced as
+> `![caption](.attachments/<file>.png)`.
+
 ## Service map
 
-```mermaid
-flowchart TB
+::: mermaid
+graph TB
     subgraph Clients
         IMS[IMS portal / Postman]
     end
 
-    IMS --> GW[Gateway<br/>YARP · :5080]
+    IMS --> GW[Gateway / YARP · :5080]
 
-    GW --> CE[CaseEngine<br/>:5081]
-    GW --> SE[SpokeEngine<br/>:5082]
-    GW --> IE[InsuffEngine<br/>:5083]
-    GW --> SLA[CaseSlaEngine<br/>:5084]
-    GW --> NE[NotificationEngine<br/>:5085]
-    GW --> INT[IntegrationEngine<br/>:5086]
-    GW --> ID[IdentityEngine<br/>:5087]
+    GW --> CE[CaseEngine / :5081]
+    GW --> SE[SpokeEngine / :5082]
+    GW --> IE[InsuffEngine / :5083]
+    GW --> SLA[CaseSlaEngine / :5084]
+    GW --> NE[NotificationEngine / :5085]
+    GW --> INT[IntegrationEngine / :5086]
+    GW --> ID[IdentityEngine / :5087]
 
     CE -->|auto-assign| ID
     CE -->|commands| K[(Kafka)]
@@ -32,12 +37,12 @@ flowchart TB
     K --> SLA
     K --> NE
     K --> INT
-    CE --> BPM[Elsa workflows<br/>optional]
+    CE --> BPM[Elsa workflows / optional]
     BPM -->|internal HTTP| CE
     BPM -->|internal HTTP| NE
     BPM -->|internal HTTP| IE
     INT -->|HMAC-signed webhook| CSG[CSG]
-```
+:::
 
 ## Pages
 

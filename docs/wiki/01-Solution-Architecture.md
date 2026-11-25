@@ -17,16 +17,16 @@
 
 ## Layering inside a service
 
-```mermaid
-flowchart LR
-    EP[Endpoints<br/>minimal APIs] --> APP[Application<br/>services]
-    APP --> DOM[Domain<br/>aggregates + state machine]
+::: mermaid
+graph LR
+    EP[Endpoints / minimal APIs] --> APP[Application / services]
+    APP --> DOM[Domain / aggregates + state machine]
     APP --> DB[(DbContext)]
     APP --> BUS[IEventBus / outbox]
-    CON[Consumers<br/>KafkaConsumerBase] --> APP
-    DB --> OUT[OutboxDispatcher<br/>hosted service]
+    CON[Consumers / KafkaConsumerBase] --> APP
+    DB --> OUT[OutboxDispatcher / hosted service]
     OUT --> BUS
-```
+:::
 
 Rules:
 
@@ -40,20 +40,20 @@ Rules:
 
 ## What `OptimaFY.Core` owns
 
-```mermaid
-flowchart TB
+::: mermaid
+graph TB
     subgraph Core
-        C1[Common<br/>Result / Error / ErrorCodes]
-        C2[Domain<br/>CaseFile, Insufficiency, SpokeCheck]
-        C3[StateMachine<br/>transitions + aggregation]
-        C4[Persistence<br/>ServiceDbContext, outbox, inbox]
-        C5[Messaging<br/>Kafka + in-memory bus]
-        C6[Security<br/>roles, policies, current user]
-        C7[Web<br/>pipeline, ApiResponse, Swagger]
-        C8[Workflows<br/>Elsa or no-op]
-        C9[Time<br/>clock, working days]
+        C1[Common / Result / Error / ErrorCodes]
+        C2[Domain / CaseFile, Insufficiency, SpokeCheck]
+        C3[StateMachine / transitions + aggregation]
+        C4[Persistence / ServiceDbContext, outbox, inbox]
+        C5[Messaging / Kafka + in-memory bus]
+        C6[Security / roles, policies, current user]
+        C7[Web / pipeline, ApiResponse, Swagger]
+        C8[Workflows / Elsa or no-op]
+        C9[Time / clock, working days]
     end
-```
+:::
 
 Everything in Core is registered by two calls:
 
@@ -68,7 +68,7 @@ deployment step.
 
 ## Request flow
 
-```mermaid
+::: mermaid
 sequenceDiagram
     autonumber
     participant C as Client
@@ -90,7 +90,7 @@ sequenceDiagram
     O->>D: poll unpublished outbox rows
     O->>K: publish fy.case.events
     O->>D: mark published
-```
+:::
 
 The HTTP response never waits for the broker: publication is a background concern with its own
 retry loop. The reverse holds for consumers — an event is only acknowledged after the inbox row,

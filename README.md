@@ -53,6 +53,31 @@ docker-compose.yml          SQL Server 2022 + Kafka + Kafka UI
 docker-compose.arm64.yml    azure-sql-edge override for Apple Silicon
 ```
 
+## Publishing the wiki
+
+`docs/wiki` is a **code wiki** source folder: it is plain markdown on the branch, so the wiki is
+versioned with the code it documents.
+
+1. Azure DevOps → **Project settings** → **Overview** → **Wiki** → **Publish code as wiki**.
+2. Repository: `Backend`; branch: `feature/optimafy-microservices`; folder: `/docs/wiki`.
+3. Name the wiki `Backend` and publish. Page order comes from `docs/wiki/.order`; `Home.md` is the
+   landing page.
+4. Later edits made in the wiki UI are committed back to that branch, so a `git pull` keeps the
+   working copy in sync.
+
+Diagram syntax is the one Azure DevOps renders natively:
+
+```
+::: mermaid
+graph LR
+    Applicant --> CaseEngine
+:::
+```
+
+Images (screenshots, exported diagrams) go into `docs/wiki/.attachments/` and are referenced
+relatively — `.attachments/<file>.png` — so they travel with the page. None are committed today: the
+diagrams are Mermaid, which keeps them diffable and avoids binary assets.
+
 ## Status
 
 - Build clean, 87 tests passing.
