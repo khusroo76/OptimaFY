@@ -19,9 +19,12 @@ builder.Services.AddOptimaFyDatabase<IdentityDbContext>(
     typeof(IdentityDbContext).Assembly.GetName().Name);
 
 builder.Services.AddOptions<JwtOptions>().Bind(builder.Configuration.GetSection(JwtOptions.SectionName));
+builder.Services.AddOptions<IdentityBootstrapOptions>()
+    .Bind(builder.Configuration.GetSection(IdentityBootstrapOptions.SectionName));
 
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AgentDirectory>();
+builder.Services.AddHostedService<IdentityBootstrap>();
 
 var app = builder.Build();
 

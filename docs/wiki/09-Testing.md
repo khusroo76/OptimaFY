@@ -1,0 +1,47 @@
+# Testing
+
+```bash
+dotnet test tests/OptimaFY.Tests          # 87 tests, all green
+dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
+```
+
+The suite is plain xUnit with `Microsoft.EntityFrameworkCore.InMemory`. There is no test host, no
+containers, no broker: every test is a few milliseconds and can run on every save.
+
+## What is covered
+
+| Area | Files | Assertions worth knowing |
+|---|---|---|
+| State machine | `StateMachine/CaseStateMachineTests` | Every legal transition; actor, reason and owner refusals; terminal stages accept nothing |
+| Aggregation | `StateMachine/CaseAggregationTests`, `Cases/CaseFileAggregationTests` | Any negative spoke ⇒ negative report; `NotRequired` handling; aggregation refused while a check is open |
+| Lifecycle | `Cases/CaseFileLifecycleTests` | Stage/status pairings, insufficiency loop, correction rejection keeps the remaining window |
+| Application service | `Cases/CaseServiceTests` | Submit, auto-assign, outbox rows, spoke activation (3 checks + 3 commands), aggregation, `ChecksNotTerminal`, `NotFound`, per-day reference sequencing |
+| Insufficiency plan | `Domain/InsufficiencyPlanTests` | Attempt schedule, follow-up numbering, escalation to unsuccessful |
+| Working time | `Time/WorkingDayCalendarTests`, `Time/WorkingTimeClockTests` | Weekends and holidays skipped, business hours respected |
+| Workflow timeline | `Workflows/WorkflowTimelineTests` | Padded calendar delays stay inside the BRD working-day window |
+| Registration | `Workflows/WorkflowRegistrationTests`, `Messaging/MessageBusRegistrationTests` | Elsa on/off descriptors; in-process bus selection and its startup notice |
+| Identity bootstrap | `Identity/IdentityBootstrapTests` | One administrator for an empty roster, nothing when the roster is populated, `Enabled=false` respected |
+
+`CaseServiceTests` deserves a note: it runs the real `CaseDbContext` model on the in-memory provider,
+so it doubles as an aggregate-mapping test — owned spoke checks, enum conversions and outbox enqueue
+are all exercised, not mocked away.
+
+## What is deliberately not covered
+
+| Gap | Why | Where it is handled |
+|---|---|---|
+| Elsa runtime execution | Resolving the orchestrator boots the whole engine and needs a BPM database | `WorkflowRegistrationTests` asserts the descriptor only; runtime is an integration concern |
+| Kafka round trips | Needs a broker | `InMemoryEventBus` exercises the same `IEventBus` contract |
+| HTTP endpoints end to end | Needs hosts and a database | `scripts/smoke.sh` covers the happy path against real SQL Server |
+| SQL Server specific behaviour | Tests use the in-memory provider | Migrations and indexes are verified when the schema is created |
+| Email / CSG delivery | Both are seams (`IEmailSender`, CSG gateway) | Replaced by fakes in tests; live providers are a deployment step |
+
+## Conventions
+
+- One behaviour per test, named as a sentence: `Aggregation_is_refused_while_a_spoke_is_open`.
+- Arrange helpers at the top of the class (`Create`, `Request`, `Configuration`), `[Fact]` methods
+  below — no shared mutable state between tests.
+- Fixed clock (`FixedSystemClock`) instead of `DateTimeOffset.UtcNow`; every date-sensitive assertion
+  is deterministic.
+- A test asserts a business rule, not an implementation detail: if a test has to change when a private
+  method is renamed, it is testing the wrong thing.

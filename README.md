@@ -1,0 +1,61 @@
+# OptimaFY Backend
+
+Case-management backend for the OptimaFY / IMS programme: seven ASP.NET Core (.NET 10) hosts on a
+shared `OptimaFY.Core` library, with Kafka messaging, an outbox/inbox pattern and optional Elsa 3
+orchestration.
+
+| Host | Port | Responsibility |
+|---|---|---|
+| `OptimaFY.Gateway` | 5080 | YARP reverse proxy, `/gateway/routes` |
+| `OptimaFY.CaseEngine` | 5081 | Case aggregate, state machine, spoke projection, assignment |
+| `OptimaFY.SpokeEngine` | 5082 | Education / employment / certification checks |
+| `OptimaFY.InsuffEngine` | 5083 | Insufficient-information loop |
+| `OptimaFY.CaseSlaEngine` | 5084 | SLA clocks and breach sweep |
+| `OptimaFY.NotificationEngine` | 5085 | Notification persistence and dispatch |
+| `OptimaFY.IntegrationEngine` | 5086 | CSG handover and signed webhook |
+
+## Quick start
+
+```bash
+./scripts/dev-up.sh                                   # SQL Server :14334, Kafka :29092
+dotnet build OptimaFY.slnx
+dotnet run --project src/OptimaFY.IdentityEngine --urls http://localhost:5087
+dotnet run --project src/OptimaFY.CaseEngine     --urls http://localhost:5081
+./scripts/smoke.sh                                    # full lifecycle
+dotnet test tests/OptimaFY.Tests                       # 87 tests
+```
+
+## Documentation
+
+The wiki (`docs/wiki` in this repository) is the source of truth for the design:
+
+| Page | Content |
+|---|---|
+| [Solution architecture](docs/wiki/01-Solution-Architecture.md) | Projects, layering, Core responsibilities |
+| [Getting started](docs/wiki/02-Getting-Started.md) | Infrastructure, run order, first token, smoke test |
+| [Case lifecycle](docs/wiki/03-Case-Lifecycle.md) | Stages, transitions, aggregation, insufficiencies, SLA |
+| [API reference](docs/wiki/04-API-Reference.md) | Endpoints, policies, payloads |
+| [Messaging and outbox](docs/wiki/05-Messaging-and-Outbox.md) | Topics, event types, exactly-once effects |
+| [Workflows (Elsa)](docs/wiki/06-Workflows-Elsa.md) | Optional BPM orchestration and timeline rules |
+| [Security model](docs/wiki/07-Security-Model.md) | Roles, policies, JWT, internal key, CSG HMAC |
+| [Operations](docs/wiki/08-Operations.md) | Health probes, configuration, schema creation |
+| [Testing](docs/wiki/09-Testing.md) | Coverage, gaps, conventions |
+| [Roadmap](docs/wiki/10-Roadmap-and-Known-Gaps.md) | Migrations, live adapters, observability |
+
+## Repository layout
+
+```
+src/            seven hosts + OptimaFY.Core
+tests/          OptimaFY.Tests (xUnit)
+docs/wiki/      wiki pages (published to the Azure DevOps wiki)
+scripts/        dev-up.sh, smoke.sh
+docker-compose.yml          SQL Server 2022 + Kafka + Kafka UI
+docker-compose.arm64.yml    azure-sql-edge override for Apple Silicon
+```
+
+## Status
+
+- Build clean, 87 tests passing.
+- Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
+  see the roadmap.
+- Kafka and Elsa are optional switches; the suite runs without either.

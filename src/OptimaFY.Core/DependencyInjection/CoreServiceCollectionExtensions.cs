@@ -33,6 +33,7 @@ public static class CoreServiceCollectionExtensions
         if (UseInMemoryBus(configuration))
         {
             services.AddSingleton<IEventBus, InMemoryEventBus>();
+            services.AddHostedService<InMemoryBusNotice>();
         }
         else
         {

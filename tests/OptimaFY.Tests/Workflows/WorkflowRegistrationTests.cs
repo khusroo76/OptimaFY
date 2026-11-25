@@ -24,7 +24,7 @@ public sealed class WorkflowRegistrationTests
     }
 
     [Fact]
-    public void Disabled_workflows_register_the_noop_orchestrator()
+    public async Task Disabled_workflows_register_the_noop_orchestrator()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -35,7 +35,7 @@ public sealed class WorkflowRegistrationTests
 
         Assert.IsType<NoOpWorkflowOrchestrator>(orchestrator);
         Assert.False(orchestrator.IsEnabled);
-        Assert.Null(orchestrator.StartAsync("optimafy-case-lifecycle").GetAwaiter().GetResult());
+        Assert.Null(await orchestrator.StartAsync("optimafy-case-lifecycle"));
     }
 
     [Fact]

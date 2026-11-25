@@ -1,0 +1,127 @@
+# Getting started
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| .NET SDK | 10.0 | pinned by `global.json` |
+| Docker | any recent | SQL Server (or `azure-sql-edge` on Apple Silicon) |
+| Bash + curl + python3 | — | used by `scripts/dev-up.sh` and `scripts/smoke.sh` |
+
+No Kafka installation is required for local work: `Kafka:Enabled=false` runs the suite on an
+in-process bus (see the caveat below).
+
+## 1. Infrastructure
+
+```bash
+./scripts/dev-up.sh                 # SQL Server on localhost,14334 + Kafka on localhost:29092
+./scripts/dev-up.sh --down          # stop, keep volumes
+./scripts/dev-up.sh --reset         # stop and delete volumes
+```
+
+The script picks `docker-compose.arm64.yml` automatically on Apple Silicon. Doing it by hand:
+
+```bash
+docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.arm64.yml up -d   # arm64
+```
+
+| Endpoint | Value |
+|---|---|
+| SQL Server | `Server=localhost,14334` — `sa` / `OptimaFY!2026` |
+| Kafka (host listener) | `localhost:29092` |
+| Kafka UI | <http://localhost:8090> |
+
+The password can be overridden with `OPTIMAFY_SA_PASSWORD`; if you do, update the
+`ConnectionStrings` in the service `appsettings.json` files too.
+
+## 2. Run the hosts
+
+```bash
+dotnet build OptimaFY.slnx
+
+dotnet run --project src/OptimaFY.IdentityEngine   --urls http://localhost:5087
+dotnet run --project src/OptimaFY.CaseEngine       --urls http://localhost:5081
+dotnet run --project src/OptimaFY.SpokeEngine      --urls http://localhost:5082
+dotnet run --project src/OptimaFY.InsuffEngine     --urls http://localhost:5083
+dotnet run --project src/OptimaFY.CaseSlaEngine    --urls http://localhost:5084
+dotnet run --project src/OptimaFY.NotificationEngine --urls http://localhost:5085
+dotnet run --project src/OptimaFY.IntegrationEngine  --urls http://localhost:5086
+dotnet run --project src/OptimaFY.Gateway          --urls http://localhost:5080
+```
+
+Pass `--urls` explicitly: a port may already be taken on a developer laptop (for example another
+app listening on 5081). Every host also honours `ASPNETCORE_URLS`.
+
+| Service | Port | Swagger |
+|---|---|---|
+| Gateway | 5080 | `/swagger/v1/swagger.json` (routes at `/gateway/routes`) |
+| CaseEngine | 5081 | `/swagger` |
+| SpokeEngine | 5082 | `/swagger` |
+| InsuffEngine | 5083 | `/swagger` |
+| CaseSlaEngine | 5084 | `/swagger` |
+| NotificationEngine | 5085 | `/swagger` |
+| IntegrationEngine | 5086 | `/swagger` |
+| IdentityEngine | 5087 | `/swagger` |
+
+## 3. Database schemas
+
+`Database:EnsureCreated=true` (the default in `appsettings.json`) makes each host create its schema
+on startup through `DatabaseInitializer<TContext>`.
+
+- A failure never stops the host: it is logged as a warning and `/health/ready` reports the
+  database check as unhealthy.
+- This is a **local convenience only**. A deployed environment must run EF migrations instead —
+  see [Operations](08-Operations#schema-creation).
+
+## 4. First token
+
+The roster starts empty and registering agents requires the administrator role, so
+IdentityEngine seeds one administrator (`Identity:Bootstrap`):
+
+```json
+"Identity": {
+  "Bootstrap": {
+    "Enabled": true,
+    "EmployeeCode": "EMP-1001",
+    "Email": "admin@optimafy.local",
+    "FullName": "OptimaFY Administrator",
+    "Branch": "HQ"
+  }
+}
+```
+
+```bash
+curl -s -X POST http://localhost:5087/api/auth/agent-token \
+  -H 'Content-Type: application/json' \
+  -d '{"employeeCode":"EMP-1001"}'
+```
+
+The response is `{ "success": true, "value": { "accessToken": "...", "roles": ["admin"], ... } }`.
+Disable the section once real staff are registered: the seeded code can mint an administrator token
+for as long as it exists.
+
+## 5. Smoke test
+
+With IdentityEngine and CaseEngine running:
+
+```bash
+./scripts/smoke.sh                              # default ports
+CASE=http://localhost:5099 ./scripts/smoke.sh   # alternate port
+```
+
+The script walks the whole lifecycle: applicant token → submit → activate → three spoke results →
+aggregate → `MarkSufficient` → `SendToCsg`.
+
+> **In-memory bus caveat.** With `Kafka:Enabled=false` (or `Messaging:UseInMemory=true`) the bus is
+> process-local, so commands addressed to another service (for example the CSG handover command that
+> CaseEngine publishes for IntegrationEngine) never arrive. Every host logs a warning at startup.
+> Run Kafka and set `Kafka:Enabled=true` to exercise cross-service flows end to end.
+
+## 6. Tests
+
+```bash
+dotnet test tests/OptimaFY.Tests
+```
+
+Expected today: **87 passed**. See [Testing](09-Testing).
