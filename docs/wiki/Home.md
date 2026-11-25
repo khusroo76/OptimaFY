@@ -7,10 +7,9 @@ lifecycle through validation, sufficiency, CSG handover and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
-> **Diagrams.** Every diagram is Mermaid text inside `::: mermaid` / `:::` delimiters, which Azure
-> DevOps renders natively — they stay diffable and need no binary assets. Screenshots and exported
-> images, once supplied, belong in `.attachments/` and are referenced as
-> `![caption](.attachments/<file>.png)`.
+> **Diagrams.** Every diagram on these pages is Mermaid text inside `::: mermaid` / `:::` delimiters,
+> which Azure DevOps renders natively, so the diagrams are diffable and reviewable in the same pull
+> request as the code they describe.
 
 ## Service map
 

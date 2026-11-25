@@ -74,9 +74,7 @@ graph LR
 :::
 ```
 
-Images (screenshots, exported diagrams) go into `docs/wiki/.attachments/` and are referenced
-relatively — `.attachments/<file>.png` — so they travel with the page. None are committed today: the
-diagrams are Mermaid, which keeps them diffable and avoids binary assets.
+Every diagram in the wiki is Mermaid text, so there are no binary assets to review or keep in sync.
 
 ## Status
 
