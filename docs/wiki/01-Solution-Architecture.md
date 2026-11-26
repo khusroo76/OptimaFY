@@ -7,9 +7,9 @@
 | `OptimaFY.Core` | class library | Domain model, persistence primitives, messaging, security, web pipeline, workflows |
 | `OptimaFY.CaseEngine` | web host | Case aggregate, state machine, spoke projection, assignment |
 | `OptimaFY.SpokeEngine` | web host | Education / employment / certification checks (hub-and-spoke) |
-| `OptimaFY.InsuffEngine` | web host | Insufficient-information loop: attempts, follow-ups, escalation |
+| `OptimaFY.InsuffEngine` | web host | Insufficient-information loop: per-customer response window, live clock, seven follow-up attempts (email/SMS/WhatsApp delegated to NotificationEngine, calls made by IMT agents), evidence, QA handover |
 | `OptimaFY.CaseSlaEngine` | web host | SLA clocks per case and per stage, breach sweep |
-| `OptimaFY.NotificationEngine` | web host | Notification persistence and dispatch with retry |
+| `OptimaFY.NotificationEngine` | web host | Template-driven notifications: resolve the type, render, persist, dispatch, retry |
 | `OptimaFY.IntegrationEngine` | web host | CSG handover, OptimaWH push, inbound webhook |
 | `OptimaFY.IdentityEngine` | web host | Agent/applicant roster, token issuance, assignment lookup |
 | `OptimaFY.Gateway` | web host | YARP reverse proxy and route introspection |
@@ -65,6 +65,30 @@ builder.Services.AddOptimaFyDatabase<CaseDbContext>(builder.Configuration, "Case
 `AddOptimaFyDatabase` wires the context, the health check, the schema bootstrap and the
 per-service `OutboxDispatcher<TContext>`; publishing the outbox is therefore never a separate
 deployment step.
+
+## The insufficiency loop
+
+The follow-up plan (BRD §6) is the one flow where a domain decision ends up in another module:
+
+::: mermaid
+graph LR
+    SW[InsufficiencySweeper] --> APP[InsufficiencyService]
+    APP --> DOM[Insufficiency aggregate]
+    APP -->|notification.requested| OB[(Outbox)]
+    OB --> NE[NotificationEngine]
+    NE -->|notification.sent / failed| CONS[NotificationEventsConsumer]
+    CONS --> APP
+    AGENT[IMT agent] -->|call-attempts + evidence| APP
+    APP --> FS[(Evidence store)]
+:::
+
+InsuffEngine owns *when* a follow-up happens and *what* was recorded; the communication module owns
+the wording, the template and the transport. A planned email/SMS/WhatsApp attempt is written to the
+outbox in the same transaction that records the plan, and the outcome arrives back as
+`notification.sent` / `notification.failed`. Telephone calls have no transport — an IMT agent records
+them with evidence through the API. The behaviour is documented in
+[Case lifecycle](03-Case-Lifecycle#the-follow-up-log) and
+[Messaging](05-Messaging-and-Outbox#follow-up-notifications-insuffengine-notificationengine).
 
 ## Request flow
 

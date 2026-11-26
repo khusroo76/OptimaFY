@@ -31,12 +31,14 @@ public static class EventTypes
     public const string InsufficiencyRaised = "insuff.raised";
     public const string InsufficiencyStatusChanged = "insuff.status-changed";
     public const string InsufficiencyAttemptScheduled = "insuff.attempt-scheduled";
+    public const string InsufficiencyAttemptDue = "insuff.attempt-due";
     public const string InsufficiencyAttemptRecorded = "insuff.attempt-recorded";
     public const string InsufficiencySlaBandChanged = "insuff.sla-band-changed";
     public const string InsufficiencyWindowExpired = "insuff.window-expired";
     public const string InsufficiencyResolved = "insuff.resolved";
     public const string InsufficiencyReturned = "insuff.returned";
     public const string InsufficiencyUnsuccessful = "insuff.fulfilment-unsuccessful";
+    public const string InsufficiencyHandedToQa = "insuff.handed-to-qa";
 
     // SLA (fy.sla.events)
     public const string SlaStarted = "sla.started";
@@ -93,6 +95,9 @@ public static class ConsumerGroups
     public const string Case = "fy-case";
     public const string Spoke = "fy-spoke";
     public const string Insuff = "fy-insuff";
+
+    /// <summary>The insuff engine's second feed: provider outcomes coming back from the communication module.</summary>
+    public const string InsuffNotifications = "fy-insuff-notifications";
     public const string Sla = "fy-sla";
     public const string Notification = "fy-notification";
     public const string Integration = "fy-integration";

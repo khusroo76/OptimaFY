@@ -24,6 +24,6 @@ public static class WorkflowTimeline
 
         var next = Domain.Insufficiency.InsufficiencyPlan.For(attemptNumber + 1);
 
-        return DelayForWorkingDays(next.OffsetWorkingDays);
+        return DelayForWorkingDays(next.DelayWorkingDays);
     }
 }

@@ -23,8 +23,8 @@ process boundary, so when it is selected the host logs a warning at startup
 | `fy.spoke.events` | SpokeEngine | CaseEngine |
 | `fy.insuff.events` | InsuffEngine | CaseEngine, NotificationEngine |
 | `fy.sla.events` | CaseSlaEngine | NotificationEngine |
-| `fy.notification.commands` | CaseEngine, anyone | NotificationEngine |
-| `fy.notification.events` | NotificationEngine | audit / reporting |
+| `fy.notification.commands` | CaseEngine, SpokeEngine, InsuffEngine, anyone | NotificationEngine |
+| `fy.notification.events` | NotificationEngine | InsuffEngine (follow-up outcomes), audit / reporting |
 | `fy.integration.commands` | CaseEngine | IntegrationEngine |
 | `fy.integration.events` | IntegrationEngine | CaseEngine, NotificationEngine |
 | `fy.identity.events` | IdentityEngine | CaseEngine (agent caseload projection) |
@@ -43,6 +43,67 @@ deployment behind. Anything carried on the wire is a stable contract in `EventEn
 { "messageId": "…", "eventType": "case.activated", "occurredAt": "2026-03-02T09:00:00Z",
   "correlationId": "…", "causationId": "…", "topic": "fy.case.events", "payload": { } }
 ```
+
+### `fy.insuff.events`
+
+| Event type | When | Payload highlights |
+|---|---|---|
+| `insuff.raised` | A gap was raised (idempotent per case) | case, insufficiency, customer, type, band, clock state |
+| `insuff.status-changed` | Any status change (nine statuses, including `HandedToQa`) | status, band, clock state, elapsed/remaining working days |
+| `insuff.attempt-scheduled` | The next contact attempt was queued | attempt number, channel, due date, attempts remaining |
+| `insuff.attempt-due` | The sweeper saw a due attempt (once per attempt) | attempt number, channel, due date, remaining working days |
+| `insuff.attempt-recorded` | An agent recorded the outcome (or the provider did) | attempt number, channel, outcome, attempts remaining |
+| `insuff.sla-band-changed` | The traffic-light band moved | previous/current band, remaining time |
+| `insuff.window-expired` | The response window elapsed → QA | window end, elapsed working days |
+| `insuff.handed-to-qa` | The window elapsed: the insufficiency is `HandedToQa` (BRD §6.5) | status, window end, attempts made |
+| `insuff.resolved`, `insuff.returned`, `insuff.fulfilment-unsuccessful` | Terminal outcomes | status, resolved at |
+
+`insuff.attempt-due` is published once per attempt (`LastNotifiedAttemptNumber` on the aggregate), so
+a five-minute sweep cannot flood NotificationEngine with reminders.
+
+```json
+{ "caseId": "…", "insufficiencyId": "…", "customerId": "acme", "type": 1, "status": 2,
+  "band": 1, "clockState": 1, "elapsedWorkingDays": 10.5, "remainingWorkingDays": 10.5,
+  "attemptCount": 2, "nextAttemptDueAt": "2026-03-12T08:00:00Z",
+  "windowEndsAt": "2026-04-01T08:00:00Z", "reason": "Bank statement missing" }
+```
+
+### `notification.requested`
+
+The only command NotificationEngine consumes. A producer names the notification **type** and supplies
+the facts; the wording lives in the template store, so changing an email never means redeploying a
+producer:
+
+```json
+{ "caseId": "…", "recipientId": "applicant-42", "recipient": "katherine@example.com",
+  "channel": 1, "templateKey": "case.submitted", "locale": "en",
+  "data": { "referenceNumber": "FY-260302-0001", "applicantName": "Katherine Johnson" } }
+```
+
+The engine answers on `fy.notification.events` with `notification.sent` or `notification.failed`, and
+`payload.templateId` says which wording produced the text (see
+[API Reference](04-API-Reference) for the resolution rules).
+
+### Follow-up notifications (InsuffEngine ⇄ NotificationEngine)
+
+InsuffEngine is a producer on `fy.notification.commands` and a consumer of `fy.notification.events`
+(consumer group `fy-insuff-notifications`). The two directions are deliberately asymmetrical:
+
+| Direction | Event | What it carries |
+|---|---|---|
+| InsuffEngine → NotificationEngine | `notification.requested` | `case.insufficiency-raised` (email **and** SMS), `insufficiency.attempt-N` (one per planned attempt), `case.corrections-rejected`, `insuff.window-expired` |
+| NotificationEngine → InsuffEngine | `notification.sent` / `notification.failed` | the outcome of an `insufficiency.attempt-N` message |
+
+`Channel` uses the notification values — `1` email, `2` SMS, `3` in-app, `4` WhatsApp — so a plan step of
+WhatsApp is a `channel: 4` request with a `insufficiency.attempt-7` template key. The attempt number is
+recovered from the template key by the consumer, which is why **the `insufficiency.attempt-N` naming is
+a contract**: renaming it silently stops the follow-up log from being closed.
+
+The command is written into the outbox in the same transaction as the attempt, so there is no window in
+which an attempt exists but was never handed to the communication module. Only a final outcome settles
+it: a first `notification.failed` (status `Failed`) is the module's own retry and is ignored by
+InsuffEngine, while an abandoned message closes the attempt as `DeliveryFailed` and schedules the next
+one. Duplicate delivery is harmless — the log row is keyed by attempt number and provider message id.
 
 ## The outbox
 

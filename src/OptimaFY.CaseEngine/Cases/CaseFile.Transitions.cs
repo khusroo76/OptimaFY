@@ -45,7 +45,8 @@ public sealed partial class CaseFile
         MoveTo(CaseStage.Pending, CaseStatusId.RaisedToApplicant, now);
 
         Raise(Topics.CaseEvents, EventTypes.CaseInsufficiencyMarked,
-            new CaseInsufficiencyPayload(Id, reason, OwnerAgentId, now));
+            new CaseInsufficiencyPayload(
+                Id, reason, OwnerAgentId, now, CustomerId, ApplicantEmail, ApplicantPhone, ApplicantName));
 
         return Result.Ok();
     }

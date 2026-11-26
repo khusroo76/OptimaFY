@@ -35,7 +35,19 @@ public sealed partial class CaseFile
 
     public string ApplicantEmail { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Applicant's mobile number. The insufficiency follow-ups (SMS, WhatsApp, telephone) are addressed to
+    /// it, so it travels on the insufficiency event with the email.
+    /// </summary>
+    public string? ApplicantPhone { get; private set; }
+
     public string? SubjectName { get; private set; }
+
+    /// <summary>
+    /// Customer (client) the case belongs to. The insuff engine uses it to pick the response window, so
+    /// it must be carried on every event that can raise an insufficiency.
+    /// </summary>
+    public string? CustomerId { get; private set; }
 
     public CaseStage Stage { get; private set; }
 
@@ -82,7 +94,9 @@ public sealed partial class CaseFile
         string applicantName,
         string applicantEmail,
         string? subjectName,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? customerId = null,
+        string? applicantPhone = null)
     {
         var file = new CaseFile
         {
@@ -91,7 +105,9 @@ public sealed partial class CaseFile
             ApplicantId = applicantId,
             ApplicantName = applicantName,
             ApplicantEmail = applicantEmail,
+            ApplicantPhone = string.IsNullOrWhiteSpace(applicantPhone) ? null : applicantPhone.Trim(),
             SubjectName = subjectName,
+            CustomerId = string.IsNullOrWhiteSpace(customerId) ? null : customerId.Trim(),
             Stage = CaseStage.Submitted,
             Status = CaseStatusId.None,
             Outcome = ValidationOutcome.Unset,

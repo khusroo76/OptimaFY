@@ -99,6 +99,16 @@ public sealed partial class CaseService
             errors[nameof(request.ApplicantEmail)] = ["A valid applicant email is required."];
         }
 
+        if (request.CustomerId is { Length: > 64 })
+        {
+            errors[nameof(request.CustomerId)] = ["A customer key cannot be longer than 64 characters."];
+        }
+
+        if (request.ApplicantPhone is { Length: > 32 })
+        {
+            errors[nameof(request.ApplicantPhone)] = ["An applicant phone number cannot be longer than 32 characters."];
+        }
+
         return errors;
     }
 }

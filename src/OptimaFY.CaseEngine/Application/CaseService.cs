@@ -79,7 +79,9 @@ public sealed partial class CaseService
             request.ApplicantName.Trim(),
             request.ApplicantEmail.Trim(),
             request.SubjectName?.Trim(),
-            now);
+            now,
+            request.CustomerId?.Trim(),
+            request.ApplicantPhone?.Trim());
 
         if (_assignment.AutoAssign)
         {

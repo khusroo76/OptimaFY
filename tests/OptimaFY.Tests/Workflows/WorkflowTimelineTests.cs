@@ -20,12 +20,12 @@ public sealed class WorkflowTimelineTests
     }
 
     [Fact]
-    public void The_first_gap_matches_the_plan_offset()
+    public void The_first_gap_matches_the_plan_delay()
     {
         var nextAttempt = InsufficiencyPlan.For(2);
 
         Assert.Equal(
-            TimeSpan.FromDays(nextAttempt.OffsetWorkingDays),
+            TimeSpan.FromDays(nextAttempt.DelayWorkingDays),
             WorkflowTimeline.DelayAfterAttempt(1));
     }
 

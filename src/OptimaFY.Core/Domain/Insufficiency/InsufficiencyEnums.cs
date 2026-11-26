@@ -1,6 +1,11 @@
 namespace OptimaFY.Core.Domain.Insufficiency;
 
-/// <summary>The eight insufficiency statuses (BRD v1.3 §6 / validation slides).</summary>
+/// <summary>
+/// The insufficiency statuses (BRD v1.3 §6 / validation slides). The last four are the closure states:
+/// <see cref="Resolved"/> (corrections accepted), <see cref="Returned"/> (the applicant rejected the
+/// shortcomings), <see cref="HandedToQa"/> (the 21 working days elapsed, BRD §6.5) and
+/// <see cref="FulfilmentUnsuccessful"/> (the seven attempts ran out without a response).
+/// </summary>
 public enum InsufficiencyStatusId : byte
 {
     Identified = 1,
@@ -11,6 +16,7 @@ public enum InsufficiencyStatusId : byte
     Resolved = 6,
     Returned = 7,
     FulfilmentUnsuccessful = 8,
+    HandedToQa = 9,
 }
 
 public enum InsufficiencyType : byte
@@ -25,8 +31,24 @@ public enum AttemptChannel : byte
     Email = 1,
     Sms = 2,
     Call = 3,
+    WhatsApp = 4,
 }
 
+public static class AttemptChannels
+{
+    /// <summary>
+    /// Channels the NotificationEngine can deliver on its own. A <see cref="AttemptChannel.Call"/> has no
+    /// transport: an IMT agent performs it and records the outcome through the telephonic API.
+    /// </summary>
+    public static bool IsMessage(this AttemptChannel channel) =>
+        channel is AttemptChannel.Email or AttemptChannel.Sms or AttemptChannel.WhatsApp;
+}
+
+/// <summary>
+/// How an attempt ended. The answered/no-answer family comes from a telephone call, the bounced and
+/// undelivered values from a provider; <see cref="Sent"/> and <see cref="DeliveryFailed"/> are written by
+/// the engine from the notification outcome, so an automated attempt is logged without human input.
+/// </summary>
 public enum AttemptOutcome : byte
 {
     Answered = 1,
@@ -35,6 +57,8 @@ public enum AttemptOutcome : byte
     PromisedToSubmit = 4,
     EmailBounced = 5,
     SmsUndelivered = 6,
+    Sent = 7,
+    DeliveryFailed = 8,
 }
 
 public enum AttemptStatus : byte
@@ -45,66 +69,182 @@ public enum AttemptStatus : byte
     Cancelled = 4,
 }
 
-/// <summary>The seven contact attempts and their channels/offsets (BRD §6.3).</summary>
-public sealed record AttemptPlan(int AttemptNumber, AttemptChannel Channel, int OffsetWorkingDays);
 
+/// <summary>
+/// One step of the seven-attempt plan: the channel used and how long after the <em>previous</em> step it
+/// becomes due (BRD §6.3 is written as "3 working days after attempt N", so the delay is relative).
+/// </summary>
+public sealed record AttemptPlan(int AttemptNumber, AttemptChannel Channel, int DelayWorkingDays);
+
+/// <summary>
+/// The follow-up plan of one insufficiency: seven attempts, a channel per attempt and the timing rule of
+/// BRD §6.3. The channel mix is data (all three messaging channels the NotificationEngine supports are
+/// used by default) while the delays stay the BRD's.
+/// </summary>
 public static class InsufficiencyPlan
 {
-    /// <summary>
-    /// Attempt 1 the next working day (within 8 working hours), attempt 2 three working days later,
-    /// then two more calls three working days apart, then two SMS one working day apart:
-    /// Email, Email, Call, Call, Call, SMS, SMS over 14 working days (buffer to the 21 working day window).
-    /// </summary>
-    public static readonly IReadOnlyList<AttemptPlan> Attempts =
-    [
-        new(1, AttemptChannel.Email, 0),
-        new(2, AttemptChannel.Email, 3),
-        new(3, AttemptChannel.Call, 3),
-        new(4, AttemptChannel.Call, 3),
-        new(5, AttemptChannel.Call, 3),
-        new(6, AttemptChannel.Sms, 1),
-        new(7, AttemptChannel.Sms, 1),
-    ];
-
     public const int MaxAttempts = 7;
 
     public const int ResponseWindowWorkingDays = 21;
 
-    public static AttemptPlan For(int attemptNumber) =>
-        Attempts.FirstOrDefault(a => a.AttemptNumber == attemptNumber)
-        ?? throw new ArgumentOutOfRangeException(nameof(attemptNumber), attemptNumber, "Attempt must be between 1 and 7.");
+    /// <summary>The house mix: two emails, three calls, one SMS and one WhatsApp reminder (BRD §6.3).</summary>
+    public static readonly IReadOnlyList<AttemptChannel> DefaultChannels =
+    [
+        AttemptChannel.Email,
+        AttemptChannel.Email,
+        AttemptChannel.Call,
+        AttemptChannel.Call,
+        AttemptChannel.Call,
+        AttemptChannel.Sms,
+        AttemptChannel.WhatsApp,
+    ];
+
+    /// <summary>Working days after the previous step; attempt 1 lands the next working day (BRD §6.3).</summary>
+    private static readonly int[] Delays = [1, 3, 3, 3, 3, 1, 1];
+
+    public static string DefaultChannelPlan => Format(DefaultChannels);
+
+    /// <summary>The house plan as steps (kept for the workflow definitions, which iterate it).</summary>
+    public static IReadOnlyList<AttemptPlan> Attempts => Steps();
+
+    public static IReadOnlyList<AttemptPlan> Steps(IEnumerable<AttemptChannel>? channels = null)
+    {
+        var resolved = channels is null ? DefaultChannels.ToArray() : Resolve(channels);
+
+        return resolved
+            .Select((channel, index) => new AttemptPlan(index + 1, channel, Delays[index]))
+            .ToArray();
+    }
+
+    public static AttemptPlan For(int attemptNumber, IEnumerable<AttemptChannel>? channels = null)
+    {
+        if (attemptNumber is < 1 or > MaxAttempts)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(attemptNumber), attemptNumber, "Attempt must be between 1 and 7.");
+        }
+
+        return Steps(channels)[attemptNumber - 1];
+    }
+
+    /// <summary>
+    /// Reads a comma separated channel plan ("email,call,sms"). Unknown or empty entries are ignored, and a
+    /// plan that is not seven attempts long degrades to the house default instead of stopping the follow-ups.
+    /// </summary>
+    public static IReadOnlyList<AttemptChannel> Parse(string? plan)
+    {
+        if (string.IsNullOrWhiteSpace(plan))
+        {
+            return DefaultChannels;
+        }
+
+        var parsed = plan
+            .Split([',', ';', ' ', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => Enum.TryParse<AttemptChannel>(token, ignoreCase: true, out var channel)
+                ? (AttemptChannel?)channel
+                : null)
+            .Where(channel => channel is not null)
+            .Select(channel => channel!.Value)
+            .ToArray();
+
+        return parsed.Length == MaxAttempts ? parsed : DefaultChannels;
+    }
+
+    public static string Format(IEnumerable<AttemptChannel> channels) =>
+        string.Join(',', channels.Select(channel => channel.ToString().ToLowerInvariant()));
+
+    /// <summary>
+    /// True when the string is empty (use the house plan) or names exactly seven known channels. Guards the
+    /// operator input, while <see cref="Parse"/> stays forgiving for data already persisted.
+    /// </summary>
+    public static bool IsValidChannelPlan(string? plan)
+    {
+        if (string.IsNullOrWhiteSpace(plan))
+        {
+            return true;
+        }
+
+        var tokens = plan.Split(
+            [',', ';', ' ', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return tokens.Length == MaxAttempts
+            && tokens.All(token =>
+                Enum.TryParse<AttemptChannel>(token, ignoreCase: true, out var channel) && Enum.IsDefined(channel));
+    }
+
+    /// <summary>Validates an operator supplied plan; <c>null</c> means the plan is usable.</summary>
+    public static string? Validate(IEnumerable<AttemptChannel>? channels)
+    {
+        if (channels is null)
+        {
+            return null;
+        }
+
+        var list = channels.ToArray();
+
+        if (list.Length != MaxAttempts)
+        {
+            return $"A follow-up plan has exactly {MaxAttempts} attempts; {list.Length} were supplied.";
+        }
+
+        return list.Any(AttemptChannels.IsMessage)
+            ? null
+            : "A follow-up plan needs at least one email, SMS or WhatsApp attempt.";
+    }
+
+    private static AttemptChannel[] Resolve(IEnumerable<AttemptChannel> channels)
+    {
+        var list = channels.ToArray();
+
+        if (list.Length != MaxAttempts)
+        {
+            throw new ArgumentException(
+                $"A follow-up plan has exactly {MaxAttempts} attempts.", nameof(channels));
+        }
+
+        return list;
+    }
 
     public static bool IsTerminal(InsufficiencyStatusId status) =>
         status is InsufficiencyStatusId.Resolved
             or InsufficiencyStatusId.Returned
-            or InsufficiencyStatusId.FulfilmentUnsuccessful;
+            or InsufficiencyStatusId.FulfilmentUnsuccessful
+            or InsufficiencyStatusId.HandedToQa;
 
     private static readonly Dictionary<InsufficiencyStatusId, InsufficiencyStatusId[]> Allowed = new()
     {
-        [InsufficiencyStatusId.Identified] = [InsufficiencyStatusId.RaisedToApplicant, InsufficiencyStatusId.FulfilmentUnsuccessful],
+        [InsufficiencyStatusId.Identified] =
+        [
+            InsufficiencyStatusId.RaisedToApplicant, InsufficiencyStatusId.FulfilmentUnsuccessful,
+            InsufficiencyStatusId.HandedToQa,
+        ],
         [InsufficiencyStatusId.RaisedToApplicant] =
         [
             InsufficiencyStatusId.FollowUp1Issued, InsufficiencyStatusId.ResponseReceived,
             InsufficiencyStatusId.Returned, InsufficiencyStatusId.FulfilmentUnsuccessful,
+            InsufficiencyStatusId.HandedToQa,
         ],
         [InsufficiencyStatusId.FollowUp1Issued] =
         [
             InsufficiencyStatusId.FollowUp2Issued, InsufficiencyStatusId.ResponseReceived,
             InsufficiencyStatusId.Returned, InsufficiencyStatusId.FulfilmentUnsuccessful,
+            InsufficiencyStatusId.HandedToQa,
         ],
         [InsufficiencyStatusId.FollowUp2Issued] =
         [
             InsufficiencyStatusId.ResponseReceived, InsufficiencyStatusId.Returned,
-            InsufficiencyStatusId.FulfilmentUnsuccessful,
+            InsufficiencyStatusId.FulfilmentUnsuccessful, InsufficiencyStatusId.HandedToQa,
         ],
         [InsufficiencyStatusId.ResponseReceived] =
         [
             InsufficiencyStatusId.Resolved, InsufficiencyStatusId.RaisedToApplicant,
             InsufficiencyStatusId.Returned, InsufficiencyStatusId.FulfilmentUnsuccessful,
+            InsufficiencyStatusId.HandedToQa,
         ],
         [InsufficiencyStatusId.Resolved] = [],
         [InsufficiencyStatusId.Returned] = [],
         [InsufficiencyStatusId.FulfilmentUnsuccessful] = [],
+        [InsufficiencyStatusId.HandedToQa] = [],
     };
 
     public static bool CanTransition(InsufficiencyStatusId from, InsufficiencyStatusId to) =>

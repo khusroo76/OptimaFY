@@ -96,8 +96,8 @@ instead of silently closing the case. This is asserted in `CaseServiceTests`.
 
 ## Insufficiencies
 
-The `Pending` stage mirrors the eight insufficiency statuses of InsuffEngine (the authoritative copy
-lives there; CaseEngine stores the projection):
+The `Pending` stage mirrors the insufficiency statuses of InsuffEngine (the authoritative copy lives
+there; CaseEngine stores the projection):
 
 | Status | Value | Meaning |
 |---|---|---|
@@ -108,16 +108,109 @@ lives there; CaseEngine stores the projection):
 | `ResponseReceived` | 15 | Applicant replied |
 | `Resolved` | 16 | Gap closed |
 | `Returned` | 17 | Case returned to the agent |
-| `FulfilmentUnsuccessful` | 18 | Escalate to QA |
+| `FulfilmentUnsuccessful` | 18 | The seven attempts ran out without a response |
+
+InsuffEngine also has `HandedToQa` (its status 9, BRD §6.5); there is deliberately no case-status
+value for it, see below.
 
 Status values are grouped per stage (`1x` pending, `2x` under review, `3x` sufficient) so a status
 can never be mistaken for another stage's status.
+
+`Resolved`, `Returned`, `FulfilmentUnsuccessful` and `HandedToQa` are terminal: the clock closes, the
+remaining attempts are cancelled, and the consumed working time is frozen for reporting. `HandedToQa`
+has no counterpart in the case-status mirror (a case status cannot express a stage change), so it
+travels on the dedicated `insuff.handed-to-qa` event; `case.handed-to-qa` remains the case engine's own
+manual handover.
+
+### The seven contact attempts
+
+The delays are **relative to the previous attempt** (BRD §6.3 reads "3 working days after attempt N"),
+not to the window start, so a later plan always fits inside the 21-day window:
+
+| # | Channel (house default) | Due (working days after the previous attempt) |
+|---|---|---|
+| 1 | Email | +1 (the next working day after the raise) |
+| 2 | Email | +3 |
+| 3 | Call | +3 |
+| 4 | Call | +3 |
+| 5 | Call | +3 |
+| 6 | SMS | +1 |
+| 7 | WhatsApp | +1 |
+
+Fifteen working days of contact, where the last two reminders are a single day apart. The channel mix
+is data, not code: `Insufficiency:FollowUpChannels` sets the house plan and a customer agreement may
+override it (the SLA profile stores `FollowUpChannelPlan`). Whatever the agreement says is
+**snapshotted** onto the insufficiency as `FollowUpChannelPlan` at raise time, so renegotiating a plan
+never reshuffles the reminders of a case already in flight.
+
+Recording an attempt always schedules the next one from the moment of the contact, so
+`NextAttemptDueAt` is never stale and a late attempt does not push the rest of the plan out.
+
+### The follow-up log
+
+Every attempt is a row in the log with the channel, the recipient, the template the communication
+module rendered, the outcome and — for telephone calls — the number dialled, the duration and the
+agent. `GET /api/insufficiencies/{id}/follow-ups` returns the whole log in plan order.
+
+* A message attempt (email/SMS/WhatsApp) is dispatched by writing `notification.requested` into the
+  outbox **in the same transaction** that records the plan, so an attempt never exists without having
+  been handed to the communication module. The attempt stays `Scheduled` until the provider answers;
+  `notification.sent` / `notification.failed` (abandoned) then closes it as `Sent` or
+  `DeliveryFailed` through the `fy-insuff-notifications` consumer group. A first failure is retried by
+  the communication module and is deliberately *not* recorded, so a retry never burns an attempt.
+* A call is made by an IMT agent through `POST /api/insufficiencies/{id}/call-attempts`
+  (multipart: outcome, called number, duration, notes and one or more evidence images). Evidence is
+  mandatory — a call attempt cannot be logged without proof — and only images are accepted there.
+* A message attempt with no address (or a call nobody made) stays on the worklist instead of claiming
+  the applicant was contacted; the sweeper keeps publishing `insuff.attempt-due` for it.
+* Evidence files live under `Insufficiency:EvidencePath` (default `evidence/insufficiencies`), are
+  limited to 10 MB and the configured content types, and are downloaded through
+  `GET /api/insufficiencies/{id}/attempts/{n}/evidence/{evidenceId}`.
+
+### The clock
+
+One clock per insufficiency, always running:
+
+* elapsed and remaining time are **working time** (nights, weekends and configured holidays do not
+  count), derived from `IWorkingDayCalendar` on every read — nothing is stored as a countdown;
+* the traffic-light band comes from the agreement in force, not from a constant:
+  default 1-9 green, 10-13 amber, 14-17 red, 18-21 purple, 22+ black;
+* `ResponseReceived` pauses the clock (and suspends the remaining attempts) while the corrections are
+  reviewed; a rejected correction resumes both with exactly the time that was left (this is
+  `PausedWindowWhileReviewing`, configurable per customer) and sends the applicant the rejection reason;
+* `InsufficiencySweeper` re-scores every open clock every `Insufficiency:SweepInterval` (30 s in the
+  development settings), publishes `insuff.sla-band-changed` / `insuff.attempt-due` /
+  `insuff.window-expired`, and — without waiting for anybody to open a screen — dispatches the due
+  message attempts and hands an elapsed window to QA (`HandedToQa`, `insuff.handed-to-qa`, plus an
+  escalation email to `Insufficiency:EscalationRecipient` when configured);
+* a terminal status closes the clock and freezes the consumed working time for reporting.
+
+An insufficiency that runs out of attempts *before* the window elapses is `FulfilmentUnsuccessful`;
+one whose window elapsed is `HandedToQa`. Both are terminal, so the sweeper never rescues them.
+
+### Per-customer agreements
+
+The BRD baseline is 21 working days, but the deadline is contract data:
+
+| Source | When it applies |
+|---|---|
+| `InsufficiencySlaProfiles` row (managed through `/api/insufficiency-sla-profiles`) | case carries a `customerId` with an active profile |
+| `Insufficiency` configuration section | no profile exists (house default) |
+
+The agreement is **snapshotted** onto the insufficiency at raise time (`ResponseWindowWorkingDays`,
+the four band thresholds, `PauseWindowWhileReviewing`, `FollowUpChannelPlan`, profile name).
+Renegotiating a contract therefore only affects insufficiencies raised afterwards — the deadline and
+the reminder plan already communicated to an applicant never move underneath them.
+
+A `FollowUpChannels` value must name exactly seven channels (`email`, `sms`, `whatsapp`, `call`) and
+contain at least one messaging channel; anything else is rejected as `SlaProfileInvalid` rather than
+silently degraded, so a typo cannot turn a customer's reminder plan into seven emails.
 
 ## SLA
 
 | Clock | Window | Padded calendar days used by the sweeper |
 |---|---|---|
-| Case response (applicant) | 21 working days | 29 |
+| Case response (applicant) | 21 working days (or the customer's window) | 29 |
 | Follow-up reminder | 5 working days | 7 |
 
 Padding is deliberately conservative: the working-day calendar is authoritative, the calendar-day

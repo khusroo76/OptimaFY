@@ -30,6 +30,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Identity` | `BaseUrl`, `InternalApiKey`, `Bootstrap:*` | Roster client and first administrator |
 | `Csg` | `BaseUrl`, `WebhookSecret` | Empty `BaseUrl` keeps the simulated gateway |
 | `Workflows` | `Enabled`, `WorkflowDb`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa) |
+| `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient` | House default agreement, follow-up plan, evidence store and escalation (InsuffEngine) |
 
 Override any value with an environment variable (`Kafka__Enabled=true`), which is how the container
 images are configured.
@@ -44,6 +45,22 @@ images are configured.
 `EnsureCreated` runs once in `IHostedService.StartAsync`, logs a warning on failure and never blocks
 startup. It is **not** a substitute for migrations: it cannot evolve an existing schema, and the two
 approaches cannot be mixed in one database.
+
+::: warning
+Because `EnsureCreated` only ever *creates*, a local database built by an earlier build is never
+updated. The BRD §6 work added columns and a table (`ApplicantPhone`, `FollowUpChannelPlan`,
+`Recipient`, `TemplateKey`, `ProviderMessageId`, `CalledNumber`, `InsufficiencyFollowUpEvidence`), so
+drop `OptimaFY_InsuffEngine` once after pulling it:
+
+```bash
+docker exec -it optimafy-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'OptimaFY!2026' \
+  -Q 'DROP DATABASE IF EXISTS OptimaFY_InsuffEngine'
+```
+
+The host recreates it on the next start. Evidence files live outside the database under
+`Insufficiency:EvidencePath` (`evidence/insufficiencies` by default, relative to the content root) and
+are **not** deleted with it — remove the directory too when you want a clean slate.
+:::
 
 Migrations are not committed yet. Per service context:
 
@@ -92,5 +109,10 @@ are started with `dotnet run` during development. Service images are not built y
 | A cross-service flow stops after one step | `Kafka:Enabled=false`: the in-process bus cannot reach the other service |
 | `401` on an internal endpoint | The key is not `InternalAuth:ApiKey`, or the endpoint requires a user role |
 | `403` with a valid token | The policy needs a different role, or the state machine refused the actor |
-| Notifications stay `Pending` | The channel adapter is a seam (`LoggingEmailSender`); no real provider is configured |
+| Notifications stay `Pending` | No transport attempted: `NotificationChannelRouter` found no sender for that channel |
+| A message is `Failed` with `notification_template_missing` | No active template for that key/channel/locale — check `/api/notification-templates?includeInactive=true` and `Notifications:SeedTemplates` |
+| Sends succeed but nothing leaves the machine | Every channel is served by `SimulatedNotificationSender` until SMTP/Graph/SMS credentials exist |
 | Elsa host fails to start | `Workflows:Enabled=true` without a reachable `WorkflowDb` |
+| Insufficiency clock not moving | The sweeper is the only thing that re-scores open clocks: check the `Insufficiency:SweepInterval` log line and `InsufficiencyOptions` binding, or call `POST /api/insufficiencies/sweep` |
+| Remaining time looks wrong for a customer | `insuff.sla_profile_name` / `Clock.SlaProfile` on the insufficiency is the snapshot; edit `/api/insufficiency-sla-profiles/{customerId}` only affects insufficiencies raised afterwards |
+| `Invalid column name 'CustomerId'` / `TemplateId` after an upgrade | `EnsureCreated` never alters an existing schema: drop the service database (or add a migration) and start the host again |

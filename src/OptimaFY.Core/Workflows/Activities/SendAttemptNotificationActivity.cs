@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using Elsa.Workflows;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,16 @@ public sealed class SendAttemptNotificationActivity : CodeActivity
         }
 
         var plan = InsufficiencyPlan.For(AttemptNumber);
+
+        // AttemptChannel mirrors NotificationChannel for email, SMS and WhatsApp; a call has no transport of
+        // its own, so a call attempt is announced by email with the channel named in the text.
+        var channel = plan.Channel switch
+        {
+            AttemptChannel.Sms => (byte)2,
+            AttemptChannel.WhatsApp => (byte)4,
+            _ => (byte)1,
+        };
+
         var factory = context.WorkflowExecutionContext.GetRequiredService<IHttpClientFactory>();
         var logger = context.WorkflowExecutionContext
             .GetRequiredService<ILoggerFactory>()
@@ -43,20 +54,27 @@ public sealed class SendAttemptNotificationActivity : CodeActivity
             client.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Api-Key", InternalApiKey);
         }
 
-        var body = new
+        // The engine owns the wording; this activity only names the type and supplies the facts.
+        var command = new
         {
             caseId,
-            recipientId = string.Empty,
             recipient,
             templateKey = $"insufficiency.attempt-{AttemptNumber}",
-            subject = $"Action required on case {reference} (attempt {AttemptNumber})",
-            body = $"Please provide the missing information. Contact channel: {plan.Channel}.",
-            channel = (byte)1,
+            channel,
+            data = new Dictionary<string, string?>
+            {
+                ["referenceNumber"] = reference,
+                ["applicantName"] = Input(context, "applicantName"),
+                ["missingItems"] = Input(context, "missingItems"),
+                ["dueAt"] = Input(context, "dueAt"),
+                ["attemptNumber"] = AttemptNumber.ToString(CultureInfo.InvariantCulture),
+                ["contactChannel"] = plan.Channel.ToString(),
+            },
         };
 
         try
         {
-            var response = client.PostAsJsonAsync($"{Endpoint.TrimEnd('/')}/api/notifications", body)
+            var response = client.PostAsJsonAsync($"{Endpoint.TrimEnd('/')}/api/notifications", command)
                 .GetAwaiter()
                 .GetResult();
 

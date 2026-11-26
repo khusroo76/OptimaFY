@@ -1,11 +1,17 @@
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Domain.Insufficiency;
+using OptimaFY.Core.Domain.Sla;
 using OptimaFY.Core.Time;
 
 namespace OptimaFY.InsuffEngine.Domain;
 
-/// <summary>One of the seven contact attempts (BRD §6.3).</summary>
+/// <summary>
+/// One of the seven contact attempts — and one line of the follow-up log (BRD §6.4): attempt number,
+/// channel, when it happened, who performed it, the outcome, the free-text notes and the evidence that
+/// was asked for and kept. An automated attempt (email, SMS, WhatsApp) is filled in by the engine from
+/// the notification outcome; a telephone attempt is filled in by the IMT agent through the API.
+/// </summary>
 public sealed class InsufficiencyAttempt
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -27,11 +33,116 @@ public sealed class InsufficiencyAttempt
     public string? PerformedBy { get; set; }
 
     public string? Notes { get; set; }
+
+    /// <summary>Email address, phone number or WhatsApp number the attempt used.</summary>
+    public string? Recipient { get; set; }
+
+    /// <summary>NotificationEngine message id; the correlation key of an automated attempt.</summary>
+    public Guid? NotificationId { get; set; }
+
+    /// <summary>Notification type the message was rendered from (e.g. <c>insufficiency.attempt-2</c>).</summary>
+    public string? TemplateKey { get; set; }
+
+    public string? ProviderMessageId { get; set; }
+
+    /// <summary>True once a message went out asking the applicant to send the missing evidence.</summary>
+    public bool EvidenceRequested { get; set; }
+
+    // --- Telephone details (BRD §6.4: the call is recorded, never back-dated) -----------------
+
+    public string? CalledNumber { get; set; }
+
+    public int? CallDurationSeconds { get; set; }
+
+    /// <summary>Evidence kept against this follow-up (images, PDFs).</summary>
+    public List<FollowUpEvidence> Evidence { get; set; } = [];
+
+    public bool IsPerformed => Status == AttemptStatus.Performed;
 }
 
 /// <summary>
-/// The insufficiency aggregate: eight statuses, seven scheduled attempts and the 21 working day
-/// response window. Working-time arithmetic is delegated to <see cref="IWorkingDayCalendar"/>.
+/// One file kept as proof of a follow-up: the screenshot of a WhatsApp/SMS thread, the scanned form or
+/// the photo the applicant sent back. The bytes live on disk (<c>Insufficiency:EvidencePath</c>); the row
+/// keeps the metadata the API and the audit trail need.
+/// </summary>
+public sealed class FollowUpEvidence
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid AttemptId { get; set; }
+
+    public Guid InsufficiencyId { get; set; }
+
+    public string FileName { get; set; } = string.Empty;
+
+    public string ContentType { get; set; } = string.Empty;
+
+    public long SizeBytes { get; set; }
+
+    /// <summary>Path relative to the configured evidence root; never an absolute path.</summary>
+    public string StoragePath { get; set; } = string.Empty;
+
+    public string? Notes { get; set; }
+
+    public string UploadedBy { get; set; } = string.Empty;
+
+    public DateTimeOffset UploadedAt { get; set; }
+
+    public bool IsImage => ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Where the follow-ups go. BRD §9.3: communications are issued in Arabic for applicants whose
+/// nationality is an Arab country and in English for everyone else, so the locale travels with the contact.
+/// </summary>
+public sealed record FollowUpContact(string? Email, string? Phone, string? Locale = null, string? Name = null)
+{
+    public static readonly FollowUpContact None = new(null, null);
+
+    public string? For(AttemptChannel channel) => channel switch
+    {
+        AttemptChannel.Email => Email,
+        _ => Phone,
+    };
+}
+
+
+/// <summary>
+/// What the clock looks like at a given instant. Remaining time is always derived, never stored, so
+/// two readers asking at the same moment always see the same number.
+/// </summary>
+public sealed record InsufficiencyClock(
+    SlaClockState State,
+    SlaBand Band,
+    double ElapsedWorkingDays,
+    double RemainingWorkingDays,
+    double RemainingWorkingHours,
+    double RemainingWorkingMinutes,
+    double PercentUsed,
+    DateTimeOffset StartedAt,
+    DateTimeOffset WindowEndsAt,
+    bool Expired,
+    DateTimeOffset? PausedAt,
+    DateTimeOffset? ClosedAt,
+    int? NextAttemptNumber,
+    DateTimeOffset? NextAttemptDueAt,
+    int AttemptsRemaining,
+    AttemptChannel? NextAttemptChannel = null,
+    IReadOnlyList<AttemptChannel>? FollowUpPlan = null,
+    int EvidenceCount = 0);
+
+/// <summary>Result of a sweep evaluation: the snapshot plus the transitions it produced.</summary>
+public sealed record InsufficiencyClockEvaluation(
+    InsufficiencyClock Clock,
+    SlaBand PreviousBand,
+    bool BandChanged,
+    bool Expired,
+    SlaClockState State);
+
+/// <summary>
+/// The insufficiency aggregate: eight statuses, seven scheduled attempts, a per-customer response
+/// window and a clock that runs on working time only. Working-time arithmetic is delegated to
+/// <see cref="IWorkingDayCalendar"/>; pause/resume accounting to <see cref="WorkingTimeClock"/>.
 /// </summary>
 public sealed class Insufficiency
 {
@@ -41,19 +152,37 @@ public sealed class Insufficiency
 
     public string ReferenceNumber { get; private set; } = string.Empty;
 
+    /// <summary>Normalized customer key; empty means the house default agreement applies.</summary>
+    public string? CustomerId { get; private set; }
+
     public InsufficiencyType Type { get; private set; }
 
     public string Reason { get; private set; } = string.Empty;
 
-    public InsufficiencyStatusId Status { get; private set; }
+    /// <summary>Where the emails go (BRD §8: applicant-facing communication).</summary>
+    public string? ApplicantEmail { get; private set; }
 
-    public string SlaBand { get; private set; } = string.Empty;
+    public string? ApplicantName { get; private set; }
+
+    /// <summary>Where the SMS, WhatsApp and telephone follow-ups go (E.164 where possible).</summary>
+    public string? ApplicantPhone { get; private set; }
+
+    /// <summary>Preferred language of the communication (BRD §9.3); empty means the engine default.</summary>
+    public string? Locale { get; private set; }
+
+    /// <summary>
+    /// The channel mix of the seven attempts, snapshotted with the service level so a contract change never
+    /// rewrites a plan that is already running (e.g. "email,email,call,call,call,sms,whatsapp").
+    /// </summary>
+    public string FollowUpChannelPlan { get; private set; } = InsufficiencyPlan.DefaultChannelPlan;
+
+    public InsufficiencyStatusId Status { get; private set; }
 
     public DateTimeOffset RaisedAt { get; private set; }
 
     public DateTimeOffset WindowStartedAt { get; private set; }
 
-    /// <summary>21 working days after the raise; the window is suspended while corrections are reviewed.</summary>
+    /// <summary>The deadline printed on the clock: window start + the customer's working days.</summary>
     public DateTimeOffset WindowEndsAt { get; private set; }
 
     public DateTimeOffset? ResolvedAt { get; private set; }
@@ -62,49 +191,136 @@ public sealed class Insufficiency
 
     public DateTimeOffset? NextAttemptDueAt { get; private set; }
 
+    /// <summary>Last attempt number a "due" reminder was published for; keeps the sweep idempotent.</summary>
+    public int LastNotifiedAttemptNumber { get; private set; }
+
+    // --- The service level snapshotted when the insufficiency was raised ---------------------
+    // A later edit to the customer's profile must never rewrite the deadline of a case in flight.
+
+    public string SlaProfileName { get; private set; } = InsufficiencySlaPolicy.DefaultName;
+
+    public int ResponseWindowWorkingDays { get; private set; } = InsufficiencyPlan.ResponseWindowWorkingDays;
+
+    public double GreenMaxDays { get; private set; } = SlaThresholds.Insufficiency.GreenMax;
+
+    public double AmberMaxDays { get; private set; } = SlaThresholds.Insufficiency.AmberMax;
+
+    public double RedMaxDays { get; private set; } = SlaThresholds.Insufficiency.RedMax;
+
+    public double PurpleMaxDays { get; private set; } = SlaThresholds.Insufficiency.PurpleMax;
+
+    public bool PauseWindowWhileReviewing { get; private set; } = true;
+
+    // --- The clock ---------------------------------------------------------------------------
+
+    public SlaBand Band { get; private set; } = SlaBand.Green;
+
+    public SlaClockState ClockState { get; private set; } = SlaClockState.Running;
+
+    /// <summary>Working minutes accumulated before the current running segment (pause/resume).</summary>
+    public double ConsumedMinutes { get; private set; }
+
+    public DateTimeOffset? RunningSince { get; private set; }
+
+    public DateTimeOffset? PausedAt { get; private set; }
+
+    public DateTimeOffset? ExpiredAt { get; private set; }
+
+    public DateTimeOffset? ClosedAt { get; private set; }
+
+    public DateTimeOffset LastEvaluatedAt { get; private set; }
+
     public byte[] RowVersion { get; set; } = [];
 
     public List<InsufficiencyAttempt> Attempts { get; private set; } = [];
 
+    public SlaThresholds Thresholds => new(GreenMaxDays, AmberMaxDays, RedMaxDays, PurpleMaxDays);
+
     public bool IsOpen => !InsufficiencyPlan.IsTerminal(Status);
+
+    public bool IsDefaultProfile => SlaProfileName == InsufficiencySlaPolicy.DefaultName;
+
+    public int? NextAttemptNumber => AttemptCount >= InsufficiencyPlan.MaxAttempts ? null : AttemptCount + 1;
+
+    public int AttemptsRemaining => Math.Max(0, InsufficiencyPlan.MaxAttempts - AttemptCount);
+
+    /// <summary>The plan this insufficiency runs on (its own snapshot, never the current profile).</summary>
+    public IReadOnlyList<AttemptChannel> FollowUpChannels => InsufficiencyPlan.Parse(FollowUpChannelPlan);
+
+    public AttemptPlan? NextAttemptPlan =>
+        NextAttemptNumber is { } number ? InsufficiencyPlan.For(number, FollowUpChannels) : null;
+
+    public int EvidenceCount => Attempts.Sum(attempt => attempt.Evidence.Count);
+
+    public FollowUpContact Contact => new(ApplicantEmail, ApplicantPhone, Locale);
+
+    public InsufficiencyAttempt? AttemptFor(int attemptNumber) =>
+        Attempts.FirstOrDefault(attempt => attempt.AttemptNumber == attemptNumber);
 
     public static Insufficiency Raise(
         Guid caseId,
         string referenceNumber,
         InsufficiencyType type,
         string reason,
+        string? customerId,
+        InsufficiencySlaPolicy policy,
         DateTimeOffset now,
-        IWorkingDayCalendar calendar)
+        IWorkingDayCalendar calendar,
+        FollowUpContact? contact = null)
     {
+        var normalized = InsufficiencySlaPolicy.NormalizeCustomerId(customerId);
+
         var insufficiency = new Insufficiency
         {
             CaseId = caseId,
             ReferenceNumber = referenceNumber,
+            CustomerId = normalized.Length == 0 ? null : normalized,
             Type = type,
             Reason = reason,
+            ApplicantEmail = Trimmed(contact?.Email),
+            ApplicantName = Trimmed(contact?.Name),
+            ApplicantPhone = Trimmed(contact?.Phone),
+            Locale = Trimmed(contact?.Locale),
+            // The plan is frozen here, next to the window: a later profile edit must not reshuffle
+            // the contacts of a case the applicant is already being chased about.
+            FollowUpChannelPlan = InsufficiencyPlan.Format(policy.ResolvedFollowUpChannels),
             Status = InsufficiencyStatusId.Identified,
             RaisedAt = now,
+            // The window opens at the first working moment: raising a gap on a weekend does not burn
+            // the applicant's response time.
             WindowStartedAt = calendar.NextWorkingMoment(now),
-            SlaBand = "raised",
+            SlaProfileName = policy.Name,
+            ResponseWindowWorkingDays = policy.ResponseWindowWorkingDays,
+            GreenMaxDays = policy.Thresholds.GreenMax,
+            AmberMaxDays = policy.Thresholds.AmberMax,
+            RedMaxDays = policy.Thresholds.RedMax,
+            PurpleMaxDays = policy.Thresholds.PurpleMax,
+            PauseWindowWhileReviewing = policy.PauseWindowWhileReviewing,
+            Band = SlaBand.Green,
+            ClockState = SlaClockState.Running,
+            ConsumedMinutes = 0,
+            LastEvaluatedAt = now,
         };
 
         insufficiency.WindowEndsAt = calendar.AddWorkingDays(
-            insufficiency.WindowStartedAt, InsufficiencyPlan.ResponseWindowWorkingDays);
+            insufficiency.WindowStartedAt, policy.ResponseWindowWorkingDays);
+
+        insufficiency.RunningSince = insufficiency.WindowStartedAt;
 
         insufficiency.ScheduleNextAttempt(calendar, now);
 
         return insufficiency;
     }
 
-    public Result RaiseToApplicant(DateTimeOffset now) =>
-        Transition(InsufficiencyStatusId.RaisedToApplicant, now);
+    public Result RaiseToApplicant(DateTimeOffset now, IWorkingDayCalendar calendar) =>
+        Transition(InsufficiencyStatusId.RaisedToApplicant, now, calendar);
 
-    public Result RecordResponse(DateTimeOffset now) =>
-        Transition(InsufficiencyStatusId.ResponseReceived, now);
+    public Result RecordResponse(DateTimeOffset now, IWorkingDayCalendar calendar) =>
+        Transition(InsufficiencyStatusId.ResponseReceived, now, calendar);
 
-    public Result Resolve(DateTimeOffset now)
+    public Result Resolve(DateTimeOffset now, IWorkingDayCalendar calendar)
     {
-        var result = Transition(InsufficiencyStatusId.Resolved, now);
+        var result = Transition(InsufficiencyStatusId.Resolved, now, calendar);
 
         if (result.IsSuccess)
         {
@@ -114,13 +330,14 @@ public sealed class Insufficiency
         return result;
     }
 
-    public Result Return(DateTimeOffset now) => Transition(InsufficiencyStatusId.Returned, now);
+    public Result Return(DateTimeOffset now, IWorkingDayCalendar calendar) =>
+        Transition(InsufficiencyStatusId.Returned, now, calendar);
 
-    public Result MarkFulfilmentUnsuccessful(DateTimeOffset now) =>
-        Transition(InsufficiencyStatusId.FulfilmentUnsuccessful, now);
+    public Result MarkFulfilmentUnsuccessful(DateTimeOffset now, IWorkingDayCalendar calendar) =>
+        Transition(InsufficiencyStatusId.FulfilmentUnsuccessful, now, calendar);
 
     /// <summary>Issues the next follow-up in the plan (Follow Up 1 / Follow Up 2).</summary>
-    public Result IssueFollowUp(DateTimeOffset now)
+    public Result IssueFollowUp(DateTimeOffset now, IWorkingDayCalendar calendar)
     {
         var next = Status switch
         {
@@ -132,45 +349,257 @@ public sealed class Insufficiency
         return next is null
             ? Result.Fail(ErrorCodes.StatusNotAllowed,
                 $"A follow-up cannot be issued while the insufficiency is '{Status}'.")
-            : Transition(next.Value, now);
+            : Transition(next.Value, now, calendar);
     }
-
-    /// <summary>Records an attempt; attempts must be performed in plan order.</summary>
+    /// <summary>
+    /// Records an attempt by hand (an IMT agent logging a bounce, or a call made outside the API).
+    /// Attempts are performed in plan order and the outcome must fit the planned channel.
+    /// </summary>
     public Result<InsufficiencyAttempt> RecordAttempt(
         int attemptNumber,
         AttemptOutcome outcome,
         string performedBy,
         string? notes,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IWorkingDayCalendar calendar)
+    {
+        var (attempt, plan, error) = Prepare(attemptNumber);
+
+        if (error is not null)
+        {
+            return Result<InsufficiencyAttempt>.Fail(error);
+        }
+
+        var mismatch = ValidateOutcome(plan!, outcome);
+
+        if (mismatch is not null)
+        {
+            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.ValidationFailed, mismatch);
+        }
+
+        if (!Attempts.Contains(attempt!))
+        {
+            Attempts.Add(attempt!);
+        }
+
+        Complete(attempt!, outcome, performedBy, now, calendar);
+
+        attempt!.Notes = notes;
+
+        return Result<InsufficiencyAttempt>.Ok(attempt);
+    }
+
+    /// <summary>
+    /// Records a telephone follow-up (BRD §6.4): outcome, who called, which number, how long the call
+    /// lasted and the notes. The timestamp is the server's — an attempt can never be back-dated.
+    /// </summary>
+    public Result<InsufficiencyAttempt> RecordCall(
+        int attemptNumber,
+        AttemptOutcome outcome,
+        string performedBy,
+        string? calledNumber,
+        int? durationSeconds,
+        string? notes,
+        DateTimeOffset now,
+        IWorkingDayCalendar calendar)
+    {
+        var (attempt, plan, error) = Prepare(attemptNumber);
+
+        if (error is not null)
+        {
+            return Result<InsufficiencyAttempt>.Fail(error);
+        }
+
+        if (plan!.Channel != AttemptChannel.Call)
+        {
+            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.ValidationFailed,
+                $"Attempt {attemptNumber} is a {plan.Channel} attempt; call details belong to a call attempt.");
+        }
+
+        if (string.IsNullOrWhiteSpace(calledNumber))
+        {
+            return Result<InsufficiencyAttempt>.Fail(
+                ErrorCodes.ValidationFailed, "The number that was called is required.");
+        }
+
+        if (durationSeconds is < 0)
+        {
+            return Result<InsufficiencyAttempt>.Fail(
+                ErrorCodes.ValidationFailed, "The call duration cannot be negative.");
+        }
+
+        var mismatch = ValidateOutcome(plan, outcome);
+
+        if (mismatch is not null)
+        {
+            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.ValidationFailed, mismatch);
+        }
+
+        if (!Attempts.Contains(attempt!))
+        {
+            Attempts.Add(attempt!);
+        }
+
+        Complete(attempt!, outcome, performedBy, now, calendar);
+
+        attempt!.CalledNumber = calledNumber.Trim();
+        attempt.CallDurationSeconds = durationSeconds;
+        attempt.Recipient ??= calledNumber.Trim();
+        attempt.Notes = notes;
+
+        return Result<InsufficiencyAttempt>.Ok(attempt);
+    }
+
+    /// <summary>
+    /// Notes that a message was handed to the NotificationEngine: the recipient, the template and the fact
+    /// that evidence was requested. The attempt stays scheduled until the provider outcome arrives, so the
+    /// log never claims a delivery that has not happened.
+    /// </summary>
+    public bool MarkNotified(int attemptNumber, string? recipient, string templateKey, DateTimeOffset now)
+    {
+        var attempt = AttemptFor(attemptNumber);
+
+        if (attempt is null || attempt.IsPerformed)
+        {
+            return false;
+        }
+
+        attempt.Recipient = recipient ?? attempt.Recipient;
+        attempt.TemplateKey = templateKey;
+        attempt.EvidenceRequested = true;
+        attempt.ScheduledFor ??= now;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Writes a notification outcome onto the follow-up log. A delivered message makes the attempt
+    /// "performed — sent"; an abandoned one is logged as a delivery failure so the plan keeps moving
+    /// instead of stalling on a message that will never arrive.
+    /// </summary>
+    public Result<InsufficiencyAttempt> RecordNotificationOutcome(
+        int attemptNumber,
+        Guid notificationId,
+        bool delivered,
+        string? providerMessageId,
+        string? error,
+        DateTimeOffset now,
+        IWorkingDayCalendar calendar)
+    {
+        var attempt = AttemptFor(attemptNumber);
+
+        if (attempt is null || attempt.IsPerformed)
+        {
+            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.AttemptAlreadyPerformed,
+                $"Attempt {attemptNumber} is not waiting for a notification outcome.");
+        }
+
+        attempt.NotificationId = notificationId;
+        attempt.ProviderMessageId = providerMessageId;
+
+        if (!Attempts.Contains(attempt))
+        {
+            Attempts.Add(attempt);
+        }
+
+        Complete(
+            attempt,
+            delivered ? AttemptOutcome.Sent : AttemptOutcome.DeliveryFailed,
+            "notification-engine",
+            now,
+            calendar);
+
+        attempt.Notes = error;
+
+        return Result<InsufficiencyAttempt>.Ok(attempt);
+    }
+
+    /// <summary>Keeps one file against the attempt; the caller has already stored the bytes.</summary>
+    public Result<FollowUpEvidence> AttachEvidence(
+        int attemptNumber,
+        FollowUpEvidence evidence,
+        string uploadedBy,
+        DateTimeOffset now,
+        int maxFilesPerAttempt)
+    {
+        var attempt = AttemptFor(attemptNumber);
+
+        if (attempt is null)
+        {
+            return Result<FollowUpEvidence>.Fail(ErrorCodes.NotFound,
+                $"Attempt {attemptNumber} is not part of this follow-up plan.");
+        }
+
+        if (attempt.Evidence.Count >= maxFilesPerAttempt)
+        {
+            return Result<FollowUpEvidence>.Fail(ErrorCodes.DocumentLimitExceeded,
+                $"Attempt {attemptNumber} already holds {maxFilesPerAttempt} pieces of evidence.");
+        }
+
+        evidence.AttemptId = attempt.Id;
+        evidence.InsufficiencyId = Id;
+        evidence.UploadedBy = uploadedBy;
+        evidence.UploadedAt = now;
+
+        attempt.Evidence.Add(evidence);
+        attempt.EvidenceRequested = true;
+
+        return Result<FollowUpEvidence>.Ok(evidence);
+    }
+
+    /// <summary>
+    /// BRD §6.4: when corrections arrive the remaining attempts are suspended, not deleted. They resume
+    /// only if the case returns to Pending.
+    /// </summary>
+    public void SuspendRemainingAttempts()
+    {
+        foreach (var attempt in Attempts.Where(item => item.Status == AttemptStatus.Scheduled))
+        {
+            attempt.Status = AttemptStatus.Suspended;
+        }
+
+        NextAttemptDueAt = null;
+    }
+
+    /// <summary>Re-arms the suspended attempts; the next one is due from the last performed contact.</summary>
+    public void ResumeSuspendedAttempts(IWorkingDayCalendar calendar, DateTimeOffset now)
+    {
+        foreach (var attempt in Attempts.Where(item => item.Status == AttemptStatus.Suspended))
+        {
+            attempt.Status = AttemptStatus.Scheduled;
+        }
+
+        ScheduleNextAttempt(calendar, now);
+    }
+
+    /// <summary>BRD §6.5: the window elapsed without a response, so the case leaves the IMT queue.</summary>
+    public Result HandOverToQa(DateTimeOffset now, IWorkingDayCalendar calendar) =>
+        Transition(InsufficiencyStatusId.HandedToQa, now, calendar);
+
+    /// <summary>Shared guard rails for the manual recording paths.</summary>
+    private (InsufficiencyAttempt? Attempt, AttemptPlan? Plan, AppError? Error) Prepare(int attemptNumber)
     {
         if (!IsOpen)
         {
-            return Result<InsufficiencyAttempt>.Fail(
-                ErrorCodes.InsufficiencyClosed, "A closed insufficiency cannot receive attempts.");
+            return (null, null,
+                AppError.Create(ErrorCodes.InsufficiencyClosed, "A closed insufficiency cannot receive attempts."));
         }
 
         var expected = AttemptCount + 1;
 
         if (attemptNumber != expected)
         {
-            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.AttemptOutOfSequence,
-                $"Attempt {expected} is the next one in the plan, not {attemptNumber}.");
+            return (null, null, AppError.Create(ErrorCodes.AttemptOutOfSequence,
+                $"Attempt {expected} is the next one in the plan, not {attemptNumber}."));
         }
 
-        var plan = InsufficiencyPlan.For(attemptNumber);
+        var plan = InsufficiencyPlan.For(attemptNumber, FollowUpChannels);
+        var attempt = AttemptFor(attemptNumber);
 
-        if (plan.Channel is AttemptChannel.Email or AttemptChannel.Sms && outcome == AttemptOutcome.Answered)
+        if (attempt is not null && attempt.IsPerformed)
         {
-            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.ValidationFailed,
-                $"Attempt {attemptNumber} is a {plan.Channel} attempt; 'Answered' is only valid for calls.");
-        }
-
-        var attempt = Attempts.FirstOrDefault(a => a.AttemptNumber == attemptNumber);
-
-        if (attempt is not null && attempt.Status == AttemptStatus.Performed)
-        {
-            return Result<InsufficiencyAttempt>.Fail(ErrorCodes.AttemptAlreadyPerformed,
-                $"Attempt {attemptNumber} has already been recorded.");
+            return (null, null, AppError.Create(ErrorCodes.AttemptAlreadyPerformed,
+                $"Attempt {attemptNumber} has already been recorded."));
         }
 
         attempt ??= new InsufficiencyAttempt
@@ -180,30 +609,43 @@ public sealed class Insufficiency
             Channel = plan.Channel,
         };
 
+        return (attempt, plan, null);
+    }
+
+    /// <summary>An outcome must fit the channel the plan scheduled.</summary>
+    private static string? ValidateOutcome(AttemptPlan plan, AttemptOutcome outcome) => plan.Channel switch
+    {
+        AttemptChannel.Call when outcome is AttemptOutcome.Sent or AttemptOutcome.DeliveryFailed =>
+            $"Attempt {plan.AttemptNumber} is a call; record answered, no answer, wrong number or promised to submit.",
+        AttemptChannel.Call => null,
+        _ when outcome is AttemptOutcome.Answered or AttemptOutcome.NoAnswer or AttemptOutcome.WrongNumber
+            or AttemptOutcome.PromisedToSubmit =>
+            $"Attempt {plan.AttemptNumber} is a {plan.Channel} attempt; those outcomes are only valid for calls.",
+        _ => null,
+    };
+
+    private void Complete(
+        InsufficiencyAttempt attempt,
+        AttemptOutcome outcome,
+        string performedBy,
+        DateTimeOffset now,
+        IWorkingDayCalendar calendar)
+    {
         attempt.Status = AttemptStatus.Performed;
         attempt.Outcome = outcome;
         attempt.PerformedAt = now;
         attempt.PerformedBy = performedBy;
-        attempt.Notes = notes;
         attempt.ScheduledFor ??= now;
 
-        if (!Attempts.Contains(attempt))
-        {
-            Attempts.Add(attempt);
-        }
+        AttemptCount = Math.Max(AttemptCount, attempt.AttemptNumber);
 
-        AttemptCount = attemptNumber;
-
-        if (AttemptCount >= InsufficiencyPlan.MaxAttempts && Status != InsufficiencyStatusId.ResponseReceived)
-        {
-            NextAttemptDueAt = null;
-        }
-
-        return Result<InsufficiencyAttempt>.Ok(attempt);
+        // The plan is relative (BRD §6.3: "3 working days after attempt N"), so the next due date is
+        // measured from this contact — a late attempt moves the rest of the plan with it.
+        ScheduleNextAttempt(calendar, now);
     }
 
-    /// <summary>Queues the next planned attempt at the working-day offset of the plan.</summary>
-    public void ScheduleNextAttempt(IWorkingDayCalendar? calendar, DateTimeOffset now)
+    /// <summary>Queues the next planned attempt, counting from the last performed contact.</summary>
+    public void ScheduleNextAttempt(IWorkingDayCalendar calendar, DateTimeOffset now)
     {
         if (AttemptCount >= InsufficiencyPlan.MaxAttempts)
         {
@@ -211,15 +653,31 @@ public sealed class Insufficiency
             return;
         }
 
-        var nextNumber = AttemptCount + 1;
-        var plan = InsufficiencyPlan.For(nextNumber);
-
-        NextAttemptDueAt = calendar is not null
-            ? calendar.AddWorkingDays(WindowStartedAt, plan.OffsetWorkingDays)
-            : now.AddDays(plan.OffsetWorkingDays);
-
-        if (Attempts.Any(a => a.AttemptNumber == nextNumber && a.Status == AttemptStatus.Scheduled))
+        if (Status == InsufficiencyStatusId.ResponseReceived)
         {
+            // While the corrections are reviewed the plan waits: BRD §6.4 suspends, never deletes.
+            NextAttemptDueAt = null;
+            return;
+        }
+
+        var nextNumber = AttemptCount + 1;
+        var plan = InsufficiencyPlan.For(nextNumber, FollowUpChannels);
+
+        var anchor = Attempts
+            .Where(item => item.IsPerformed && item.PerformedAt is not null)
+            .OrderByDescending(item => item.AttemptNumber)
+            .Select(item => item.PerformedAt)
+            .FirstOrDefault() ?? WindowStartedAt;
+
+        NextAttemptDueAt = calendar.AddWorkingDays(anchor, plan.DelayWorkingDays);
+
+        var scheduled = Attempts.FirstOrDefault(item => item.AttemptNumber == nextNumber);
+
+        if (scheduled is not null)
+        {
+            scheduled.Channel = plan.Channel;
+            scheduled.ScheduledFor = NextAttemptDueAt;
+            scheduled.Status = AttemptStatus.Scheduled;
             return;
         }
 
@@ -233,9 +691,139 @@ public sealed class Insufficiency
         });
     }
 
-    public bool IsWindowExpired(DateTimeOffset now) => IsOpen && now >= WindowEndsAt;
+    /// <summary>
+    /// Claims the "attempt N is due" reminder. Returns <c>false</c> when the attempt is not due yet or
+    /// a reminder was already published for it, so repeated sweeps never flood the bus.
+    /// </summary>
+    public bool TryClaimAttemptNotice(DateTimeOffset now)
+    {
+        var next = NextAttemptNumber;
 
-    private Result Transition(InsufficiencyStatusId to, DateTimeOffset now)
+        if (next is null || NextAttemptDueAt is null || now < NextAttemptDueAt)
+        {
+            return false;
+        }
+
+        if (LastNotifiedAttemptNumber >= next.Value)
+        {
+            return false;
+        }
+
+        LastNotifiedAttemptNumber = next.Value;
+
+        return true;
+    }
+
+    public bool IsWindowExpired(DateTimeOffset now) => IsOpen && now >= WindowEndsAt;
+    /// <summary>Current remaining time, band and attempt information. Never mutates the aggregate.</summary>
+    public InsufficiencyClock ReadClock(DateTimeOffset now, IWorkingDayCalendar calendar)
+    {
+        var perDay = calendar.WorkingMinutesPerDay;
+        var clock = WorkingTimeClock.Restore(WindowStartedAt, ConsumedMinutes, RunningSince);
+        var consumed = clock.ElapsedMinutesAt(now, calendar);
+        var windowMinutes = ResponseWindowWorkingDays * perDay;
+        var elapsedDays = perDay <= 0 ? 0 : consumed / perDay;
+        var remainingMinutes = Math.Max(0, windowMinutes - consumed);
+        var expired = elapsedDays >= ResponseWindowWorkingDays || IsWindowExpired(now);
+
+        return new InsufficiencyClock(
+            ClockState,
+            Thresholds.Classify(elapsedDays),
+            Math.Round(elapsedDays, 4),
+            Math.Round(perDay <= 0 ? 0 : remainingMinutes / perDay, 4),
+            Math.Round(remainingMinutes / 60d, 2),
+            Math.Round(remainingMinutes, 2),
+            Math.Round(windowMinutes <= 0 ? 100 : Math.Min(100, consumed / windowMinutes * 100d), 2),
+            WindowStartedAt,
+            WindowEndsAt,
+            expired,
+            PausedAt,
+            ClosedAt,
+            NextAttemptNumber,
+            NextAttemptDueAt,
+            AttemptsRemaining,
+            NextAttemptPlan?.Channel,
+            FollowUpChannels,
+            EvidenceCount);
+    }
+
+    /// <summary>Recomputes the band and moves the clock to <see cref="SlaClockState.Expired"/> on breach.</summary>
+    public InsufficiencyClockEvaluation Evaluate(DateTimeOffset now, IWorkingDayCalendar calendar)
+    {
+        var previous = Band;
+        var snapshot = ReadClock(now, calendar);
+
+        Band = snapshot.Band;
+        LastEvaluatedAt = now;
+
+        if (snapshot.Expired && ClockState == SlaClockState.Running)
+        {
+            ClockState = SlaClockState.Expired;
+            ExpiredAt = now;
+        }
+
+        return new InsufficiencyClockEvaluation(
+            snapshot, previous, previous != Band, snapshot.Expired, ClockState);
+    }
+
+    public bool PauseClock(DateTimeOffset now, IWorkingDayCalendar calendar)
+    {
+        if (ClockState != SlaClockState.Running)
+        {
+            return false;
+        }
+
+        var clock = WorkingTimeClock.Restore(WindowStartedAt, ConsumedMinutes, RunningSince);
+        clock.Pause(now, calendar);
+
+        ConsumedMinutes = clock.ConsumedMinutes;
+        RunningSince = null;
+        ClockState = SlaClockState.Paused;
+        PausedAt = now;
+        LastEvaluatedAt = now;
+
+        return true;
+    }
+
+    public bool ResumeClock(DateTimeOffset now)
+    {
+        if (ClockState != SlaClockState.Paused)
+        {
+            return false;
+        }
+
+        RunningSince = now;
+        PausedAt = null;
+        ClockState = SlaClockState.Running;
+        LastEvaluatedAt = now;
+
+        return true;
+    }
+
+    public bool CloseClock(DateTimeOffset now, IWorkingDayCalendar calendar)
+    {
+        if (ClockState == SlaClockState.Closed)
+        {
+            return false;
+        }
+
+        if (RunningSince is not null)
+        {
+            var clock = WorkingTimeClock.Restore(WindowStartedAt, ConsumedMinutes, RunningSince);
+            clock.Pause(now, calendar);
+            ConsumedMinutes = clock.ConsumedMinutes;
+            RunningSince = null;
+        }
+
+        ClockState = SlaClockState.Closed;
+        PausedAt = null;
+        ClosedAt = now;
+        LastEvaluatedAt = now;
+
+        return true;
+    }
+
+    private Result Transition(InsufficiencyStatusId to, DateTimeOffset now, IWorkingDayCalendar calendar)
     {
         if (!InsufficiencyPlan.CanTransition(Status, to))
         {
@@ -243,10 +831,48 @@ public sealed class Insufficiency
                 $"Insufficiency cannot move from '{Status}' to '{to}'.");
         }
 
+        var previous = Status;
+
         Status = to;
-        SlaBand = to.ToString().ToLowerInvariant();
-        ResolvedAt = InsufficiencyPlan.IsTerminal(to) ? now : ResolvedAt;
+
+        if (InsufficiencyPlan.IsTerminal(to))
+        {
+            ResolvedAt = now;
+            NextAttemptDueAt = null;
+            CancelScheduledAttempts();
+            CloseClock(now, calendar);
+        }
+        else if (to == InsufficiencyStatusId.ResponseReceived
+                 && PauseWindowWhileReviewing
+                 && ClockState == SlaClockState.Running)
+        {
+            // The applicant cannot act while the corrections are reviewed, so the window is suspended
+            // and the remaining attempts wait with it (BRD §6.4: suspended, not deleted).
+            PauseClock(now, calendar);
+            SuspendRemainingAttempts();
+        }
+        else if (previous == InsufficiencyStatusId.ResponseReceived
+                 && ClockState == SlaClockState.Paused)
+        {
+            // Corrections rejected: the clock resumes with exactly the time that was left and the plan
+            // re-arms from the last contact.
+            ResumeClock(now);
+            ResumeSuspendedAttempts(calendar, now);
+        }
 
         return Result.Ok();
     }
+
+    /// <summary>A closed insufficiency has no pending contacts left to make.</summary>
+    private void CancelScheduledAttempts()
+    {
+        foreach (var attempt in Attempts.Where(item =>
+                     item.Status is AttemptStatus.Scheduled or AttemptStatus.Suspended))
+        {
+            attempt.Status = AttemptStatus.Cancelled;
+        }
+    }
+
+    private static string? Trimmed(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

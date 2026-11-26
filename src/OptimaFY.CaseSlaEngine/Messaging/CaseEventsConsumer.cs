@@ -10,7 +10,7 @@ namespace OptimaFY.CaseSlaEngine.Messaging;
 
 /// <summary>Mirror of the CaseEngine insufficiency payload (same JSON shape).</summary>
 public sealed record CaseInsufficiencyMarkedEvent(
-    Guid CaseId, string Reason, string? OwnerAgentId, DateTimeOffset RaisedAt);
+    Guid CaseId, string Reason, string? OwnerAgentId, DateTimeOffset RaisedAt, string? CustomerId = null);
 
 /// <summary>
 /// Drives the clocks from the case lifecycle: validation starts on activation, pauses while an

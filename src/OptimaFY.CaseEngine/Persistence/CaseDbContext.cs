@@ -25,7 +25,9 @@ public sealed class CaseDbContext : ServiceDbContext
             entity.Property(file => file.ApplicantId).HasMaxLength(100).IsRequired();
             entity.Property(file => file.ApplicantName).HasMaxLength(200).IsRequired();
             entity.Property(file => file.ApplicantEmail).HasMaxLength(320).IsRequired();
+            entity.Property(file => file.ApplicantPhone).HasMaxLength(32);
             entity.Property(file => file.SubjectName).HasMaxLength(200);
+            entity.Property(file => file.CustomerId).HasMaxLength(64);
             entity.Property(file => file.OwnerAgentId).HasMaxLength(100);
             entity.Property(file => file.InsufficiencyReason).HasMaxLength(2000);
             entity.Property(file => file.Stage).HasConversion<byte>().IsRequired();
@@ -41,6 +43,7 @@ public sealed class CaseDbContext : ServiceDbContext
             entity.HasIndex(file => new { file.Stage, file.Status });
             entity.HasIndex(file => new { file.OwnerAgentId, file.Stage });
             entity.HasIndex(file => new { file.ApplicantId, file.SubmittedAt });
+            entity.HasIndex(file => new { file.CustomerId, file.Stage });
 
             entity.OwnsMany(file => file.SpokeChecks, checks =>
             {

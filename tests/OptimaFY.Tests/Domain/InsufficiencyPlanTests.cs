@@ -16,19 +16,54 @@ public sealed class InsufficiencyPlanTests
             [
                 AttemptChannel.Email, AttemptChannel.Email,
                 AttemptChannel.Call, AttemptChannel.Call, AttemptChannel.Call,
-                AttemptChannel.Sms, AttemptChannel.Sms,
+                AttemptChannel.Sms, AttemptChannel.WhatsApp,
             ],
             channels);
     }
 
     [Fact]
-    public void Plan_ends_fourteen_working_days_after_the_first_attempt()
+    public void Plan_finishes_inside_the_twenty_one_working_day_window()
     {
-        var span = InsufficiencyPlan.Attempts.Sum(attempt => attempt.OffsetWorkingDays);
+        // The delays are relative (BRD §6.3: "3 working days after attempt N"), so the plan length is the sum.
+        var span = InsufficiencyPlan.Attempts.Sum(attempt => attempt.DelayWorkingDays);
 
-        Assert.Equal(14, span);
+        Assert.Equal(15, span);
         Assert.True(span < InsufficiencyPlan.ResponseWindowWorkingDays,
             "the attempt plan must finish before the 21 working day window closes");
+    }
+
+    [Fact]
+    public void The_first_attempt_is_the_next_working_day()
+    {
+        Assert.Equal(1, InsufficiencyPlan.For(1).DelayWorkingDays);
+        Assert.Equal(AttemptChannel.Email, InsufficiencyPlan.For(1).Channel);
+    }
+
+    [Fact]
+    public void A_customer_plan_can_swap_sms_for_whatsapp_without_changing_the_timing()
+    {
+        var channels = InsufficiencyPlan.Parse("email,email,call,call,call,sms,sms");
+
+        Assert.Equal(AttemptChannel.Sms, InsufficiencyPlan.For(7, channels).Channel);
+        Assert.Equal(1, InsufficiencyPlan.For(7, channels).DelayWorkingDays);
+
+        // A malformed plan degrades to the house mix instead of stopping the follow-ups.
+        Assert.Equal(InsufficiencyPlan.DefaultChannels, InsufficiencyPlan.Parse("email,sms"));
+
+        Assert.False(InsufficiencyPlan.IsValidChannelPlan("email,sms"));
+        Assert.True(InsufficiencyPlan.IsValidChannelPlan("email,email,call,call,call,sms,whatsapp"));
+        Assert.True(InsufficiencyPlan.IsValidChannelPlan(null));
+        Assert.Equal("email,email,call,call,call,sms,whatsapp", InsufficiencyPlan.DefaultChannelPlan);
+    }
+
+    [Fact]
+    public void A_plan_needs_seven_attempts_and_at_least_one_message_channel()
+    {
+        Assert.NotNull(InsufficiencyPlan.Validate([AttemptChannel.Call, AttemptChannel.Call]));
+        Assert.NotNull(InsufficiencyPlan.Validate(
+            [AttemptChannel.Call, AttemptChannel.Call, AttemptChannel.Call,
+             AttemptChannel.Call, AttemptChannel.Call, AttemptChannel.Call, AttemptChannel.Call]));
+        Assert.Null(InsufficiencyPlan.Validate(InsufficiencyPlan.DefaultChannels));
     }
 
     [Fact]
@@ -50,6 +85,7 @@ public sealed class InsufficiencyPlanTests
     [InlineData(InsufficiencyStatusId.Resolved)]
     [InlineData(InsufficiencyStatusId.Returned)]
     [InlineData(InsufficiencyStatusId.FulfilmentUnsuccessful)]
+    [InlineData(InsufficiencyStatusId.HandedToQa)]
     public void Terminal_statuses_accept_no_transition(InsufficiencyStatusId status)
     {
         Assert.True(InsufficiencyPlan.IsTerminal(status));

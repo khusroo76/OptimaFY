@@ -35,11 +35,16 @@ public static class ErrorCodes
     public const string InsufficiencyNotFound = "insufficiency_not_found";
     public const string InsufficiencyAlreadyOpen = "insufficiency_already_open";
     public const string InsufficiencyClosed = "insufficiency_closed";
+    public const string InsufficiencyNotDue = "insufficiency_not_due";
     public const string AttemptOutOfSequence = "attempt_out_of_sequence";
     public const string AttemptAlreadyPerformed = "attempt_already_performed";
     public const string BackDatingNotAllowed = "back_dating_not_allowed";
     public const string SlaExpired = "sla_expired";
     public const string StatusNotAllowed = "insufficiency_status_not_allowed";
+
+    // Service levels (per customer)
+    public const string SlaProfileNotFound = "sla_profile_not_found";
+    public const string SlaProfileInvalid = "sla_profile_invalid";
 
     // Spokes
     public const string SpokeAlreadyStarted = "spoke_already_started";
@@ -51,15 +56,25 @@ public static class ErrorCodes
     public const string DeliveryNotFound = "delivery_not_found";
     public const string InvalidSignature = "invalid_signature";
 
+    // Notifications
+    public const string NotificationNotFound = "notification_not_found";
+    public const string NotificationNotRetryable = "notification_not_retryable";
+    public const string NotificationTemplateNotFound = "notification_template_not_found";
+    public const string NotificationTemplateExists = "notification_template_exists";
+    public const string NotificationTemplateMissing = "notification_template_missing";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
-        ValidationFailed or ReasonRequired or BackDatingNotAllowed or ResultRequired => 400,
+        ValidationFailed or ReasonRequired or BackDatingNotAllowed or ResultRequired
+            or SlaProfileInvalid or InsufficiencyNotDue => 400,
         Unauthorized => 401,
         Forbidden or InvalidSignature => 403,
-        NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted => 404,
+        NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
+            or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
-            or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal => 409,
+            or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
+            or NotificationNotRetryable or NotificationTemplateExists => 409,
         NoAgentAvailable or DependencyUnavailable => 503,
         _ => 422,
     };

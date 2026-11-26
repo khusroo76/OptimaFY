@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using OptimaFY.Core.Domain.Insufficiency;
 using OptimaFY.Core.Messaging;
 using OptimaFY.InsuffEngine.Application;
+using OptimaFY.InsuffEngine.Domain;
 using OptimaFY.InsuffEngine.Persistence;
 
 namespace OptimaFY.InsuffEngine.Messaging;
@@ -50,6 +51,9 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<InsuffDbContext>
                     ReferenceFor(raised.CaseId),
                     InsufficiencyType.MissingDocumentAndData,
                     raised.Reason,
+                    raised.CustomerId,
+                    new FollowUpContact(
+                        raised.ApplicantEmail, raised.ApplicantPhone, raised.Locale, raised.ApplicantName),
                     cancellationToken);
 
                 break;
@@ -70,6 +74,29 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<InsuffDbContext>
                 foreach (var insufficiencyId in open)
                 {
                     await service.RecordResponseIfOpenAsync(insufficiencyId, cancellationToken);
+                }
+
+                break;
+
+            case EventTypes.CaseCorrectionsRejected:
+                var rejectedCaseId = envelope.CaseId ?? Guid.Empty;
+
+                if (rejectedCaseId == Guid.Empty)
+                {
+                    return;
+                }
+
+                var paused = await dbContext.Insufficiencies
+                    .Where(item => item.CaseId == rejectedCaseId && item.ResolvedAt == null)
+                    .Select(item => item.Id)
+                    .ToArrayAsync(cancellationToken);
+
+                var rejection = envelope.PayloadAs<CaseCorrectionsEvent>();
+
+                foreach (var insufficiencyId in paused)
+                {
+                    // The applicant is asked to fix the gap again: the clock resumes with the time left.
+                    await service.ResumeIfPausedAsync(insufficiencyId, rejection?.Reason, cancellationToken);
                 }
 
                 break;

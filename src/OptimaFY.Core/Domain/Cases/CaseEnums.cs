@@ -158,6 +158,8 @@ public static class CaseStatusCatalog
         6 => CaseStatusId.Resolved,
         7 => CaseStatusId.Returned,
         8 => CaseStatusId.FulfilmentUnsuccessful,
+        // 9 = handed to QA (BRD §6.5). A case status cannot express a stage change, so the handover travels
+        // on the dedicated insuff.handed-to-qa event instead of this mirror.
         _ => CaseStatusId.InsufficiencyIdentified,
     };
 }

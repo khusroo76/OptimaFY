@@ -25,7 +25,15 @@ public sealed record CaseAggregationPayload(
     Guid CaseId, CaseReportOutcome Outcome, DateTimeOffset CompletedAt);
 
 public sealed record CaseInsufficiencyPayload(
-    Guid CaseId, string Reason, string? OwnerAgentId, DateTimeOffset RaisedAt);
+    Guid CaseId,
+    string Reason,
+    string? OwnerAgentId,
+    DateTimeOffset RaisedAt,
+    string? CustomerId = null,
+    string? ApplicantEmail = null,
+    string? ApplicantPhone = null,
+    string? ApplicantName = null,
+    string? Locale = null);
 
 public sealed record CaseCorrectionsPayload(Guid CaseId, string? Reason, DateTimeOffset At);
 

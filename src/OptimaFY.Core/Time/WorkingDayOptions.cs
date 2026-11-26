@@ -15,11 +15,11 @@ public sealed class WorkingDayOptions
     public string[] WorkingDays { get; set; } =
         ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];
 
-    /// <summary>Working day window start (local time), inclusive.</summary>
-    public string WorkStart { get; set; } = "08:00";
+    /// <summary>Working day window start (local time), inclusive. Bound from <c>WorkingDay:StartTime</c>.</summary>
+    public string StartTime { get; set; } = "08:00";
 
-    /// <summary>Working day window end (local time), exclusive.</summary>
-    public string WorkEnd { get; set; } = "16:00";
+    /// <summary>Working day window end (local time), exclusive. Bound from <c>WorkingDay:EndTime</c>.</summary>
+    public string EndTime { get; set; } = "16:00";
 
     /// <summary>Public holidays (yyyy-MM-dd). Maintained per year in configuration.</summary>
     public string[] Holidays { get; set; } = [];

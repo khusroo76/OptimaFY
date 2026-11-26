@@ -29,12 +29,32 @@ internal key, and the timeline delays proven against the working-day calendar.
 
 | Seam | Current behaviour | Needed |
 |---|---|---|
-| `IEmailSender` | `LoggingEmailSender` writes the message to the log | SMTP or Microsoft Graph |
+| `INotificationSender` (one per channel) | `SimulatedNotificationSender` logs the message and returns a `sim-…` id. Email, SMS and WhatsApp (`NotificationChannel.WhatsApp`) all have templates and are exercised by the follow-up plan | SMTP or Microsoft Graph for email, a gateway for SMS and WhatsApp |
 | CSG gateway | Simulated when `Csg:BaseUrl` is empty | Real endpoint + shared `Csg:WebhookSecret` |
 | OptimaWH push | Command defined, adapter not implemented | Endpoint contract and retry policy |
+| `IFollowUpEvidenceStore` | Files written under `Insufficiency:EvidencePath` on the local disk | Object storage shared by every replica, with retention and malware scanning |
 
 **Done when:** a notification is delivered by a real provider, and a handover reaches CSG and is
 acknowledged through the signed webhook.
+
+## 3a. The QA handover has no case-side consumer yet
+
+**Now:** InsuffEngine publishes `insuff.handed-to-qa` and closes its own plan (`HandedToQa`), but
+nothing in CaseEngine subscribes to `fy.insuff.events`, so the case stays in `Pending` with its last
+mirrored status. The case engine *has* the transition (`HandToQa` → `CaseStage.HandedToQa`, terminal)
+and `CaseStatusId.FromInsufficiencyStatus` maps 1-8; status 9 is deliberately absent because it is a
+stage change, not a status change.
+
+**Done when:** a CaseEngine consumer turns `insuff.handed-to-qa` (and `insuff.window-expired`) into
+`HandToQa` with actor `System`, so the case and its insufficiency close together.
+
+## 3b. Follow-up evidence has no retention policy
+
+**Now:** evidence rows and files are kept forever; the log is the QA evidence trail, so nothing prunes
+it. There is no virus scan and no deduplication.
+
+**Done when:** retention is a configured policy per customer, expired files are removed by a scheduled
+job, and uploads are scanned before they become downloadable.
 
 ## 4. End-to-end automation
 
@@ -87,6 +107,22 @@ projection pipeline before that just doubles the moving parts.
 events (`fy.case.events`), the Reporting Engine consumes those events into an analytics store, and the
 Package Engine assembles the document bundle CSG expects — all without a second write path.
 
+## 10. Per-customer service levels reach the insufficiency clock only
+
+**Now:** `InsufficiencySlaProfiles` drive the insufficiency window, the bands and the pause rule, and
+the sweeper keeps that clock live. The case-level `SlaKind.Insufficiency` clock in CaseSlaEngine still
+classifies with `SlaThresholds.Insufficiency`, and the Elsa escalation workflow still derives its
+delays from the BRD plan (`WorkflowTimeline`), so a customer on a 10-day contract still gets
+21-day-shaped reminders from those two places.
+
+**Why it was left:** the case-level clock is a mirror for the case screen and the workflow delays are
+static, code-first activities; moving both means publishing the agreement (or the band) on
+`fy.sla.events` and re-tuning live workflow instances.
+
+**Done when:** CaseSlaEngine consumes `insuff.sla-band-changed` (or resolves the same profile) and the
+escalation workflow takes its delay from the insufficiency's `NextAttemptDueAt` instead of the fixed
+plan.
+
 ## Priority order
 
 1. Migrations (blocks any real deployment)
@@ -95,3 +131,4 @@ Package Engine assembles the document bundle CSG expects — all without a secon
 4. Elsa runtime (proves the BPM orchestration)
 5. Observability, containers, credential rotation (production readiness)
 6. Read model, reporting and packaging (OptimaPI and friends)
+7. Per-customer service levels in CaseSlaEngine and the Elsa timeline

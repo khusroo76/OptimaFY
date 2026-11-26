@@ -8,7 +8,9 @@ public sealed record SubmitCaseRequest(
     string ApplicantId,
     string ApplicantName,
     string ApplicantEmail,
-    string? SubjectName = null);
+    string? SubjectName = null,
+    string? CustomerId = null,
+    string? ApplicantPhone = null);
 
 public sealed record AssignCaseRequest(string AgentId);
 
@@ -43,7 +45,9 @@ public sealed record CaseResponse(
     DateTimeOffset LastTransitionAt,
     DateTimeOffset? ClosedAt,
     string? InsufficiencyReason,
-    IReadOnlyList<SpokeCheckResponse> SpokeChecks)
+    string? CustomerId,
+    IReadOnlyList<SpokeCheckResponse> SpokeChecks,
+    string? ApplicantPhone = null)
 {
     public static CaseResponse From(CaseFile file) => new(
         file.Id,
@@ -64,12 +68,14 @@ public sealed record CaseResponse(
         file.LastTransitionAt,
         file.ClosedAt,
         file.InsufficiencyReason,
+        file.CustomerId,
         file.SpokeChecks
             .OrderBy(check => check.Type)
             .Select(check => new SpokeCheckResponse(
                 check.Type, check.Stage, check.Status, check.Result,
                 check.MlrGapReason, check.StartedAt, check.CompletedAt))
-            .ToArray());
+            .ToArray(),
+        file.ApplicantPhone);
 }
 
 /// <summary>Row of the agent worklist ("My cases") and of the applicant's case history.</summary>

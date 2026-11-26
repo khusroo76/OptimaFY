@@ -7,17 +7,21 @@ using OptimaFY.NotificationEngine.Persistence;
 
 namespace OptimaFY.NotificationEngine.Messaging;
 
-/// <summary>Sends every notification.requested command; outcomes go back on fy.notification.events.</summary>
+/// <summary>
+/// Turns every <c>notification.requested</c> command into a message; outcomes go back on
+/// <c>fy.notification.events</c>. The inbox row, the message and its event share one SaveChanges, so a
+/// re-delivered command cannot send twice.
+/// </summary>
 public sealed class NotificationCommandConsumer : KafkaConsumerBase<NotificationDbContext>
 {
+    private readonly ILogger<NotificationCommandConsumer> _logger;
+
     public NotificationCommandConsumer(
         IServiceScopeFactory scopeFactory,
         IEventBus eventBus,
         IOptions<KafkaOptions> kafka,
         ILogger<NotificationCommandConsumer> logger)
-        : base(scopeFactory, eventBus, kafka, logger)
-    {
-    }
+        : base(scopeFactory, eventBus, kafka, logger) => _logger = logger;
 
     protected override string ConsumerGroupName => ConsumerGroups.Notification;
 
@@ -40,9 +44,17 @@ public sealed class NotificationCommandConsumer : KafkaConsumerBase<Notification
             return;
         }
 
-        // Same scope as the inbox row: the message row, its event and the inbox entry commit together.
         var service = ScopedServices.GetRequiredService<NotificationService>();
+        var result = await service.SendAsync(command, cancellationToken);
 
-        await service.SendAsync(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            // A missing template is an operational fix, not a transient fault: the row is already written and
+            // published as notification.failed, so ack the command instead of parking it on the DLQ.
+            _logger.LogWarning(
+                "notification.requested for {Template} ({Channel}) to {Recipient} was not sent: {Code} {Message}",
+                command.TemplateKey, command.Channel, command.Recipient,
+                result.Error?.Code, result.Error?.Message);
+        }
     }
 }

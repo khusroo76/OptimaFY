@@ -24,12 +24,12 @@ public sealed class WorkingDayCalendar : IWorkingDayCalendar
         _holidays = options.Holidays
             .Select(date => DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture))
             .ToHashSet();
-        _windowStart = TimeSpan.Parse(options.WorkStart, CultureInfo.InvariantCulture);
-        _windowEnd = TimeSpan.Parse(options.WorkEnd, CultureInfo.InvariantCulture);
+        _windowStart = TimeSpan.Parse(options.StartTime, CultureInfo.InvariantCulture);
+        _windowEnd = TimeSpan.Parse(options.EndTime, CultureInfo.InvariantCulture);
 
         if (_windowEnd <= _windowStart)
         {
-            throw new InvalidOperationException("WorkingDay:WorkEnd must be after WorkingDay:WorkStart.");
+            throw new InvalidOperationException("WorkingDay:EndTime must be after WorkingDay:StartTime.");
         }
     }
 
