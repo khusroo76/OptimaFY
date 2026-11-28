@@ -12,8 +12,7 @@ shared `OptimaFY.Core` library.
 > DevOps and stays reviewable in the same pull request as the code it describes.
 
 ## Service map
-
-![OptimaFY service map: clients call the gateway, which routes to the seven hosts, Kafka and Elsa](/.attachments/service-map.png)
+![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-88cdf217-dc8c-430d-8cd6-1ddea72615aa.png)
 
 The boxes in that picture map onto this repository as follows: **API Gateway** → `OptimaFY.Gateway`
 (YARP), **OptimaFY Core** → `OptimaFY.CaseEngine` plus the shared `OptimaFY.Core` state machine and
