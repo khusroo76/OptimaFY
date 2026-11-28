@@ -54,6 +54,24 @@ public sealed class InsufficiencyOptions
     /// </summary>
     public string? EscalationRecipient { get; set; }
 
+    // --- Worklist (GET /api/insufficiencies/) -------------------------------------------------
+
+    /// <summary>Page size used when the caller does not ask for one.</summary>
+    public int DefaultPageSize { get; set; } = 25;
+
+    /// <summary>Largest page a <em>paged</em> call may ask for; bigger requests are clamped.</summary>
+    public int MaxPageSize { get; set; } = 200;
+
+    /// <summary>
+    /// How many rows one list call may evaluate. The worklist filters on derived values (band, remaining
+    /// working days, next channel), which EF cannot translate, so the filtered set is loaded and finished
+    /// in memory; a response that hits this cap reports <c>truncated: true</c>.
+    /// </summary>
+    public int MaxWorklistRows { get; set; } = 1000;
+
+    /// <summary>Audit lines embedded in the 360 payload when the caller does not ask for a size.</summary>
+    public int DefaultAuditPageSize { get; set; } = 50;
+
     /// <summary>The fallback agreement: the numbers above, identity "default".</summary>
     public InsufficiencySlaPolicy DefaultPolicy => new()
     {

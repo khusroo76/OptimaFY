@@ -84,11 +84,11 @@ sequenceDiagram
         IE->>IE: acknowledge handover (idempotent by caseId)
         IE-->>CSG: 200
     else missing / mismatched
-        IE-->>CSG: 401 invalid_signature
+        IE-->>CSG: 403 invalid_signature
     end
 :::
 
-If `Csg:WebhookSecret` is empty the endpoint returns `dependency_unavailable` — it fails **closed**
+If `Csg:WebhookSecret` is empty the endpoint returns `503 dependency_unavailable` — it fails **closed**
 rather than accepting unsigned acknowledgements.
 
 ## Development credentials

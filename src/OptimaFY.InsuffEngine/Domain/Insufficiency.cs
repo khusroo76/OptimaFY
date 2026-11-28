@@ -170,6 +170,24 @@ public sealed class Insufficiency
     /// <summary>Preferred language of the communication (BRD §9.3); empty means the engine default.</summary>
     public string? Locale { get; private set; }
 
+    // --- Who is working the gap (the worklist filters on these) ------------------------------
+
+    /// <summary>The IMT agent who owns the gap; seeded from the case owner when the case raises it.</summary>
+    public string? AssignedTo { get; private set; }
+
+    public DateTimeOffset? AssignedAt { get; private set; }
+
+    public string? AssignedBy { get; private set; }
+
+    /// <summary>Operator marker; never changes the lifecycle status.</summary>
+    public InsufficiencyMark Mark { get; private set; } = InsufficiencyMark.None;
+
+    public DateTimeOffset? MarkedAt { get; private set; }
+
+    public string? MarkedBy { get; private set; }
+
+    public string? MarkNote { get; private set; }
+
     /// <summary>
     /// The channel mix of the seven attempts, snapshotted with the service level so a contract change never
     /// rewrites a plan that is already running (e.g. "email,email,call,call,call,sms,whatsapp").
@@ -234,6 +252,9 @@ public sealed class Insufficiency
 
     public List<InsufficiencyAttempt> Attempts { get; private set; } = [];
 
+    /// <summary>Append-only trail; see <see cref="InsufficiencyAuditEntry"/>.</summary>
+    public List<InsufficiencyAuditEntry> AuditEntries { get; private set; } = [];
+
     public SlaThresholds Thresholds => new(GreenMaxDays, AmberMaxDays, RedMaxDays, PurpleMaxDays);
 
     public bool IsOpen => !InsufficiencyPlan.IsTerminal(Status);
@@ -266,7 +287,9 @@ public sealed class Insufficiency
         InsufficiencySlaPolicy policy,
         DateTimeOffset now,
         IWorkingDayCalendar calendar,
-        FollowUpContact? contact = null)
+        FollowUpContact? contact = null,
+        string? ownerAgentId = null,
+        string? actor = null)
     {
         var normalized = InsufficiencySlaPolicy.NormalizeCustomerId(customerId);
 
@@ -309,18 +332,135 @@ public sealed class Insufficiency
 
         insufficiency.ScheduleNextAttempt(calendar, now);
 
+        insufficiency.Audit(
+            InsufficiencyAuditActions.Raised, now, actor, to: InsufficiencyStatusId.Identified, note: reason);
+
+        if (!string.IsNullOrWhiteSpace(ownerAgentId))
+        {
+            // The case owner is the person already chasing this file, so the gap starts in their queue.
+            insufficiency.AssignedTo = ownerAgentId!.Trim();
+            insufficiency.AssignedAt = now;
+            insufficiency.AssignedBy = Trimmed(actor) ?? "case-engine";
+
+            insufficiency.Audit(
+                InsufficiencyAuditActions.Assigned, now, insufficiency.AssignedBy, note: "case owner at raise");
+        }
+
         return insufficiency;
     }
 
-    public Result RaiseToApplicant(DateTimeOffset now, IWorkingDayCalendar calendar) =>
-        Transition(InsufficiencyStatusId.RaisedToApplicant, now, calendar);
-
-    public Result RecordResponse(DateTimeOffset now, IWorkingDayCalendar calendar) =>
-        Transition(InsufficiencyStatusId.ResponseReceived, now, calendar);
-
-    public Result Resolve(DateTimeOffset now, IWorkingDayCalendar calendar)
+    /// <summary>Assigns (or re-assigns) the IMT agent who works the gap. Any open or closed item may move.</summary>
+    public Result Assign(string agentId, string assignedBy, DateTimeOffset now, string? note = null)
     {
-        var result = Transition(InsufficiencyStatusId.Resolved, now, calendar);
+        if (string.IsNullOrWhiteSpace(agentId))
+        {
+            return Result.Fail(ErrorCodes.ValidationFailed, "An agent id is required.");
+        }
+
+        var trimmed = agentId.Trim();
+
+        if (trimmed.Length > MaxActorLength)
+        {
+            return Result.Fail(ErrorCodes.ValidationFailed,
+                $"An agent id cannot be longer than {MaxActorLength} characters.");
+        }
+
+        if (string.Equals(AssignedTo, trimmed, StringComparison.Ordinal))
+        {
+            return Result.Fail(ErrorCodes.OwnerUnchanged, $"The insufficiency is already assigned to '{trimmed}'.");
+        }
+
+        var previous = AssignedTo;
+
+        AssignedTo = trimmed;
+        AssignedAt = now;
+        AssignedBy = Trimmed(assignedBy) ?? "system";
+
+        Audit(InsufficiencyAuditActions.Assigned, now, AssignedBy,
+            note: BuildNote(note, previous is null ? "assigned" : $"reassigned from {previous}"));
+
+        return Result.Ok();
+    }
+
+    /// <summary>Puts the item back in the shared queue.</summary>
+    public Result ClearAssignment(string clearedBy, DateTimeOffset now, string? note = null)
+    {
+        if (AssignedTo is null)
+        {
+            return Result.Fail(ErrorCodes.Conflict, "The insufficiency is not assigned to anyone.");
+        }
+
+        var previous = AssignedTo;
+
+        AssignedTo = null;
+        AssignedAt = null;
+        AssignedBy = null;
+
+        Audit(InsufficiencyAuditActions.AssignmentCleared, now, clearedBy,
+            note: BuildNote(note, $"previous: {previous}"));
+
+        return Result.Ok();
+    }
+
+    /// <summary>Sets the operator marker (Acknowledged / UnderReview / Flagged). Allowed on closed items too.</summary>
+    public Result SetMark(InsufficiencyMark mark, string markedBy, DateTimeOffset now, string? note = null)
+    {
+        if (!Enum.IsDefined(mark))
+        {
+            return Result.Fail(ErrorCodes.ValidationFailed,
+                $"'{(int)mark}' is not a known insufficiency mark.");
+        }
+
+        if (mark == InsufficiencyMark.None)
+        {
+            return Result.Fail(ErrorCodes.ValidationFailed,
+                "Use the clear operation to remove a mark; a mark must be Acknowledged, UnderReview or Flagged.");
+        }
+
+        if (Mark == mark && string.Equals(MarkNote, Trimmed(note), StringComparison.Ordinal))
+        {
+            return Result.Fail(ErrorCodes.OwnerUnchanged, $"The insufficiency is already marked '{mark}'.");
+        }
+
+        Mark = mark;
+        MarkedAt = now;
+        MarkedBy = Trimmed(markedBy) ?? "system";
+        MarkNote = Trimmed(note) is { Length: > 0 } text ? text[..Math.Min(text.Length, MaxNoteLength)] : null;
+
+        Audit(InsufficiencyAuditActions.Marked, now, MarkedBy, note: BuildNote(MarkNote, mark.ToString()));
+
+        return Result.Ok();
+    }
+
+    /// <summary>Removes the operator marker.</summary>
+    public Result ClearMark(string clearedBy, DateTimeOffset now)
+    {
+        if (Mark == InsufficiencyMark.None)
+        {
+            return Result.Fail(ErrorCodes.Conflict, "The insufficiency carries no mark.");
+        }
+
+        var previous = Mark;
+
+        Mark = InsufficiencyMark.None;
+        MarkedAt = null;
+        MarkedBy = null;
+        MarkNote = null;
+
+        Audit(InsufficiencyAuditActions.MarkCleared, now, clearedBy, note: previous.ToString());
+
+        return Result.Ok();
+    }
+
+    public Result RaiseToApplicant(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null) =>
+        Transition(InsufficiencyStatusId.RaisedToApplicant, now, calendar, actor);
+
+    public Result RecordResponse(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null) =>
+        Transition(InsufficiencyStatusId.ResponseReceived, now, calendar, actor);
+
+    public Result Resolve(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null)
+    {
+        var result = Transition(InsufficiencyStatusId.Resolved, now, calendar, actor);
 
         if (result.IsSuccess)
         {
@@ -330,14 +470,14 @@ public sealed class Insufficiency
         return result;
     }
 
-    public Result Return(DateTimeOffset now, IWorkingDayCalendar calendar) =>
-        Transition(InsufficiencyStatusId.Returned, now, calendar);
+    public Result Return(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null) =>
+        Transition(InsufficiencyStatusId.Returned, now, calendar, actor);
 
-    public Result MarkFulfilmentUnsuccessful(DateTimeOffset now, IWorkingDayCalendar calendar) =>
-        Transition(InsufficiencyStatusId.FulfilmentUnsuccessful, now, calendar);
+    public Result MarkFulfilmentUnsuccessful(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null) =>
+        Transition(InsufficiencyStatusId.FulfilmentUnsuccessful, now, calendar, actor);
 
     /// <summary>Issues the next follow-up in the plan (Follow Up 1 / Follow Up 2).</summary>
-    public Result IssueFollowUp(DateTimeOffset now, IWorkingDayCalendar calendar)
+    public Result IssueFollowUp(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null)
     {
         var next = Status switch
         {
@@ -349,7 +489,7 @@ public sealed class Insufficiency
         return next is null
             ? Result.Fail(ErrorCodes.StatusNotAllowed,
                 $"A follow-up cannot be issued while the insufficiency is '{Status}'.")
-            : Transition(next.Value, now, calendar);
+            : Transition(next.Value, now, calendar, actor);
     }
     /// <summary>
     /// Records an attempt by hand (an IMT agent logging a bounce, or a call made outside the API).
@@ -385,6 +525,9 @@ public sealed class Insufficiency
         Complete(attempt!, outcome, performedBy, now, calendar);
 
         attempt!.Notes = notes;
+
+        Audit(InsufficiencyAuditActions.AttemptRecorded, now, performedBy,
+            attemptNumber: attemptNumber, note: BuildNote(notes, plan!.Channel.ToString()));
 
         return Result<InsufficiencyAttempt>.Ok(attempt);
     }
@@ -447,6 +590,10 @@ public sealed class Insufficiency
         attempt.Recipient ??= calledNumber.Trim();
         attempt.Notes = notes;
 
+        Audit(InsufficiencyAuditActions.AttemptRecorded, now, performedBy,
+            attemptNumber: attemptNumber,
+            note: BuildNote(notes, $"call {outcome} · {attempt.CalledNumber} · {durationSeconds ?? 0}s"));
+
         return Result<InsufficiencyAttempt>.Ok(attempt);
     }
 
@@ -468,6 +615,9 @@ public sealed class Insufficiency
         attempt.TemplateKey = templateKey;
         attempt.EvidenceRequested = true;
         attempt.ScheduledFor ??= now;
+
+        Audit(InsufficiencyAuditActions.NotificationDispatched, now, "system", attemptNumber: attemptNumber,
+            note: $"{templateKey} → {attempt.Recipient ?? "no recipient"}");
 
         return true;
     }
@@ -511,6 +661,10 @@ public sealed class Insufficiency
 
         attempt.Notes = error;
 
+        Audit(InsufficiencyAuditActions.NotificationOutcome, now, "notification-engine",
+            attemptNumber: attemptNumber,
+            note: BuildNote(error, delivered ? $"delivered {providerMessageId}" : "delivery failed"));
+
         return Result<InsufficiencyAttempt>.Ok(attempt);
     }
 
@@ -544,6 +698,9 @@ public sealed class Insufficiency
         attempt.Evidence.Add(evidence);
         attempt.EvidenceRequested = true;
 
+        Audit(InsufficiencyAuditActions.EvidenceAttached, now, uploadedBy,
+            attemptNumber: attemptNumber, evidenceId: evidence.Id, note: evidence.FileName);
+
         return Result<FollowUpEvidence>.Ok(evidence);
     }
 
@@ -573,8 +730,8 @@ public sealed class Insufficiency
     }
 
     /// <summary>BRD §6.5: the window elapsed without a response, so the case leaves the IMT queue.</summary>
-    public Result HandOverToQa(DateTimeOffset now, IWorkingDayCalendar calendar) =>
-        Transition(InsufficiencyStatusId.HandedToQa, now, calendar);
+    public Result HandOverToQa(DateTimeOffset now, IWorkingDayCalendar calendar, string? actor = null) =>
+        Transition(InsufficiencyStatusId.HandedToQa, now, calendar, actor);
 
     /// <summary>Shared guard rails for the manual recording paths.</summary>
     private (InsufficiencyAttempt? Attempt, AttemptPlan? Plan, AppError? Error) Prepare(int attemptNumber)
@@ -756,6 +913,11 @@ public sealed class Insufficiency
         Band = snapshot.Band;
         LastEvaluatedAt = now;
 
+        if (previous != Band)
+        {
+            Audit(InsufficiencyAuditActions.BandChanged, now, "system", note: $"{previous} → {Band}");
+        }
+
         if (snapshot.Expired && ClockState == SlaClockState.Running)
         {
             ClockState = SlaClockState.Expired;
@@ -823,7 +985,11 @@ public sealed class Insufficiency
         return true;
     }
 
-    private Result Transition(InsufficiencyStatusId to, DateTimeOffset now, IWorkingDayCalendar calendar)
+    private Result Transition(
+        InsufficiencyStatusId to,
+        DateTimeOffset now,
+        IWorkingDayCalendar calendar,
+        string? actor = null)
     {
         if (!InsufficiencyPlan.CanTransition(Status, to))
         {
@@ -860,6 +1026,23 @@ public sealed class Insufficiency
             ResumeSuspendedAttempts(calendar, now);
         }
 
+        Audit(InsufficiencyAuditActions.StatusChanged, now, actor, from: previous, to: to);
+
+        if (ClockState == SlaClockState.Paused && PausedAt == now)
+        {
+            Audit(InsufficiencyAuditActions.ClockPaused, now, actor, from: previous, to: to);
+        }
+
+        if (ClockState == SlaClockState.Closed && ClosedAt == now)
+        {
+            Audit(InsufficiencyAuditActions.ClockClosed, now, actor, from: previous, to: to);
+        }
+
+        if (previous == InsufficiencyStatusId.ResponseReceived && ClockState == SlaClockState.Running)
+        {
+            Audit(InsufficiencyAuditActions.ClockResumed, now, actor, from: previous, to: to);
+        }
+
         return Result.Ok();
     }
 
@@ -875,4 +1058,40 @@ public sealed class Insufficiency
 
     private static string? Trimmed(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Longest actor/agent identifier the API and the schema accept.</summary>
+    public const int MaxActorLength = 100;
+
+    /// <summary>
+    /// Appends one line to the audit trail. Callers are the aggregate's own transitions, so no code path
+    /// can change state without leaving a row behind; the row is persisted with the same SaveChanges.
+    /// </summary>
+    private void Audit(
+        string action,
+        DateTimeOffset now,
+        string? actor,
+        InsufficiencyStatusId? from = null,
+        InsufficiencyStatusId? to = null,
+        int? attemptNumber = null,
+        Guid? evidenceId = null,
+        string? note = null) =>
+        AuditEntries.Add(new InsufficiencyAuditEntry
+        {
+            InsufficiencyId = Id,
+            CaseId = CaseId,
+            Action = action,
+            FromStatus = from,
+            ToStatus = to,
+            Actor = Trimmed(actor) is { Length: > 0 } name ? name[..Math.Min(name.Length, MaxActorLength)] : "system",
+            OccurredAt = now,
+            AttemptNumber = attemptNumber,
+            EvidenceId = evidenceId,
+            Note = Trimmed(note) is { Length: > 0 } text ? text[..Math.Min(text.Length, MaxNoteLength)] : null,
+        });
+
+    /// <summary>Longest audit note the schema keeps; longer text is truncated, never rejected.</summary>
+    public const int MaxNoteLength = 1000;
+
+    private static string? BuildNote(string? note, string? fallback) =>
+        string.IsNullOrWhiteSpace(note) ? fallback : string.IsNullOrWhiteSpace(fallback) ? note : $"{note} · {fallback}";
 }

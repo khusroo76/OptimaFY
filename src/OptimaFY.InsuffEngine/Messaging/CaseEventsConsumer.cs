@@ -54,6 +54,8 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<InsuffDbContext>
                     raised.CustomerId,
                     new FollowUpContact(
                         raised.ApplicantEmail, raised.ApplicantPhone, raised.Locale, raised.ApplicantName),
+                    raised.OwnerAgentId,
+                    "case-engine",
                     cancellationToken);
 
                 break;
@@ -73,7 +75,8 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<InsuffDbContext>
 
                 foreach (var insufficiencyId in open)
                 {
-                    await service.RecordResponseIfOpenAsync(insufficiencyId, cancellationToken);
+                    await service.RecordResponseIfOpenAsync(
+                        insufficiencyId, "applicant", cancellationToken);
                 }
 
                 break;
@@ -96,7 +99,8 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<InsuffDbContext>
                 foreach (var insufficiencyId in paused)
                 {
                     // The applicant is asked to fix the gap again: the clock resumes with the time left.
-                    await service.ResumeIfPausedAsync(insufficiencyId, rejection?.Reason, cancellationToken);
+                    await service.ResumeIfPausedAsync(
+                        insufficiencyId, rejection?.Reason, "case-engine", cancellationToken);
                 }
 
                 break;

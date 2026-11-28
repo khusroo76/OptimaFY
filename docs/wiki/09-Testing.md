@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 87 tests, all green
+dotnet test tests/OptimaFY.Tests          # 184 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -19,6 +19,8 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Insufficiency plan | `Domain/InsufficiencyPlanTests` | Attempt schedule, follow-up numbering, escalation to unsuccessful |
 | Insufficiency clock | `Insufficiencies/InsufficiencyClockTests` | Working-day elapsed/remaining, weekend does not consume time, band per customer thresholds, pause on corrections + resume, expiry, next-attempt scheduling, once-only due notices |
 | Insufficiency engine | `Insufficiencies/InsufficiencyServiceTests` | Customer agreement resolved and snapshotted (a later edit does not move a live deadline), default fallback, sweep band changes and auto-expiry to `HandedToQa`, attempt-due published once, planned follow-up dispatched exactly once, provider outcome closing an attempt, telephonic follow-up with evidence, evidence validation (type, size, empty), follow-up log, clock filters and urgency ordering, profile validation/deactivation |
+| Insufficiency worklist | `Insufficiencies/InsufficiencyServiceTests` | Filters on status/band/mark/owner/date, sort + paging with `totals` over the whole evaluated set, `MaxWorklistRows` cap reported as `truncated`, `hasMore` on a later page, the 360 payload's `nextAction` + audit head |
+| Insufficiency triage and audit | `Insufficiencies/InsufficiencyServiceTests` | Assign / reassign / clear, `owner_unchanged` and `conflict` refusals, mark lifecycle isolated from the eight-status lifecycle, one audit line per change with the caller as actor, audit paging, `action`/`from`/`to` validation, `insufficiency_not_found` |
 | Follow-up dispatcher | `Insufficiencies/FollowUpNotificationDispatcherTests` | Raise goes out by email **and** SMS, a plan step uses its own channel (WhatsApp = 4), a call is left to the IMT agent, a missing address is never treated as a contact, rejection reason and window-expiry escalation |
 | Notification outcomes | `Messaging/NotificationEventsConsumerTests` | `insufficiency.attempt-N` parsing (1-7 only, case-insensitive), delivered and abandoned close a follow-up, a transient `Failed` is ignored, another engine's message never settles one |
 | Service levels | `Insufficiencies/InsufficiencySlaPolicyTests` | BRD defaults, ascending bands, purple ≤ window, window guard rails, customer key normalization |

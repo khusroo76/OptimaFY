@@ -18,6 +18,9 @@ public sealed class InsuffDbContext : ServiceDbContext
     /// <summary>Evidence kept against a follow-up attempt (metadata only; the bytes live on disk).</summary>
     public DbSet<FollowUpEvidence> FollowUpEvidence => Set<FollowUpEvidence>();
 
+    /// <summary>Append-only audit trail; one row per state change, attempt, mark or assignment.</summary>
+    public DbSet<InsufficiencyAuditEntry> AuditTrail => Set<InsufficiencyAuditEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -42,6 +45,11 @@ public sealed class InsuffDbContext : ServiceDbContext
             entity.Property(insufficiency => insufficiency.ApplicantPhone).HasMaxLength(32);
             entity.Property(insufficiency => insufficiency.Locale).HasMaxLength(10);
             entity.Property(insufficiency => insufficiency.FollowUpChannelPlan).HasMaxLength(200).IsRequired();
+            entity.Property(insufficiency => insufficiency.AssignedTo).HasMaxLength(Insufficiency.MaxActorLength);
+            entity.Property(insufficiency => insufficiency.AssignedBy).HasMaxLength(Insufficiency.MaxActorLength);
+            entity.Property(insufficiency => insufficiency.Mark).HasConversion<byte>();
+            entity.Property(insufficiency => insufficiency.MarkedBy).HasMaxLength(Insufficiency.MaxActorLength);
+            entity.Property(insufficiency => insufficiency.MarkNote).HasMaxLength(Insufficiency.MaxNoteLength);
             entity.Property(insufficiency => insufficiency.RowVersion).IsRowVersion();
 
             // Derived values: computed from the clock, never persisted.
@@ -59,11 +67,34 @@ public sealed class InsuffDbContext : ServiceDbContext
             entity.HasIndex(insufficiency => insufficiency.NextAttemptDueAt);
             entity.HasIndex(insufficiency => insufficiency.WindowEndsAt);
             entity.HasIndex(insufficiency => new { insufficiency.CustomerId, insufficiency.ResolvedAt });
+            entity.HasIndex(insufficiency => new { insufficiency.AssignedTo, insufficiency.ResolvedAt });
+            entity.HasIndex(insufficiency => new { insufficiency.Mark, insufficiency.ResolvedAt });
 
             entity.HasMany(insufficiency => insufficiency.Attempts)
                 .WithOne()
                 .HasForeignKey(attempt => attempt.InsufficiencyId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(insufficiency => insufficiency.AuditEntries)
+                .WithOne()
+                .HasForeignKey(entry => entry.InsufficiencyId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<InsufficiencyAuditEntry>(entity =>
+        {
+            entity.ToTable("InsufficiencyAuditTrail");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Id).ValueGeneratedNever();
+            entity.Property(entry => entry.Action).HasMaxLength(64).IsRequired();
+            entity.Property(entry => entry.FromStatus).HasConversion<byte>();
+            entity.Property(entry => entry.ToStatus).HasConversion<byte>();
+            entity.Property(entry => entry.Actor).HasMaxLength(Insufficiency.MaxActorLength).IsRequired();
+            entity.Property(entry => entry.Note).HasMaxLength(Insufficiency.MaxNoteLength);
+            // The trail is read oldest-first per insufficiency and filtered by case for the case view.
+            entity.HasIndex(entry => new { entry.InsufficiencyId, entry.OccurredAt, entry.Id });
+            entity.HasIndex(entry => new { entry.CaseId, entry.OccurredAt });
+            entity.HasIndex(entry => entry.Action);
         });
 
         modelBuilder.Entity<InsufficiencyAttempt>(entity =>

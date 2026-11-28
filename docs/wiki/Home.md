@@ -42,13 +42,14 @@ and **IMS_UI** are front-ends that live outside this repository.
 | [Operations](08-Operations) | Health checks, configuration reference, schema creation, deployment |
 | [Testing](09-Testing) | Test inventory, how to run, what is and is not covered |
 | [Roadmap and known gaps](10-Roadmap-and-Known-Gaps) | Deliberate shortcuts and the next steps |
+| [Deployment](11-Deployment) | Deployment note for the release plus the step-by-step guide for a deployment engineer |
 
 ## Status at a glance
 
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 87 xUnit tests, all passing |
+| Tests | 184 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |

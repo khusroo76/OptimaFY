@@ -75,6 +75,9 @@ public static class ErrorCodes
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists => 409,
+        // "conflict" means the item is not in the state the request assumes (nothing marked to clear,
+        // a duplicate handover…), so it answers 409 like the concurrency path in ApiExceptionMiddleware.
+        Conflict => 409,
         NoAgentAvailable or DependencyUnavailable => 503,
         _ => 422,
     };

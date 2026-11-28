@@ -620,6 +620,279 @@ public sealed class InsufficiencyServiceTests
         Assert.Equal(ErrorCodes.SlaProfileInvalid, invalid.Error?.Code);
     }
 
+    [Fact]
+    public async Task Assignment_and_marking_stay_out_of_the_lifecycle_and_land_in_the_trail()
+    {
+        var harness = Create();
+
+        var raised = await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00017", InsufficiencyType.MissingDocuments, "Missing page",
+            null, new FollowUpContact("applicant@example.com", "+966500000001"));
+
+        var id = raised.Value.Id;
+
+        var assigned = await harness.Service.AssignAsync(
+            id, "imt.agent.one", "taken from the queue", "supervisor");
+
+        Assert.True(assigned.IsSuccess, assigned.Error?.Message);
+        Assert.Equal("imt.agent.one", assigned.Value.AssignedTo);
+        Assert.Equal("supervisor", assigned.Value.AssignedBy);
+        Assert.NotNull(assigned.Value.AssignedAt);
+
+        // Triage never moves the applicant-facing status.
+        Assert.Equal(InsufficiencyStatusId.RaisedToApplicant, assigned.Value.Status);
+
+        var again = await harness.Service.AssignAsync(id, "imt.agent.one", null, "supervisor");
+
+        Assert.True(again.IsFailure);
+        Assert.Equal(ErrorCodes.OwnerUnchanged, again.Error?.Code);
+
+        var marked = await harness.Service.SetMarkAsync(
+            id, InsufficiencyMark.Flagged, "the phone number is wrong", "imt.agent.one");
+
+        Assert.True(marked.IsSuccess, marked.Error?.Message);
+        Assert.Equal(InsufficiencyMark.Flagged, marked.Value.Mark);
+        Assert.Equal("the phone number is wrong", marked.Value.MarkNote);
+        Assert.Equal("imt.agent.one", marked.Value.MarkedBy);
+        Assert.Equal(InsufficiencyStatusId.RaisedToApplicant, marked.Value.Status);
+
+        // "None" is not a mark: clearing has its own operation.
+        var none = await harness.Service.SetMarkAsync(id, InsufficiencyMark.None, null, "imt.agent.one");
+
+        Assert.True(none.IsFailure);
+        Assert.Equal(ErrorCodes.ValidationFailed, none.Error?.Code);
+
+        var trail = await harness.Service.GetAuditTrailAsync(id, new InsufficiencyAuditQuery());
+
+        Assert.True(trail.IsSuccess, trail.Error?.Message);
+
+        var entries = trail.Value.Entries;
+
+        Assert.Contains(entries, entry => entry.Action == InsufficiencyAuditActions.Raised);
+        Assert.Contains(entries, entry => entry.Action == InsufficiencyAuditActions.Assigned);
+
+        var marking = entries.Single(entry => entry.Action == InsufficiencyAuditActions.Marked);
+
+        Assert.Equal("imt.agent.one", marking.Actor);
+        Assert.Contains("the phone number is wrong", marking.Note);
+        // Triage lines carry no status transition, so the reviewer sees a pure note against the item.
+        Assert.Null(marking.FromStatus);
+        Assert.Null(marking.ToStatus);
+
+        var cleared = await harness.Service.ClearMarkAsync(id, "imt.agent.one");
+
+        Assert.True(cleared.IsSuccess, cleared.Error?.Message);
+        Assert.Equal(InsufficiencyMark.None, cleared.Value.Mark);
+        Assert.Null(cleared.Value.MarkNote);
+        Assert.Null(cleared.Value.MarkedAt);
+
+        var unassigned = await harness.Service.ClearAssignmentAsync(id, "back to the queue", "supervisor");
+
+        Assert.True(unassigned.IsSuccess, unassigned.Error?.Message);
+        Assert.Null(unassigned.Value.AssignedTo);
+        Assert.Null(unassigned.Value.AssignedBy);
+
+        var twice = await harness.Service.ClearAssignmentAsync(id, null, "supervisor");
+
+        Assert.True(twice.IsFailure);
+        Assert.Equal(ErrorCodes.Conflict, twice.Error?.Code);
+
+        var final = await harness.Service.GetAuditTrailAsync(id, new InsufficiencyAuditQuery { All = true });
+
+        Assert.False(final.Value.HasMore);
+        Assert.False(final.Value.Truncated);
+        Assert.True(final.Value.Unpaged);
+        Assert.Contains(final.Value.Entries, entry => entry.Action == InsufficiencyAuditActions.MarkCleared);
+        Assert.Contains(final.Value.Entries, entry => entry.Action == InsufficiencyAuditActions.AssignmentCleared);
+    }
+
+    [Fact]
+    public async Task The_worklist_filters_pages_and_counts_every_chip()
+    {
+        var harness = Create();
+
+        var first = await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00018", InsufficiencyType.MissingDocuments, "Bank statement", "acme");
+        var second = await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00019", InsufficiencyType.MissingData, "Employment gap", "globex");
+
+        await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00020", InsufficiencyType.MissingDocuments, "Pay stub", "acme");
+
+        await harness.Service.AssignAsync(first.Value.Id, "imt.agent.one", null, "supervisor");
+        await harness.Service.SetMarkAsync(second.Value.Id, InsufficiencyMark.Acknowledged, null, "imt.agent.two");
+
+        var page = await harness.Service.ListAsync(new InsufficiencyListQuery
+        {
+            Statuses = [InsufficiencyStatusId.RaisedToApplicant],
+            Page = 1,
+            PageSize = 2,
+        });
+
+        Assert.Equal(3, page.TotalCount);
+        Assert.Equal(2, page.Items.Count);
+        Assert.Equal(2, page.TotalPages);
+        Assert.True(page.HasMore);
+        Assert.False(page.Truncated);
+        Assert.False(page.Unpaged);
+
+        // The chips describe the whole filtered set, not the page that was returned.
+        Assert.Equal(3, page.Totals.Total);
+        Assert.Equal(3, page.Totals.Open);
+        Assert.Equal(2, page.Totals.Unassigned);
+        Assert.Equal(1, page.Totals.Marked);
+        Assert.Equal(Enum.GetValues<SlaBand>().Length, page.Totals.ByBand.Count);
+        Assert.Equal(Enum.GetValues<InsufficiencyStatusId>().Length, page.Totals.ByStatus.Count);
+        Assert.Equal(3, page.Totals.ByStatus[nameof(InsufficiencyStatusId.RaisedToApplicant)]);
+        Assert.Equal(0, page.Totals.ByStatus[nameof(InsufficiencyStatusId.Resolved)]);
+
+        var next = await harness.Service.ListAsync(new InsufficiencyListQuery
+        {
+            Statuses = [InsufficiencyStatusId.RaisedToApplicant],
+            Page = 2,
+            PageSize = 2,
+        });
+
+        Assert.Single(next.Items);
+        Assert.False(next.HasMore);
+
+        // Owner and mark are first-class filters.
+        var mine = await harness.Service.ListAsync(
+            new InsufficiencyListQuery { AssignedTo = "imt.agent.one" });
+
+        Assert.Equal("FY-260302-00018", Assert.Single(mine.Items).ReferenceNumber);
+
+        var acknowledged = await harness.Service.ListAsync(
+            new InsufficiencyListQuery { Marks = [InsufficiencyMark.Acknowledged] });
+
+        Assert.Equal("FY-260302-00019", Assert.Single(acknowledged.Items).ReferenceNumber);
+
+        var queue = await harness.Service.ListAsync(new InsufficiencyListQuery { Unassigned = true });
+
+        Assert.Equal(2, queue.TotalCount);
+
+        // Urgency order: the derived remaining working days, ascending.
+        var urgent = await harness.Service.ListAsync(new InsufficiencyListQuery
+        {
+            Sort = InsufficiencySortField.RemainingDays,
+            Descending = false,
+            All = true,
+        });
+
+        Assert.Equal(3, urgent.Items.Count);
+        Assert.True(urgent.Unpaged);
+        Assert.Equal(3, urgent.PageSize);
+        Assert.Equal(3, urgent.Totals.Total);
+    }
+
+    [Fact]
+    public async Task A_worklist_larger_than_the_cap_is_reported_as_truncated()
+    {
+        var harness = Create(new InsufficiencyOptions { MaxWorklistRows = 2 });
+
+        for (var index = 1; index <= 3; index++)
+        {
+            await harness.Service.RaiseAsync(
+                Guid.NewGuid(), $"FY-260302-0003{index}", InsufficiencyType.MissingDocuments, "Missing page");
+        }
+
+        var list = await harness.Service.ListAsync(new InsufficiencyListQuery());
+
+        Assert.True(list.Truncated);
+        Assert.Equal(2, list.TotalCount);
+        Assert.Equal(2, list.Items.Count);
+        Assert.Equal(2, list.Totals.Total);
+    }
+
+    [Fact]
+    public async Task The_audit_trail_pages_oldest_first_and_rejects_unknown_filters()
+    {
+        var harness = Create();
+
+        var raised = await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00021", InsufficiencyType.MissingDocuments, "Missing page");
+
+        var id = raised.Value.Id;
+
+        harness.Clock.UtcNow = Monday.AddHours(1);
+        await harness.Service.AssignAsync(id, "imt.agent.one", null, "supervisor");
+
+        harness.Clock.UtcNow = Monday.AddHours(2);
+        await harness.Service.SetMarkAsync(
+            id, InsufficiencyMark.UnderReview, "chasing evidence", "imt.agent.two");
+
+        var (_, errors) = InsufficiencyAuditRequest.Bind(["nonsense"], null, null, 1, null, null);
+
+        Assert.Contains("action", errors.Keys);
+
+        var (_, reversed) = InsufficiencyAuditRequest.Bind(
+            null, Monday.AddHours(2), Monday, null, null, null);
+
+        Assert.Contains("from", reversed.Keys);
+
+        // Repeated keys and comma lists both work, and casing is forgiven.
+        var (unpaged, clean) = InsufficiencyAuditRequest.Bind(
+            ["Marked,Assigned"], null, null, null, 0, null);
+
+        Assert.Empty(clean);
+        Assert.Equal(2, unpaged.Actions!.Count);
+
+        var head = await harness.Service.GetAuditTrailAsync(
+            id, new InsufficiencyAuditQuery { Page = 1, PageSize = 2 });
+
+        Assert.True(head.IsSuccess, head.Error?.Message);
+        Assert.Equal(2, head.Value.Entries.Count);
+        Assert.True(head.Value.HasMore);
+        Assert.True(head.Value.Truncated);
+        Assert.True(head.Value.TotalCount > 2);
+        Assert.Equal((int)Math.Ceiling(head.Value.TotalCount / 2.0), head.Value.TotalPages);
+
+        var occurred = head.Value.Entries.Select(entry => entry.OccurredAt).ToArray();
+
+        Assert.Equal(occurred.OrderBy(at => at).ToArray(), occurred);
+
+        var onlyMarked = await harness.Service.GetAuditTrailAsync(
+            id, new InsufficiencyAuditQuery { Actions = [InsufficiencyAuditActions.Marked] });
+
+        Assert.True(onlyMarked.IsSuccess, onlyMarked.Error?.Message);
+        Assert.All(onlyMarked.Value.Entries, entry => Assert.Equal(InsufficiencyAuditActions.Marked, entry.Action));
+
+        var missing = await harness.Service.GetAuditTrailAsync(Guid.NewGuid(), new InsufficiencyAuditQuery());
+
+        Assert.Equal(ErrorCodes.InsufficiencyNotFound, missing.Error?.Code);
+    }
+
+    [Fact]
+    public async Task The_detail_payload_carries_the_next_action_and_the_head_of_the_trail()
+    {
+        var harness = Create();
+
+        var raised = await harness.Service.RaiseAsync(
+            Guid.NewGuid(), "FY-260302-00022", InsufficiencyType.MissingDocuments, "Missing page");
+
+        var id = raised.Value.Id;
+
+        await harness.Service.AssignAsync(id, "imt.agent.one", null, "supervisor");
+        await harness.Service.SetMarkAsync(id, InsufficiencyMark.Acknowledged, "seen", "imt.agent.one");
+
+        var detail = await harness.Service.GetDetailAsync(id, auditPageSize: 2);
+
+        Assert.True(detail.IsSuccess, detail.Error?.Message);
+        Assert.Equal(id, detail.Value.Insufficiency.Id);
+        Assert.Equal("imt.agent.one", detail.Value.Insufficiency.AssignedTo);
+        Assert.Equal(InsufficiencyMark.Acknowledged, detail.Value.Insufficiency.Mark);
+
+        // Attempt 1 is planned for tomorrow, so the desk is only waiting on the applicant.
+        Assert.Equal(InsufficiencyNextActions.AwaitResponse, detail.Value.NextAction);
+        Assert.Equal(id, detail.Value.Audit.InsufficiencyId);
+        Assert.Equal(2, detail.Value.Audit.Entries.Count);
+        Assert.True(detail.Value.Audit.HasMore);
+
+        var unknown = await harness.Service.GetDetailAsync(Guid.NewGuid());
+
+        Assert.Equal(ErrorCodes.InsufficiencyNotFound, unknown.Error?.Code);
+    }
+
     /// <summary>Every notification command the engine has queued, in order.</summary>
     private static async Task<NotificationRequestCommand[]> NotificationsAsync(InsuffDbContext db)
     {

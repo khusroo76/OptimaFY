@@ -30,7 +30,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Identity` | `BaseUrl`, `InternalApiKey`, `Bootstrap:*` | Roster client and first administrator |
 | `Csg` | `BaseUrl`, `WebhookSecret` | Empty `BaseUrl` keeps the simulated gateway |
 | `Workflows` | `Enabled`, `WorkflowDb`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa) |
-| `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient` | House default agreement, follow-up plan, evidence store and escalation (InsuffEngine) |
+| `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient`, `DefaultPageSize`, `MaxPageSize`, `MaxWorklistRows`, `DefaultAuditPageSize` | House default agreement, follow-up plan, evidence store, escalation and the worklist/audit paging caps (InsuffEngine) |
 
 Override any value with an environment variable (`Kafka__Enabled=true`), which is how the container
 images are configured.
@@ -42,6 +42,9 @@ images are configured.
 | Local | `Database:EnsureCreated=true` → `DatabaseInitializer<TContext>` creates the schema at startup |
 | Deployed | `Database:EnsureCreated=false` + EF migrations applied before the host starts |
 
+The deployed path, including the logins, the migration order and the accepted alternative for this
+release, is [Deployment](11-Deployment).
+
 `EnsureCreated` runs once in `IHostedService.StartAsync`, logs a warning on failure and never blocks
 startup. It is **not** a substitute for migrations: it cannot evolve an existing schema, and the two
 approaches cannot be mixed in one database.
@@ -49,8 +52,10 @@ approaches cannot be mixed in one database.
 ::: warning
 Because `EnsureCreated` only ever *creates*, a local database built by an earlier build is never
 updated. The BRD §6 work added columns and a table (`ApplicantPhone`, `FollowUpChannelPlan`,
-`Recipient`, `TemplateKey`, `ProviderMessageId`, `CalledNumber`, `InsufficiencyFollowUpEvidence`), so
-drop `OptimaFY_InsuffEngine` once after pulling it:
+`Recipient`, `TemplateKey`, `ProviderMessageId`, `CalledNumber`, `InsufficiencyFollowUpEvidence`), and
+the worklist/triage work added `ApplicantName`, `AssignedTo`, `AssignedAt`, `AssignedBy`, `Mark`,
+`MarkedAt`, `MarkedBy`, `MarkNote` and the `InsufficiencyAuditTrail` table, so drop
+`OptimaFY_InsuffEngine` once after pulling it:
 
 ```bash
 docker exec -it optimafy-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'OptimaFY!2026' \
@@ -80,6 +85,8 @@ order (case first, notifications last) so the cross-service flows find their tab
 `docker-compose.yml` runs **infrastructure only** (SQL Server, Kafka, Kafka UI); the hosts themselves
 are started with `dotnet run` during development. Service images are not built yet — see
 [Roadmap](10-Roadmap-and-Known-Gaps) — so `.dockerignore` is prepared but no `Dockerfile` exists.
+A shared environment is deployed from published output and a process supervisor; the full runbook is in
+[Deployment](11-Deployment).
 
 | Service | Port |
 |---|---|

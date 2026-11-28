@@ -20,7 +20,8 @@ public sealed record RaiseInsufficiencyRequest(
     string? ApplicantEmail = null,
     string? ApplicantPhone = null,
     string? ApplicantName = null,
-    string? Locale = null)
+    string? Locale = null,
+    string? OwnerAgentId = null)
 {
     public FollowUpContact ToContact() => new(ApplicantEmail, ApplicantPhone, Locale, ApplicantName);
 }
@@ -29,6 +30,12 @@ public sealed record RecordAttemptRequest(
     int AttemptNumber,
     AttemptOutcome Outcome,
     string? Notes = null);
+
+/// <summary>Body of <c>POST /api/insufficiencies/{id}/assign</c>: who works it, and why it moved.</summary>
+public sealed record AssignInsufficiencyRequest(string AgentId, string? Note = null);
+
+/// <summary>Body of <c>POST /api/insufficiencies/{id}/mark</c>: the triage chip and the reason.</summary>
+public sealed record MarkInsufficiencyRequest(InsufficiencyMark Mark, string? Note = null);
 
 public sealed record UpsertSlaProfileRequest(
     string Name,
@@ -73,12 +80,60 @@ public static class InsuffEndpoints
             .RequireAuthorization(Policies.BusinessUser)
             .WithName("ListInsufficiencyClocks");
 
+        // The IMT worklist grid: filters, sort and paging in the query string, rows enriched with the live
+        // clock, the owner and the operator mark. `pageSize=0` (or `all=true`) returns the whole set.
+        group.MapGet("/", async (
+                Guid? caseId,
+                string? customerId,
+                string? referenceNumber,
+                string[]? status,
+                string[]? band,
+                string[]? type,
+                string[]? mark,
+                string[]? channel,
+                string? assignedTo,
+                bool? unassigned,
+                bool? open,
+                DateOnly? raisedFrom,
+                DateOnly? raisedTo,
+                DateOnly? dueFrom,
+                DateOnly? dueTo,
+                string? sort,
+                string? order,
+                int? page,
+                int? pageSize,
+                bool? all,
+                InsufficiencyService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (query, errors) = InsufficiencyListRequest.Bind(
+                    caseId, customerId, referenceNumber, status, band, type, mark, channel, assignedTo,
+                    unassigned, open, raisedFrom, raisedTo, dueFrom, dueTo, sort, order, page, pageSize, all);
+
+                return errors.Count == 0
+                    ? Results.Ok(await service.ListAsync(query, cancellationToken))
+                    : AppError.Validation(errors).ToApiResult();
+            })
+            .RequireAuthorization(Policies.BusinessUser)
+            .WithName("ListInsufficiencies");
+
         group.MapGet("/{insufficiencyId:guid}", (
                 Guid insufficiencyId,
                 InsufficiencyService service,
                 CancellationToken cancellationToken) =>
                 service.GetAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.BusinessUser);
+
+        // The 360 payload: the aggregate, what to do next and the head of the audit trail in one call.
+        group.MapGet("/{insufficiencyId:guid}/detail", (
+                Guid insufficiencyId,
+                int? auditPageSize,
+                InsufficiencyService service,
+                CancellationToken cancellationToken) =>
+                service.GetDetailAsync(insufficiencyId, auditPageSize, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.BusinessUser)
+            .WithName("GetInsufficiencyDetail");
+
 
         group.MapGet("/{insufficiencyId:guid}/clock", (
                 Guid insufficiencyId,
@@ -88,9 +143,84 @@ public static class InsuffEndpoints
             .RequireAuthorization(Policies.BusinessUser)
             .WithName("GetInsufficiencyClock");
 
+        // --- Triage: assignment and operator mark. Neither moves the eight-status lifecycle, both are
+        // audited, and both are allowed on closed items so the desk can annotate history. ---
+
+        group.MapPost("/{insufficiencyId:guid}/assign", (
+                Guid insufficiencyId,
+                AssignInsufficiencyRequest request,
+                InsufficiencyService service,
+                ICurrentUser currentUser,
+                CancellationToken cancellationToken) =>
+                service.AssignAsync(
+                    insufficiencyId,
+                    request.AgentId,
+                    request.Note,
+                    currentUser.SubjectName,
+                    cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent)
+            .WithName("AssignInsufficiency");
+
+        group.MapDelete("/{insufficiencyId:guid}/assignment", (
+                Guid insufficiencyId,
+                string? note,
+                InsufficiencyService service,
+                ICurrentUser currentUser,
+                CancellationToken cancellationToken) =>
+                service.ClearAssignmentAsync(
+                    insufficiencyId, note, currentUser.SubjectName, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent)
+            .WithName("ClearInsufficiencyAssignment");
+
+        group.MapPost("/{insufficiencyId:guid}/mark", (
+                Guid insufficiencyId,
+                MarkInsufficiencyRequest request,
+                InsufficiencyService service,
+                ICurrentUser currentUser,
+                CancellationToken cancellationToken) =>
+                service.SetMarkAsync(
+                    insufficiencyId,
+                    request.Mark,
+                    request.Note,
+                    currentUser.SubjectName,
+                    cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent)
+            .WithName("MarkInsufficiency");
+
+        group.MapDelete("/{insufficiencyId:guid}/mark", (
+                Guid insufficiencyId,
+                InsufficiencyService service,
+                ICurrentUser currentUser,
+                CancellationToken cancellationToken) =>
+                service.ClearMarkAsync(insufficiencyId, currentUser.SubjectName, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent)
+            .WithName("ClearInsufficiencyMark");
+
+        // The append-only trail: who did what, when, from which status to which status. Oldest line first.
+        group.MapGet("/{insufficiencyId:guid}/audit", (
+                Guid insufficiencyId,
+                string[]? action,
+                DateTimeOffset? from,
+                DateTimeOffset? to,
+                int? page,
+                int? pageSize,
+                bool? all,
+                InsufficiencyService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (query, errors) = InsufficiencyAuditRequest.Bind(action, from, to, page, pageSize, all);
+
+                return errors.Count == 0
+                    ? service.GetAuditTrailAsync(insufficiencyId, query, cancellationToken).ToApiResultAsync()
+                    : Task.FromResult(AppError.Validation(errors).ToApiResult());
+            })
+            .RequireAuthorization(Policies.BusinessUser)
+            .WithName("GetInsufficiencyAuditTrail");
+
         group.MapPost("/", (
                 RaiseInsufficiencyRequest request,
                 InsufficiencyService service,
+                ICurrentUser currentUser,
                 CancellationToken cancellationToken) =>
                 service.RaiseAsync(
                     request.CaseId,
@@ -99,6 +229,8 @@ public static class InsuffEndpoints
                     request.Reason,
                     request.CustomerId,
                     request.ToContact(),
+                    request.OwnerAgentId,
+                    currentUser.SubjectName,
                     cancellationToken).ToApiResultAsync(StatusCodes.Status201Created))
             .RequireAuthorization(Policies.InternalService);
         group.MapPost("/{insufficiencyId:guid}/attempts", (
@@ -113,14 +245,17 @@ public static class InsuffEndpoints
                     request.Outcome,
                     currentUser.SubjectName,
                     request.Notes,
+                    currentUser.SubjectName,
                     cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         group.MapPost("/{insufficiencyId:guid}/follow-ups", (
                 Guid insufficiencyId,
                 InsufficiencyService service,
+                ICurrentUser currentUser,
                 CancellationToken cancellationToken) =>
-                service.IssueFollowUpAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
+                service.IssueFollowUpAsync(insufficiencyId, currentUser.SubjectName, cancellationToken)
+                    .ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         // The follow-up log: plan, attempts, outcomes and the evidence kept against each one.
@@ -176,6 +311,7 @@ public static class InsuffEndpoints
                         duration,
                         form["notes"],
                         uploads,
+                        currentUser.SubjectName,
                         cancellationToken);
 
                     return result.ToApiResult();
@@ -253,15 +389,17 @@ public static class InsuffEndpoints
         group.MapPost("/{insufficiencyId:guid}/resolve", (
                 Guid insufficiencyId,
                 InsufficiencyService service,
+                ICurrentUser currentUser,
                 CancellationToken cancellationToken) =>
-                service.ResolveAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
+                service.ResolveAsync(insufficiencyId, currentUser.SubjectName, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         group.MapPost("/{insufficiencyId:guid}/return", (
                 Guid insufficiencyId,
                 InsufficiencyService service,
+                ICurrentUser currentUser,
                 CancellationToken cancellationToken) =>
-                service.ReturnAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
+                service.ReturnAsync(insufficiencyId, currentUser.SubjectName, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.Applicant);
 
         // Escalation path (Elsa calls it, the sweep does it automatically): closes the plan. An expired
@@ -270,15 +408,17 @@ public static class InsuffEndpoints
                 Guid insufficiencyId,
                 InsufficiencyService service,
                 CancellationToken cancellationToken) =>
-                service.ExpireAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
+                service.ExpireAsync(insufficiencyId, actor: null, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.InternalService);
 
         // An early QA handover, e.g. when the applicant is known to be unreachable.
         group.MapPost("/{insufficiencyId:guid}/handover-to-qa", (
                 Guid insufficiencyId,
                 InsufficiencyService service,
+                ICurrentUser currentUser,
                 CancellationToken cancellationToken) =>
-                service.HandOverToQaAsync(insufficiencyId, cancellationToken).ToApiResultAsync())
+                service.HandOverToQaAsync(insufficiencyId, currentUser.SubjectName, cancellationToken)
+                    .ToApiResultAsync())
             .RequireAuthorization(Policies.QualityAssurance)
             .WithName("HandOverInsufficiencyToQa");
 

@@ -188,6 +188,31 @@ One clock per insufficiency, always running:
 An insufficiency that runs out of attempts *before* the window elapses is `FulfilmentUnsuccessful`;
 one whose window elapsed is `HandedToQa`. Both are terminal, so the sweeper never rescues them.
 
+### Assignment, operator mark and the audit trail
+
+Two desk concepts sit **beside** the status lifecycle, and neither of them can move it:
+
+* **Assignment** (`POST /api/insufficiencies/{id}/assign`, `DELETE …/assignment`) — who is working the
+  gap. It is free text (an IdentityEngine `employeeCode`) with `AssignedAt`/`AssignedBy`; the status the
+  applicant sees never changes, and an unassigned gap simply sits in the shared IMT queue.
+* **Operator mark** (`POST /api/insufficiencies/{id}/mark`, `DELETE …/mark`) — `Acknowledged`,
+  `UnderReview` or `Flagged`, plus a note. It is triage: an "I have seen this", not a workflow state.
+
+Both are allowed on closed items, because annotating history is a legitimate desk action.
+
+Every change to an insufficiency — raise, status transition, attempt, notification outcome, evidence,
+assignment, mark, band change, clock pause/resume/close — appends one row to `InsufficiencyAuditTrail`
+(`raised`, `status-changed`, `assigned`, `marked`, …) with the actor, the from/to status and the note.
+Rows are written inside the same transaction as the change they describe and are never updated or
+deleted, so the trail always explains the state a reader sees. `GET /api/insufficiencies/{id}/audit`
+pages it oldest-first; `GET /api/insufficiencies/{id}/detail` returns the aggregate, the derived
+`nextAction` and the head of the trail in one call.
+
+The worklist (`GET /api/insufficiencies/`) is the read side of all of this: filters on status, band,
+type, mark, next channel, owner and date range, sorted and paged, with `totals` covering the whole
+evaluated set. See [API reference](04-API-Reference) for the query contract and the `truncated` /
+`hasMore` semantics of the paged responses.
+
 ### Per-customer agreements
 
 The BRD baseline is 21 working days, but the deadline is contract data:

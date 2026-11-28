@@ -22,7 +22,7 @@ dotnet build OptimaFY.slnx
 dotnet run --project src/OptimaFY.IdentityEngine --urls http://localhost:5087
 dotnet run --project src/OptimaFY.CaseEngine     --urls http://localhost:5081
 ./scripts/smoke.sh                                    # full lifecycle
-dotnet test tests/OptimaFY.Tests                       # 87 tests
+dotnet test tests/OptimaFY.Tests                       # 184 tests
 ```
 
 ## Documentation
@@ -41,6 +41,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 | [Operations](docs/wiki/08-Operations.md) | Health probes, configuration, schema creation |
 | [Testing](docs/wiki/09-Testing.md) | Coverage, gaps, conventions |
 | [Roadmap](docs/wiki/10-Roadmap-and-Known-Gaps.md) | Migrations, live adapters, observability |
+| [Deployment](docs/wiki/11-Deployment.md) | Deployment note and the step-by-step guide for a deployment engineer |
 
 ## Repository layout
 
@@ -78,7 +79,7 @@ Every diagram in the wiki is Mermaid text, so there are no binary assets to revi
 
 ## Status
 
-- Build clean, 87 tests passing.
+- Build clean, 184 tests passing.
 - Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
   see the roadmap.
 - Kafka and Elsa are optional switches; the suite runs without either.

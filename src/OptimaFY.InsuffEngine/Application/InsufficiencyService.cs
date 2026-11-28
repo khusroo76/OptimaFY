@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Domain.Insufficiency;
+using OptimaFY.Core.Domain.Sla;
 using OptimaFY.Core.Messaging;
 using OptimaFY.Core.Time;
 using OptimaFY.InsuffEngine.Domain;
@@ -66,6 +67,8 @@ public sealed class InsufficiencyService
         string reason,
         string? customerId = null,
         FollowUpContact? contact = null,
+        string? ownerAgentId = null,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var open = await _db.Insufficiencies
@@ -90,9 +93,10 @@ public sealed class InsufficiencyService
         var policy = await _profiles.ResolveAsync(customerId, cancellationToken);
 
         var insufficiency = Insufficiency.Raise(
-            caseId, referenceNumber, type, reason, customerId, policy, now, _calendar, contact);
+            caseId, referenceNumber, type, reason, customerId, policy, now, _calendar, contact,
+            ownerAgentId, actor);
 
-        var raised = insufficiency.RaiseToApplicant(now, _calendar);
+        var raised = insufficiency.RaiseToApplicant(now, _calendar, actor);
 
         if (raised.IsFailure)
         {
@@ -126,6 +130,7 @@ public sealed class InsufficiencyService
         AttemptOutcome outcome,
         string performedBy,
         string? notes,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -163,7 +168,7 @@ public sealed class InsufficiencyService
             EnqueueAttemptScheduled(insufficiency, now);
         }
 
-        AdvanceAfterAttempt(insufficiency, attempt, now);
+        AdvanceAfterAttempt(insufficiency, attempt, now, actor);
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -184,6 +189,7 @@ public sealed class InsufficiencyService
         int? durationSeconds,
         string? notes,
         IReadOnlyList<EvidenceUpload> evidence,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -241,7 +247,7 @@ public sealed class InsufficiencyService
             EnqueueAttemptScheduled(insufficiency, now);
         }
 
-        AdvanceAfterAttempt(insufficiency, attempt, now);
+        AdvanceAfterAttempt(insufficiency, attempt, now, actor);
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -396,6 +402,7 @@ public sealed class InsufficiencyService
 
     public async Task<Result<InsufficiencyResponse>> IssueFollowUpAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -406,7 +413,7 @@ public sealed class InsufficiencyService
         }
 
         var now = _clock.UtcNow;
-        var result = insufficiency.IssueFollowUp(now, _calendar);
+        var result = insufficiency.IssueFollowUp(now, _calendar, actor);
 
         if (result.IsFailure)
         {
@@ -422,6 +429,7 @@ public sealed class InsufficiencyService
     /// <summary>Moves an open insufficiency to "response received" (applicant submitted corrections).</summary>
     public async Task RecordResponseIfOpenAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, _) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -433,7 +441,7 @@ public sealed class InsufficiencyService
 
         var now = _clock.UtcNow;
 
-        if (insufficiency.RecordResponse(now, _calendar).IsFailure)
+        if (insufficiency.RecordResponse(now, _calendar, actor).IsFailure)
         {
             return;
         }
@@ -442,17 +450,14 @@ public sealed class InsufficiencyService
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>Corrections were rejected: the applicant can act again, so the clock restarts.</summary>
-    public Task ResumeIfPausedAsync(Guid insufficiencyId, CancellationToken cancellationToken = default) =>
-        ResumeIfPausedAsync(insufficiencyId, null, cancellationToken);
-
     /// <summary>
     /// Corrections were rejected: the clock resumes with the days that were left, the suspended attempts
     /// re-arm, and the applicant is told by email and SMS (BRD §6.4 / §8).
     /// </summary>
     public async Task ResumeIfPausedAsync(
         Guid insufficiencyId,
-        string? reason,
+        string? reason = null,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, _) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -484,6 +489,7 @@ public sealed class InsufficiencyService
 
     public async Task<Result<InsufficiencyResponse>> ResolveAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -497,7 +503,7 @@ public sealed class InsufficiencyService
 
         if (insufficiency.Status != InsufficiencyStatusId.ResponseReceived)
         {
-            var response = insufficiency.RecordResponse(now, _calendar);
+            var response = insufficiency.RecordResponse(now, _calendar, actor);
 
             if (response.IsFailure)
             {
@@ -505,7 +511,7 @@ public sealed class InsufficiencyService
             }
         }
 
-        var resolved = insufficiency.Resolve(now, _calendar);
+        var resolved = insufficiency.Resolve(now, _calendar, actor);
 
         if (resolved.IsFailure)
         {
@@ -524,6 +530,7 @@ public sealed class InsufficiencyService
     /// <summary>Applicant rejected the shortcomings as out of scope; the case returns to the agent.</summary>
     public async Task<Result<InsufficiencyResponse>> ReturnAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -534,7 +541,7 @@ public sealed class InsufficiencyService
         }
 
         var now = _clock.UtcNow;
-        var result = insufficiency.Return(now, _calendar);
+        var result = insufficiency.Return(now, _calendar, actor);
 
         if (result.IsFailure)
         {
@@ -555,6 +562,7 @@ public sealed class InsufficiencyService
     /// </summary>
     public async Task<Result<InsufficiencyResponse>> ExpireAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -576,8 +584,8 @@ public sealed class InsufficiencyService
         // BRD §6.5: an expired window leaves the IMT queue; a plan that ran out of attempts but still has
         // time left is an unsuccessful fulfilment, not a QA handover.
         var result = clock.Expired
-            ? insufficiency.HandOverToQa(now, _calendar)
-            : insufficiency.MarkFulfilmentUnsuccessful(now, _calendar);
+            ? insufficiency.HandOverToQa(now, _calendar, actor)
+            : insufficiency.MarkFulfilmentUnsuccessful(now, _calendar, actor);
 
         if (result.IsFailure)
         {
@@ -598,6 +606,7 @@ public sealed class InsufficiencyService
     /// </summary>
     public async Task<Result<InsufficiencyResponse>> HandOverToQaAsync(
         Guid insufficiencyId,
+        string? actor = null,
         CancellationToken cancellationToken = default)
     {
         var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
@@ -608,7 +617,7 @@ public sealed class InsufficiencyService
         }
 
         var now = _clock.UtcNow;
-        var result = insufficiency.HandOverToQa(now, _calendar);
+        var result = insufficiency.HandOverToQa(now, _calendar, actor);
 
         if (result.IsFailure)
         {
@@ -618,6 +627,123 @@ public sealed class InsufficiencyService
         EnqueueClosure(insufficiency, now);
 
         EnqueueStatus(insufficiency, now);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<InsufficiencyResponse>.Ok(Response(insufficiency, now));
+    }
+
+    // --- Triage: assignment and operator mark (deliberately outside the eight-status lifecycle) ---
+
+    /// <summary>
+    /// Puts the gap in an agent's queue, or moves it to another agent. Assignment is a desk concept: it
+    /// never changes the status, and a closed item can still be moved so the trail shows who worked it.
+    /// </summary>
+    public async Task<Result<InsufficiencyResponse>> AssignAsync(
+        Guid insufficiencyId,
+        string agentId,
+        string? note = null,
+        string? actor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
+
+        if (insufficiency is null)
+        {
+            return Result<InsufficiencyResponse>.Fail(error!);
+        }
+
+        var now = _clock.UtcNow;
+        var assigned = insufficiency.Assign(agentId, actor ?? "system", now, note);
+
+        if (assigned.IsFailure)
+        {
+            return Result<InsufficiencyResponse>.Fail(assigned.Error!);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<InsufficiencyResponse>.Ok(Response(insufficiency, now));
+    }
+
+    /// <summary>Drops the assignment and puts the gap back in the shared IMT queue.</summary>
+    public async Task<Result<InsufficiencyResponse>> ClearAssignmentAsync(
+        Guid insufficiencyId,
+        string? note = null,
+        string? actor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
+
+        if (insufficiency is null)
+        {
+            return Result<InsufficiencyResponse>.Fail(error!);
+        }
+
+        var now = _clock.UtcNow;
+        var cleared = insufficiency.ClearAssignment(actor ?? "system", now, note);
+
+        if (cleared.IsFailure)
+        {
+            return Result<InsufficiencyResponse>.Fail(cleared.Error!);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<InsufficiencyResponse>.Ok(Response(insufficiency, now));
+    }
+
+    /// <summary>
+    /// Marks the gap as acknowledged, under review or flagged. The mark is triage, not lifecycle: the status
+    /// the applicant sees does not move, and the reason is kept on the item and in the audit trail.
+    /// </summary>
+    public async Task<Result<InsufficiencyResponse>> SetMarkAsync(
+        Guid insufficiencyId,
+        InsufficiencyMark mark,
+        string? note = null,
+        string? actor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
+
+        if (insufficiency is null)
+        {
+            return Result<InsufficiencyResponse>.Fail(error!);
+        }
+
+        var now = _clock.UtcNow;
+        var marked = insufficiency.SetMark(mark, actor ?? "system", now, note);
+
+        if (marked.IsFailure)
+        {
+            return Result<InsufficiencyResponse>.Fail(marked.Error!);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<InsufficiencyResponse>.Ok(Response(insufficiency, now));
+    }
+
+    /// <summary>Removes the mark; the note that came with it stays in the trail.</summary>
+    public async Task<Result<InsufficiencyResponse>> ClearMarkAsync(
+        Guid insufficiencyId,
+        string? actor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (insufficiency, error) = await LoadAsync(insufficiencyId, cancellationToken);
+
+        if (insufficiency is null)
+        {
+            return Result<InsufficiencyResponse>.Fail(error!);
+        }
+
+        var now = _clock.UtcNow;
+        var cleared = insufficiency.ClearMark(actor ?? "system", now);
+
+        if (cleared.IsFailure)
+        {
+            return Result<InsufficiencyResponse>.Fail(cleared.Error!);
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result<InsufficiencyResponse>.Ok(Response(insufficiency, now));
@@ -702,6 +828,186 @@ public sealed class InsufficiencyService
             .OrderBy(clock => clock.RemainingWorkingDays)
             .ThenBy(clock => clock.WindowEndsAt)
             .ToArray();
+    }
+
+    /// <summary>
+    /// The IMT worklist: one page of insufficiencies with the live clock, the owner and the mark. Some
+    /// filters reach into derived values (band, remaining working days, next channel) that EF cannot
+    /// translate, so the matching rows are loaded — capped by <see cref="InsufficiencyOptions.MaxWorklistRows"/>
+    /// — and finished in memory; a response that hits the cap reports <c>truncated: true</c>.
+    /// </summary>
+    public async Task<InsufficiencyListResponse> ListAsync(
+        InsufficiencyListQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var now = _clock.UtcNow;
+        var cap = _options.MaxWorklistRows <= 0 ? 1000 : _options.MaxWorklistRows;
+
+        var source = _db.Insufficiencies
+            .AsNoTracking()
+            .Include(item => item.Attempts)
+            .AsQueryable();
+
+        if (query.CaseId is { } caseId)
+        {
+            source = source.Where(item => item.CaseId == caseId);
+        }
+
+        if (query.CustomerId is { } customerId)
+        {
+            var key = InsufficiencySlaPolicy.NormalizeCustomerId(customerId);
+            source = source.Where(item => item.CustomerId == key);
+        }
+
+        if (query.ReferenceNumber is { } reference)
+        {
+            source = source.Where(item => item.ReferenceNumber.Contains(reference));
+        }
+
+        if (query.AssignedTo is { } assignedTo)
+        {
+            source = source.Where(item => item.AssignedTo == assignedTo);
+        }
+
+        if (query.Unassigned == true)
+        {
+            source = source.Where(item => item.AssignedTo == null);
+        }
+
+        if (query.Open == true)
+        {
+            source = source.Where(item => item.ResolvedAt == null);
+        }
+        else if (query.Open == false)
+        {
+            source = source.Where(item => item.ResolvedAt != null);
+        }
+
+        if (query.RaisedFrom is { } raisedFrom)
+        {
+            var from = StartOfDay(raisedFrom);
+            source = source.Where(item => item.RaisedAt >= from);
+        }
+
+        if (query.RaisedTo is { } raisedTo)
+        {
+            var until = StartOfDay(raisedTo.AddDays(1));
+            source = source.Where(item => item.RaisedAt < until);
+        }
+
+        if (query.DueFrom is { } dueFrom)
+        {
+            var from = StartOfDay(dueFrom);
+            source = source.Where(item => item.WindowEndsAt >= from);
+        }
+
+        if (query.DueTo is { } dueTo)
+        {
+            var until = StartOfDay(dueTo.AddDays(1));
+            source = source.Where(item => item.WindowEndsAt < until);
+        }
+
+        // Newest first keeps the evaluated slice representative when the table is larger than the cap; the
+        // requested sort is then applied to the rows that were evaluated.
+        var loaded = await source
+            .OrderByDescending(item => item.RaisedAt)
+            .Take(cap + 1)
+            .ToArrayAsync(cancellationToken);
+
+        var truncated = loaded.Length > cap;
+        var evaluated = truncated ? loaded[..cap] : loaded;
+
+        var rows = evaluated
+            .Select(item => InsufficiencyListItemResponse.From(item, now, _calendar))
+            .Where(row => Matches(query, row))
+            .ToArray();
+
+        rows = Sort(query, rows);
+
+        var totals = Totals(rows);
+        var unpaged = query.All || query.PageSize == 0;
+        var maxPageSize = _options.MaxPageSize <= 0 ? 200 : _options.MaxPageSize;
+        var pageSize = unpaged
+            ? rows.Length
+            : Math.Clamp(query.PageSize ?? _options.DefaultPageSize, 1, maxPageSize);
+        var page = unpaged ? 1 : Math.Max(1, query.Page ?? 1);
+        var items = unpaged ? rows : rows.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+        var totalPages = pageSize <= 0
+            ? (rows.Length == 0 ? 0 : 1)
+            : (int)Math.Ceiling(rows.Length / (double)pageSize);
+
+        return new InsufficiencyListResponse(
+            items,
+            page,
+            pageSize,
+            rows.Length,
+            totalPages,
+            HasMore: page < totalPages,
+            Unpaged: unpaged,
+            Truncated: truncated,
+            totals);
+    }
+
+    /// <summary>
+    /// The 360 view of one insufficiency: the aggregate, what to do next and the head of the audit trail.
+    /// The attempts carry their evidence metadata, so the screen does not need a second round trip.
+    /// </summary>
+    public async Task<Result<InsufficiencyDetailResponse>> GetDetailAsync(
+        Guid insufficiencyId,
+        int? auditPageSize = null,
+        CancellationToken cancellationToken = default)
+    {
+        var insufficiency = await _db.Insufficiencies
+            .AsNoTracking()
+            .Include(item => item.Attempts)
+            .ThenInclude(attempt => attempt.Evidence)
+            .FirstOrDefaultAsync(item => item.Id == insufficiencyId, cancellationToken);
+
+        if (insufficiency is null)
+        {
+            return Result<InsufficiencyDetailResponse>.Fail(ErrorCodes.InsufficiencyNotFound,
+                $"Insufficiency {insufficiencyId} does not exist.");
+        }
+
+        var now = _clock.UtcNow;
+        var clock = insufficiency.ReadClock(now, _calendar);
+
+        var audit = await ReadAuditAsync(
+            insufficiency.Id,
+            insufficiency.CaseId,
+            new InsufficiencyAuditQuery { PageSize = auditPageSize ?? _options.DefaultAuditPageSize },
+            cancellationToken);
+
+        return Result<InsufficiencyDetailResponse>.Ok(new InsufficiencyDetailResponse(
+            Response(insufficiency, now),
+            InsufficiencyNextActions.For(insufficiency, clock, now),
+            audit));
+    }
+
+    /// <summary>
+    /// One page of the append-only audit trail, oldest line first. Nothing here mutates: the trail is written
+    /// by the aggregate inside the same transaction as the change it describes.
+    /// </summary>
+    public async Task<Result<InsufficiencyAuditTrailResponse>> GetAuditTrailAsync(
+        Guid insufficiencyId,
+        InsufficiencyAuditQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var found = await _db.Insufficiencies
+            .AsNoTracking()
+            .Where(item => item.Id == insufficiencyId)
+            .Select(item => new { item.CaseId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (found is null)
+        {
+            return Result<InsufficiencyAuditTrailResponse>.Fail(ErrorCodes.InsufficiencyNotFound,
+                $"Insufficiency {insufficiencyId} does not exist.");
+        }
+
+        var trail = await ReadAuditAsync(insufficiencyId, found.CaseId, query, cancellationToken);
+
+        return Result<InsufficiencyAuditTrailResponse>.Ok(trail);
     }
 
     /// <summary>
@@ -805,6 +1111,122 @@ public sealed class InsufficiencyService
         return new InsufficiencySweepResult(open.Length, bandChanges, expired, attemptsDue, expired, notifications);
     }
 
+    /// <summary>Reads one page of the append-only trail; the caller has already resolved the insufficiency.</summary>
+    private async Task<InsufficiencyAuditTrailResponse> ReadAuditAsync(
+        Guid insufficiencyId,
+        Guid caseId,
+        InsufficiencyAuditQuery query,
+        CancellationToken cancellationToken)
+    {
+        var source = _db.AuditTrail
+            .AsNoTracking()
+            .Where(entry => entry.InsufficiencyId == insufficiencyId);
+
+        if (query.Actions is { Count: > 0 } actions)
+        {
+            var wanted = actions.ToArray();
+            source = source.Where(entry => wanted.Contains(entry.Action));
+        }
+
+        if (query.From is { } from)
+        {
+            source = source.Where(entry => entry.OccurredAt >= from);
+        }
+
+        if (query.To is { } to)
+        {
+            source = source.Where(entry => entry.OccurredAt <= to);
+        }
+
+        var total = await source.CountAsync(cancellationToken);
+        var unpaged = query.All || query.PageSize == 0;
+        var maxPageSize = _options.MaxPageSize <= 0 ? 200 : _options.MaxPageSize;
+        var pageSize = unpaged
+            ? total
+            : Math.Clamp(query.PageSize ?? _options.DefaultAuditPageSize, 1, maxPageSize);
+        var page = unpaged ? 1 : Math.Max(1, query.Page ?? 1);
+        var totalPages = pageSize <= 0 ? (total == 0 ? 0 : 1) : (int)Math.Ceiling(total / (double)pageSize);
+
+        // Oldest first: the order the trail was written, and the order a reviewer reads it in.
+        var ordered = source.OrderBy(entry => entry.OccurredAt).ThenBy(entry => entry.Id);
+        var entries = unpaged
+            ? await ordered.ToArrayAsync(cancellationToken)
+            : await ordered.Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(cancellationToken);
+
+        var hasMore = page < totalPages;
+
+        return new InsufficiencyAuditTrailResponse(
+            insufficiencyId,
+            caseId,
+            total,
+            page,
+            pageSize,
+            totalPages,
+            hasMore,
+            unpaged,
+            // Truncated == "more lines matched than this response carries": identical to HasMore here,
+            // because the trail is never capped server-side (Unpaged reads simply carry everything).
+            Truncated: hasMore,
+            Entries: entries.Select(InsufficiencyAuditEntryResponse.From).ToArray());
+    }
+
+    /// <summary>The in-memory half of the worklist filters: the values only the clock can produce.</summary>
+    private static bool Matches(InsufficiencyListQuery query, InsufficiencyListItemResponse row)
+    {
+        var raised = DateOnly.FromDateTime(row.RaisedAt.UtcDateTime);
+        var due = DateOnly.FromDateTime(row.WindowEndsAt.UtcDateTime);
+
+        return (query.Statuses is null || query.Statuses.Contains(row.Status))
+            && (query.Bands is null || query.Bands.Contains(row.Band))
+            && (query.Types is null || query.Types.Contains(row.Type))
+            && (query.Marks is null || query.Marks.Contains(row.Mark))
+            && (query.Channels is null
+                || (row.NextAttemptChannel is { } channel && query.Channels.Contains(channel)))
+            && (query.RaisedFrom is not { } raisedFrom || raised >= raisedFrom)
+            && (query.RaisedTo is not { } raisedTo || raised <= raisedTo)
+            && (query.DueFrom is not { } dueFrom || due >= dueFrom)
+            && (query.DueTo is not { } dueTo || due <= dueTo);
+    }
+
+    private static InsufficiencyListItemResponse[] Sort(
+        InsufficiencyListQuery query,
+        InsufficiencyListItemResponse[] rows) => query.Sort switch
+        {
+            InsufficiencySortField.DueDate => Ordered(rows, row => row.WindowEndsAt, query.Descending),
+            InsufficiencySortField.RemainingDays => Ordered(rows, row => row.RemainingWorkingDays, query.Descending),
+            InsufficiencySortField.ReferenceNumber => Ordered(rows, row => row.ReferenceNumber, query.Descending),
+            InsufficiencySortField.Status => Ordered(rows, row => row.Status, query.Descending),
+            InsufficiencySortField.LastEvaluatedAt => Ordered(rows, row => row.LastEvaluatedAt, query.Descending),
+            _ => Ordered(rows, row => row.RaisedAt, query.Descending),
+        };
+
+    /// <summary>Stable order: equal keys fall back to the id, so paging never repeats or skips a row.</summary>
+    private static InsufficiencyListItemResponse[] Ordered<TKey>(
+        IEnumerable<InsufficiencyListItemResponse> rows,
+        Func<InsufficiencyListItemResponse, TKey> key,
+        bool descending) =>
+        (descending ? rows.OrderByDescending(key) : rows.OrderBy(key))
+        .ThenBy(row => row.Id)
+        .ToArray();
+
+    /// <summary>Dashboard chips: the evaluated set counted per band and per status (zero counts included).</summary>
+    private static InsufficiencyListTotalsResponse Totals(IReadOnlyList<InsufficiencyListItemResponse> rows) => new(
+        rows.Count,
+        rows.Count(row => row.IsOpen),
+        rows.Count(row => row.WindowExpired),
+        rows.Count(row => row.AssignedTo is null),
+        rows.Count(row => row.Mark != InsufficiencyMark.None),
+        Enum.GetValues<SlaBand>().ToDictionary(
+            band => band.ToString(),
+            band => rows.Count(row => row.Band == band)),
+        Enum.GetValues<InsufficiencyStatusId>().ToDictionary(
+            status => status.ToString(),
+            status => rows.Count(row => row.Status == status)));
+
+    /// <summary>A calendar date as the UTC instant it starts at; the clock is UTC everywhere.</summary>
+    private static DateTimeOffset StartOfDay(DateOnly date) =>
+        new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
     private async Task<(Insufficiency? Insufficiency, AppError? Error)> LoadAsync(
         Guid insufficiencyId,
         CancellationToken cancellationToken)
@@ -860,19 +1282,20 @@ public sealed class InsufficiencyService
     private void AdvanceAfterAttempt(
         Insufficiency insufficiency,
         InsufficiencyAttempt attempt,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? actor = null)
     {
         if (attempt.Outcome is AttemptOutcome.Answered or AttemptOutcome.PromisedToSubmit
             && insufficiency.Status is InsufficiencyStatusId.RaisedToApplicant or InsufficiencyStatusId.FollowUp1Issued)
         {
             // A promised or answered contact moves the window into "response received" (and the plan
             // suspends with it until the corrections are decided).
-            insufficiency.RecordResponse(now, _calendar);
+            insufficiency.RecordResponse(now, _calendar, actor);
             EnqueueStatus(insufficiency, now);
         }
         else if (attempt.AttemptNumber >= InsufficiencyPlan.MaxAttempts)
         {
-            insufficiency.MarkFulfilmentUnsuccessful(now, _calendar);
+            insufficiency.MarkFulfilmentUnsuccessful(now, _calendar, actor);
             EnqueueStatus(insufficiency, now);
         }
     }

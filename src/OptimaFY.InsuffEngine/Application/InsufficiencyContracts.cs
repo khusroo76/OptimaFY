@@ -209,7 +209,15 @@ public sealed record InsufficiencyResponse(
     string? ApplicantPhone = null,
     string? Locale = null,
     IReadOnlyList<AttemptChannel>? FollowUpPlan = null,
-    int EvidenceCount = 0)
+    int EvidenceCount = 0,
+    string? ApplicantName = null,
+    string? AssignedTo = null,
+    DateTimeOffset? AssignedAt = null,
+    string? AssignedBy = null,
+    InsufficiencyMark Mark = InsufficiencyMark.None,
+    string? MarkNote = null,
+    DateTimeOffset? MarkedAt = null,
+    string? MarkedBy = null)
 {
     public static InsufficiencyResponse From(
         Insufficiency insufficiency,
@@ -237,7 +245,15 @@ public sealed record InsufficiencyResponse(
         insufficiency.ApplicantPhone,
         insufficiency.Locale,
         insufficiency.FollowUpChannels,
-        insufficiency.EvidenceCount);
+        insufficiency.EvidenceCount,
+        insufficiency.ApplicantName,
+        insufficiency.AssignedTo,
+        insufficiency.AssignedAt,
+        insufficiency.AssignedBy,
+        insufficiency.Mark,
+        insufficiency.MarkNote,
+        insufficiency.MarkedAt,
+        insufficiency.MarkedBy);
 }
 
 /// <summary>
