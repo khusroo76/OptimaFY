@@ -111,5 +111,11 @@ Two things must exist first:
    tables and needs `dotnet ef` migrations (`Elsa.Persistence.EFCore`).
 2. **A reachable engine.** With `ExposeApi=true`, Elsa also serves its management API on the host.
 
+> **Target topology (ADR-001).** Elsa does not get its own database. With one shared `OptimaFY`
+> database, `ConnectionStrings__WorkflowDb` points at the *same* database and Elsa keeps its tables in
+> the `Elsa` schema — the example above still uses a separate database because that is what local
+> development does today. See
+> [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).
+
 Until both are true, keep `Workflows:Enabled=false`: the no-op orchestrator keeps every case
 transition working exactly as before.

@@ -17,7 +17,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 
 | Section | Keys | Notes |
 |---|---|---|
-| `ConnectionStrings` | one entry per service, `WorkflowDb` when Elsa is on | SQL Server |
+| `ConnectionStrings` | one entry per service (named after the host), `WorkflowDb` when Elsa is on | SQL Server. The approved target is a single `OptimaFY` entry for every host (R1) — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation) |
 | `Database` | `EnsureCreated` | Dev-only schema bootstrap; default `true` |
 | `Kafka` | `Enabled`, `BootstrapServers`, `ClientId`, `SchemaRegistryUrl` | `localhost:29092` locally |
 | `Messaging` | `UseInMemory`, `TopicPrefix` | `UseInMemory=true` implies the in-process bus |
@@ -44,6 +44,13 @@ images are configured.
 
 The deployed path, including the logins, the migration order and the accepted alternative for this
 release, is [Deployment](11-Deployment).
+
+> **Target change (R1).** `EnsureCreated` cannot serve the approved one-database topology: on a shared
+> database it creates the first context's tables and silently does nothing for the rest, so the other
+> hosts' readiness checks fail. Migrations stop being an improvement and become the prerequisite.
+> Two further changes ship with them: a migrations history table per context
+> (`__EFMigrationsHistory_<Service>`) and per-service names for `OutboxMessages`/`InboxMessages`
+> (T21). Details in [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).
 
 `EnsureCreated` runs once in `IHostedService.StartAsync`, logs a warning on failure and never blocks
 startup. It is **not** a substitute for migrations: it cannot evolve an existing schema, and the two
@@ -75,8 +82,9 @@ dotnet ef migrations add InitialCreate \
 ```
 
 Do the same for `SpokeDbContext`, `InsuffDbContext`, `SlaDbContext`, `NotificationDbContext`,
-`IntegrationDbContext`, `IdentityDbContext` and the Elsa persistence context, then apply them in that
-order (case first, notifications last) so the cross-service flows find their tables.
+`IntegrationDbContext`, `IdentityDbContext` and the Elsa persistence context. The order does not matter —
+no foreign key crosses a service boundary — but case first is the convention because it is the aggregate
+everything else references by `CaseId`.
 
 ## Containers
 

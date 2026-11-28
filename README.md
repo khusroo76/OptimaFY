@@ -87,4 +87,7 @@ reviewable copy — if the two disagree, the Mermaid version is the one that get
 - Build clean, 184 tests passing.
 - Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
   see the roadmap.
+- One **shared** `OptimaFY` database, which is also the operational data store, is the approved target
+  (ADR-001). The code still runs one database per host; consolidating it is R1 and needs the migrations
+  first — [Target architecture §B4](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md#b4-database-organisation).
 - Kafka and Elsa are optional switches; the suite runs without either.

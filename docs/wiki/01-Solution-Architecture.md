@@ -150,13 +150,15 @@ Backend/
 
 ## Target state
 
-This page describes the system **as built**. The approved target architecture adds five units to it —
-gRPC contracts, an operational data store, a read store for OptimaPI, a reporting engine and a package
-engine — plus the production concerns the current code does not carry yet (migrations, OTel, rate
-limiting, DR).
+This page describes the system **as built**. The approved target architecture adds three units to it —
+gRPC contracts, a reporting engine and a package engine — plus the production concerns the current code
+does not carry yet (migrations, OTel, rate limiting, DR) and one topology change: **one shared
+`OptimaFY` database, which is also the ODS**. An operational-data-store host and a separate read-store
+database were dropped from the plan once that decision was made, because both would duplicate data the
+platform already owns.
 
 [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) is the companion page:
-the target diagram, the compliance status of each architecture decision, the debt register (T1–T20),
+the target diagram, the compliance status of each architecture decision, the debt register (T1–T21),
 the proposed project layout, the technology recommendations and the phased roadmap (R1–R12). Read it
 before adding a new host or a new topic — the ownership table there decides which service may write
 what.

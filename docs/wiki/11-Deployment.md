@@ -46,8 +46,11 @@ Fill this in as part of the change ticket and keep it with the release.
 
 ## What gets deployed
 
-Eight processes, one database each except the gateway. Kafka client ids are the identity a broker
-operator sees in `kafka-consumer-groups`.
+Eight processes, one database each except the gateway — that is what this release runs. The approved
+target is one shared `OptimaFY` database, which doubles as the ODS; the consolidation is R1 in
+[Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap).
+Every step below is written against today's code and carries the target change where it applies.
+Kafka client ids are the identity a broker operator sees in `kafka-consumer-groups`.
 
 | Process | Project | Port | Database (`ConnectionStrings` name) | Kafka client id |
 |---|---|---|---|---|
@@ -122,8 +125,18 @@ as built and override per environment in Step 7, so a rollback flips code and co
 
 ### Step 3 — Provision SQL Server
 
-One database per service, one **login per database**. Nothing is shared: no service reads another
-service's tables.
+One database per service, one **login per database**. No service reads another service's tables — that
+is what this release runs, and it is the isolation the consolidation has to reproduce with grants.
+
+> **Target change (R1).** The approved architecture is **one `OptimaFY` database** (shared schema,
+> logical ownership) and that database **is the ODS**. The database count below collapses to one and the
+> isolation moves from "separate databases" to "separate logins with grants": `optimafy_case`,
+> `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`, `optimafy_integration`,
+> `optimafy_identity`, `optimafy_workflow` — each granted DML on its own tables only, no
+> `db_datareader` for anyone, a separate DDL login for migrations, plus `optimafy_read` with `SELECT` on
+> the ODS views. The grant script and the owner table are in
+> [Target architecture §B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). Until R1
+> ships, use the per-service procedure below — it is what the current code expects.
 
 ```sql
 CREATE DATABASE OptimaFY_IdentityEngine;   -- repeat for the other six
@@ -159,6 +172,12 @@ This is the one step where the repository and a shared environment disagree, so 
 write the choice into the deployment record.
 
 **Option A — migrations (the intended path).** Generate once, commit, then apply on every deploy:
+
+> **R1 addition.** With one shared database, each context needs its own history table
+> (`__EFMigrationsHistory_CaseEngine`, …) and `ServiceDbContext` must name the outbox/inbox tables per
+> service (T21 in [the gap analysis](12-Target-Architecture-and-Gap-Analysis#a4-technical-debt-register)).
+> Without both, the second context to migrate collides on `OutboxMessages`/`InboxMessages`. Because no
+> foreign key crosses a table group, the per-context scripts can then be applied in any order.
 
 ```bash
 for ctx in "src/OptimaFY.CaseEngine CaseDbContext" "src/OptimaFY.SpokeEngine SpokeDbContext" \
@@ -312,7 +331,7 @@ Every destination address must end with `/`: YARP treats it as the base path.
 
 | Setting | Committed default | Set it to |
 |---|---|---|
-| `ConnectionStrings__<Service>` | `localhost,14334` / `sa` | A per-service login on the real server, `Encrypt=True` |
+| `ConnectionStrings__<Service>` | `localhost,14334` / `sa` | A per-service login on the real server, `Encrypt=True`. Collapses to one `ConnectionStrings__OptimaFY` when R1 consolidates the databases |
 | `Database__EnsureCreated` | `true` | `false` once migrations are applied |
 | `Kafka__Enabled` | `false` | `true` |
 | `Kafka__BootstrapServers` | `localhost:29092` | The broker list (never the localhost listener) |
@@ -515,7 +534,7 @@ back up in the Step 8 order and let the gateway return last.
 
 | Asset | Back up | Retention | Restore test |
 |---|---|---|---|
-| Seven SQL databases | Daily full + 15-minute log | Per customer agreement | Restore monthly into a scratch instance |
+| SQL databases — seven today, one `OptimaFY` after R1 | Daily full + 15-minute log; one restore point once consolidated, plus a baseline of the rebuildable `OptimaFY_Analytics` | Per customer agreement | Restore monthly into a scratch instance |
 | Evidence directory (`Insufficiency:EvidencePath`) | File-level, incremental | Same as the database — a row without its file is a broken link | Restore one file and open it through the API |
 | Secret store | Versioned by the provider | Keep at least the previous version | — |
 | Kafka | RF 3, `min.insync.replicas=2` | 7 days (`retention.ms=604800000`) | Not a backup: the outbox is the source of truth |

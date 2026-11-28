@@ -16,9 +16,11 @@ shared `OptimaFY.Core` library.
 
 The picture above is the **approved target architecture**: clients reach the gateway, Elsa coordinates
 the engines over Kafka and gRPC, OptimaWH and OptimaPI face the outside world, and the ODS, analytics,
-cache and reporting layers sit underneath. Only part of it exists in this repository today —
+cache and reporting layers sit underneath. One box is not a new component: **the ODS is the shared
+`OptimaFY` database itself** ([ADR-001](12-Target-Architecture-and-Gap-Analysis#g-decision-log)), which
+OptimaPI and reporting read through views. Only part of the picture exists in this repository today —
 [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#the-target-architecture)
-redraws the same picture as Mermaid and maps every box onto a project, or marks it missing.
+redraws it as Mermaid and maps every box onto a project, or marks it missing.
 
 | Box in the picture | In this repository |
 |---|---|
@@ -28,7 +30,8 @@ redraws the same picture as Mermaid and maps every box onto a project, or marks 
 | Insuff Engine | `OptimaFY.InsuffEngine` |
 | CASE SLA Engine | `OptimaFY.CaseSlaEngine` |
 | OptimaWH, OptimaPI | External systems. The adapter — CSG handover, OptimaWH push and the signed inbound webhook — is `OptimaFY.IntegrationEngine` |
-| ODS, analysis layer, cache / read query DB, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R8–R10 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
+| ODS | **The shared `OptimaFY` database itself** — approved, no separate store to build. The read views and the read-only login are R8 |
+| Analysis layer, cache / read query DB, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R8–R10 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
 | Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance, assignment lookup) |
 | SCE Portal, IMS_UI | Front-ends that live outside this repository |
 
@@ -58,17 +61,20 @@ redraws the same picture as Mermaid and maps every box onto a project, or marks 
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |
-| Database | SQL Server per service; `Database:EnsureCreated=true` bootstraps a local schema |
+| Database | SQL Server — one database per host in the code today; the approved target is one shared `OptimaFY` database, which **is** the ODS (R1). `Database:EnsureCreated=true` bootstraps a local schema |
 
 ## Design rules the code follows
 
-1. **One database per service.** No service reads another service's tables; cross-service data moves
-   over HTTP (synchronous, internal key) or Kafka (asynchronous, outbox).
+1. **One shared database, logical ownership.** Every engine writes to `OptimaFY`; each host's login is
+   granted rights only on its own tables, and cross-service data still moves over HTTP (synchronous,
+   internal key) or Kafka (asynchronous, outbox). The ODS is that database — OptimaPI and reporting read
+   it through views with a read-only login. (The code still runs one database per *host*; R1 does the
+   consolidation — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).)
 2. **Effects are written once.** A domain change, its inbox row and its outbox rows are committed in
    a single `SaveChanges`, then published by `OutboxDispatcher<TContext>`.
 3. **Idempotency lives in the schema.** Unique indexes (`CsgHandover.CaseId`, inbox message ids)
    make duplicate delivery a no-op instead of a code path.
 4. **The pipeline is shared.** Validation, ProblemDetails, correlation ids and Swagger come from
    `OptimaFY.Core.Web`, so every host behaves identically.
-5. **Optional infrastructure stays optional.** Elsa and Kafka are switches; a laptop with no broker
-   and no BPM database can still run the full suite.
+5. **Optional infrastructure stays optional.** Elsa and Kafka are switches; a laptop with no broker can
+   still run the full suite (Elsa adds its own `Elsa` schema to the same database when enabled).

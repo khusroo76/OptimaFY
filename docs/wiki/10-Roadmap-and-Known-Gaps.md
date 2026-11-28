@@ -4,8 +4,8 @@ Everything here is a deliberate stopping point, not an oversight. Each item list
 left and what "done" looks like.
 
 > **Where this fits.** This page records *what* was left and *why*. The sequencing across all of it —
-> including the gaps that are not listed here because they were never started (gRPC, ODS, reporting,
-> package assembly, DR) — lives in
+> including the gaps that are not listed here because they were never started (gRPC, the ODS read
+> surface, reporting, package assembly, DR) — lives in
 > [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap).
 > Where the two disagree about order, that page wins.
 
@@ -25,7 +25,7 @@ development. Elsa's persistence context needs its own migrations when
 
 **Now:** registration is asserted at descriptor level; the engine has never actually run a case.
 
-**Why:** booting Elsa requires the `WorkflowDb` database and its schema.
+**Why:** booting Elsa requires its persistence schema (`Elsa.*` inside the shared database) to exist.
 
 **Done when:** `Workflows:Enabled=true` runs one `optimafy-case-lifecycle` instance from
 `case.activated` to CSG handover, with the HTTP activities calling the services back over the
@@ -103,15 +103,21 @@ applies rate limits per client and exposes only the routes a portal needs.
 
 **Now:** every service owns its write database and serves its own reads; there is no cross-service read
 API, no reporting store and no package assembly. The architecture picture on the
-[home page](Home#service-map) shows `OptimaPI`, a cache / read query database, a Reporting Engine and a
-Package Engine — none of them exist yet.
+[home page](Home#service-map) shows `OptimaPI`, an analysis layer, a Reporting Engine and a Package
+Engine — none of them exist yet.
+
+The **ODS is already here**, though: the approved decision makes the shared `OptimaFY` database the
+operational data store, so this item is not "build a store". It is "expose one": the views, the
+read-only login and the query indexes that let `OptimaPI` read the ODS without touching base tables
+(R8 in the [target architecture plan](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap)).
 
 **Why it was left:** CQRS pays off once read volume or cross-case reporting demand it; adding a
-projection pipeline before that just doubles the moving parts.
+projection pipeline before that just doubles the moving parts — and with the ODS decision there is no
+second copy of the data to keep honest.
 
-**Done when:** `OptimaPI` serves read-only queries from a projection kept current by the same Kafka
-events (`fy.case.events`), the Reporting Engine consumes those events into an analytics store, and the
-Package Engine assembles the document bundle CSG expects — all without a second write path.
+**Done when:** `OptimaPI` serves read-only queries from the ODS views, the Reporting Engine ETLs the
+shared database into `OptimaFY_Analytics` on a schedule, and the Package Engine assembles the document
+bundle CSG expects — all without a second write path.
 
 ## 10. Per-customer service levels reach the insufficiency clock only
 
