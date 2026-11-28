@@ -88,7 +88,7 @@ outbox in the same transaction that records the plan, and the outcome arrives ba
 `notification.sent` / `notification.failed`. Telephone calls have no transport — an IMT agent records
 them with evidence through the API. The behaviour is documented in
 [Case lifecycle](03-Case-Lifecycle#the-follow-up-log) and
-[Messaging](05-Messaging-and-Outbox#follow-up-notifications-insuffengine-notificationengine).
+[Messaging](05-Messaging-and-Outbox).
 
 ## Request flow
 
@@ -147,3 +147,16 @@ Backend/
 ├── src/                           # the seven hosts + Core
 └── tests/OptimaFY.Tests/          # xUnit suite
 ```
+
+## Target state
+
+This page describes the system **as built**. The approved target architecture adds five units to it —
+gRPC contracts, an operational data store, a read store for OptimaPI, a reporting engine and a package
+engine — plus the production concerns the current code does not carry yet (migrations, OTel, rate
+limiting, DR).
+
+[Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) is the companion page:
+the target diagram, the compliance status of each architecture decision, the debt register (T1–T20),
+the proposed project layout, the technology recommendations and the phased roadmap (R1–R12). Read it
+before adding a new host or a new topic — the ownership table there decides which service may write
+what.

@@ -42,6 +42,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 | [Testing](docs/wiki/09-Testing.md) | Coverage, gaps, conventions |
 | [Roadmap](docs/wiki/10-Roadmap-and-Known-Gaps.md) | Migrations, live adapters, observability |
 | [Deployment](docs/wiki/11-Deployment.md) | Deployment note and the step-by-step guide for a deployment engineer |
+| [Target architecture and gap analysis](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md) | Approved target architecture, compliance against the eight decisions, debt register, phased roadmap |
 
 ## Repository layout
 
@@ -75,7 +76,11 @@ graph LR
 :::
 ```
 
-Every diagram in the wiki is Mermaid text, so there are no binary assets to review or keep in sync.
+Every diagram in the wiki is Mermaid text except one: the approved architecture picture on `Home.md`,
+which the wiki host stores under `docs/wiki/.attachments/` when it is uploaded through the UI. Treat the
+Mermaid redraw in
+[12-Target-Architecture-and-Gap-Analysis](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md) as the
+reviewable copy — if the two disagree, the Mermaid version is the one that gets reviewed and corrected.
 
 ## Status
 

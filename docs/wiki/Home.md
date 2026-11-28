@@ -7,25 +7,30 @@ lifecycle through validation, sufficiency, CSG handover and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
-> **Diagrams.** The service map below is a committed image under `.attachments/`; every other diagram
-> in this wiki is Mermaid text inside `::: mermaid` / `:::` delimiters, so it renders natively in Azure
-> DevOps and stays reviewable in the same pull request as the code it describes.
+> **Diagrams.** The target architecture picture below is a committed image under `.attachments/`; every
+> other diagram in this wiki is Mermaid text inside `::: mermaid` / `:::` delimiters, so it renders
+> natively in Azure DevOps and stays reviewable in the same pull request as the code it describes.
 
 ## Service map
 ![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-88cdf217-dc8c-430d-8cd6-1ddea72615aa.png)
 
-The boxes in that picture map onto this repository as follows: **API Gateway** → `OptimaFY.Gateway`
-(YARP), **OptimaFY Core** → `OptimaFY.CaseEngine` plus the shared `OptimaFY.Core` state machine and
-workflows, **Insuff Engine** → `OptimaFY.InsuffEngine`, **CASE SLA Engine** → `OptimaFY.CaseSlaEngine`,
-**Notification Module** → `OptimaFY.NotificationEngine`, **OptimaWH** → `OptimaFY.IntegrationEngine`
-(CSG handover, OptimaWH push and the signed inbound webhook are one host here).
+The picture above is the **approved target architecture**: clients reach the gateway, Elsa coordinates
+the engines over Kafka and gRPC, OptimaWH and OptimaPI face the outside world, and the ODS, analytics,
+cache and reporting layers sit underneath. Only part of it exists in this repository today —
+[Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#the-target-architecture)
+redraws the same picture as Mermaid and maps every box onto a project, or marks it missing.
 
-Two hosts are not drawn because the picture predates them: `OptimaFY.SpokeEngine` (the education,
-employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance,
-assignment lookup). Still target-state only: **OptimaPI** (read-only query API), the **cache / read
-query DB**, **Reporting Engine** and **Package Engine** — tracked in
-[Roadmap and known gaps](10-Roadmap-and-Known-Gaps#9-read-model-reporting-and-packaging). **SCE Portal**
-and **IMS_UI** are front-ends that live outside this repository.
+| Box in the picture | In this repository |
+|---|---|
+| API Gateway / reverse proxy | `OptimaFY.Gateway` (YARP, 8 routes) |
+| OptimaFY Core + Elsa BPM | `OptimaFY.CaseEngine` with the shared `OptimaFY.Core` state machine; Elsa is registered but disabled by default |
+| Notification Module | `OptimaFY.NotificationEngine` |
+| Insuff Engine | `OptimaFY.InsuffEngine` |
+| CASE SLA Engine | `OptimaFY.CaseSlaEngine` |
+| OptimaWH, OptimaPI | External systems. The adapter — CSG handover, OptimaWH push and the signed inbound webhook — is `OptimaFY.IntegrationEngine` |
+| ODS, analysis layer, cache / read query DB, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R8–R10 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
+| Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance, assignment lookup) |
+| SCE Portal, IMS_UI | Front-ends that live outside this repository |
 
 ## Pages
 
@@ -42,6 +47,7 @@ and **IMS_UI** are front-ends that live outside this repository.
 | [Testing](09-Testing) | Test inventory, how to run, what is and is not covered |
 | [Roadmap and known gaps](10-Roadmap-and-Known-Gaps) | Deliberate shortcuts and the next steps |
 | [Deployment](11-Deployment) | Deployment note for the release plus the step-by-step guide for a deployment engineer |
+| [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) | The approved target architecture, what the code matches today, the debt register and the phased plan |
 
 ## Status at a glance
 

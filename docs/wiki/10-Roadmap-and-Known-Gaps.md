@@ -3,6 +3,12 @@
 Everything here is a deliberate stopping point, not an oversight. Each item lists the reason it was
 left and what "done" looks like.
 
+> **Where this fits.** This page records *what* was left and *why*. The sequencing across all of it —
+> including the gaps that are not listed here because they were never started (gRPC, ODS, reporting,
+> package assembly, DR) — lives in
+> [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap).
+> Where the two disagree about order, that page wins.
+
 ## 1. EF migrations
 
 **Now:** schemas are created with `Database:EnsureCreated=true`.
@@ -125,10 +131,18 @@ plan.
 
 ## Priority order
 
-1. Migrations (blocks any real deployment)
-2. End-to-end automation with Kafka (proves the cross-service design)
-3. Live CSG + email adapters (proves the business outcome)
-4. Elsa runtime (proves the BPM orchestration)
-5. Observability, containers, credential rotation (production readiness)
-6. Read model, reporting and packaging (OptimaPI and friends)
-7. Per-customer service levels in CaseSlaEngine and the Elsa timeline
+The order that matters is the phased roadmap in
+[Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap);
+this list only maps today's items onto it:
+
+| Here | Phase there |
+|---|---|
+| 1. EF migrations | **R1** — first, because it blocks any real deployment |
+| 4. End-to-end automation | **R2** — the pipeline and the integration test project |
+| 7. First-run credentials, 8. Gateway hardening | **R3** |
+| 6. Observability | **R4** |
+| 3. Channel adapters (CSG, email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |
+| 2. Elsa runtime, 3a. QA handover consumer | **R7** |
+| 9. Read model, reporting and packaging | **R8**, **R9**, **R10** |
+| 10. Per-customer service levels | after **R5**, when the profile can be published as an event |
+| 5. Container images | not on the critical path — **ADR-006** prefers VMs until replica counts demand otherwise |

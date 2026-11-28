@@ -49,13 +49,12 @@ release, is [Deployment](11-Deployment).
 startup. It is **not** a substitute for migrations: it cannot evolve an existing schema, and the two
 approaches cannot be mixed in one database.
 
-::: warning
-Because `EnsureCreated` only ever *creates*, a local database built by an earlier build is never
-updated. The BRD §6 work added columns and a table (`ApplicantPhone`, `FollowUpChannelPlan`,
-`Recipient`, `TemplateKey`, `ProviderMessageId`, `CalledNumber`, `InsufficiencyFollowUpEvidence`), and
-the worklist/triage work added `ApplicantName`, `AssignedTo`, `AssignedAt`, `AssignedBy`, `Mark`,
-`MarkedAt`, `MarkedBy`, `MarkNote` and the `InsufficiencyAuditTrail` table, so drop
-`OptimaFY_InsuffEngine` once after pulling it:
+> **Warning — a local database is never updated.** Because `EnsureCreated` only ever *creates*, a
+> database built by an earlier build keeps its old schema. The BRD §6 work added columns and a table
+> (`ApplicantPhone`, `FollowUpChannelPlan`, `Recipient`, `TemplateKey`, `ProviderMessageId`,
+> `CalledNumber`, `InsufficiencyFollowUpEvidence`), and the worklist/triage work added `ApplicantName`,
+> `AssignedTo`, `AssignedAt`, `AssignedBy`, `Mark`, `MarkedAt`, `MarkedBy`, `MarkNote` and the
+> `InsufficiencyAuditTrail` table — so drop `OptimaFY_InsuffEngine` once after pulling it.
 
 ```bash
 docker exec -it optimafy-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'OptimaFY!2026' \
@@ -65,7 +64,6 @@ docker exec -it optimafy-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa
 The host recreates it on the next start. Evidence files live outside the database under
 `Insufficiency:EvidencePath` (`evidence/insufficiencies` by default, relative to the content root) and
 are **not** deleted with it — remove the directory too when you want a clean slate.
-:::
 
 Migrations are not committed yet. Per service context:
 

@@ -23,6 +23,13 @@ development convenience, and which step fails if you skip it.
 | Swagger | `UseOptimaFyPipeline` serves `/swagger` on every host and nothing disables it per environment | If the security policy forbids it, block `/swagger` and `/swagger/*` at the reverse proxy |
 | Time zone | `WorkingDay:TimeZoneId` defaults to `Asia/Riyadh` and falls back to `Arab Standard Time` | The id must resolve on the host OS: install `tzdata` on Linux, or set an id the OS knows |
 
+> **Scope of this guide.** Everything below is a manual procedure: it deploys one build to one set of
+> hosts. The build pipeline (R2), the credential and identity-provider migration (R3), observability
+> (R4) and cross-region DR (R11) are planned in
+> [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap).
+> Until R2 lands, **this page is the deployment procedure** — keep the deployment record with the
+> release ticket so the next deployment is reproducible.
+
 ### Deployment record
 
 Fill this in as part of the change ticket and keep it with the release.
