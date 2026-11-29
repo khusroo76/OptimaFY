@@ -139,7 +139,10 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > `OptimaFY` and no `OptimaWH` login anywhere:** clients read `OptimaCacheDB` only (ADR-010), and
 > `OptimaWH` is reached exclusively by `OptimaQB`'s signed HTTP/HTTPS webhooks (ADR-011, R13/R14). The
 > grant script and the owner table are in
-> [Target architecture §B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). Until R1
+> [Target architecture §B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). The ODS
+> reader's DDL and login are already committed under `deploy/sql/` (`ods_read_surface.sql`,
+> `ods_read_login.sql`, with `deploy/sql/README.md` for the apply order); they cannot be applied against
+> today's per-service databases because the four source tables do not live in one database. Until R1
 > ships, use the per-service procedure below — it is what the current code expects.
 
 ```sql

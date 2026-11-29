@@ -195,7 +195,10 @@ Not present anywhere in the repository — verified by search, not assumption: *
 **OpenTelemetry**, **any cache**, **rate limiting**, **circuit breakers / resilience handlers**,
 **EF migrations**, **Dockerfile**, **CI/CD pipeline**, **reporting**, **package assembly**, any
 **client-serving projection** into `OptimaCacheDB`, any **outbound webhook adapter** with retries or a
-delivery ledger, and any **read-only access path** to the ODS views. The constants
+delivery ledger, and any **host that reads the ODS through the read surface**. The surface itself is no
+longer absent: `deploy/sql/ods_read_surface.sql` commits the four `dbo.vw_*` views and their covering
+indexes, and `ods_read_login.sql` commits the `optimafy_read` grants — but no pipeline applies them and
+no reader is connected, so R8 is still open. The constants
 `integration.optimawh-push-requested` / `-pushed` / `-failed` exist in `EventTypes`, but no handler
 publishes or consumes them today — `OptimaQB` is the host that will.
 (The ODS is not on this list: per the approved decision it is the shared database, not a component —
@@ -267,7 +270,7 @@ Ordered by what breaks first in production, not by effort.
 | T15 | No case-side consumer for `insuff.handed-to-qa` / `insuff.window-expired` | The case and its insufficiency do not close together | no subscriber on `fy.insuff.events` in CaseEngine | R7 |
 | T16 | Background loops have no lease (sweepers, outbox dispatchers) | Replicas duplicate work, so every host is pinned to one instance | `InsufficiencySweeper`, `SlaSweeper`, `OutboxDispatcher<T>` | R12 |
 | T17 | Evidence on local disk | Not shared across replicas, not backed up with the row, no retention, no malware scan | `FollowUpEvidenceStore` | R12 |
-| T18 | No analytics store, cache or reporting; no sanctioned ODS read surface | Dashboards would query the transactional tables directly and the reporting ETL has no stable views to read. The ODS exists (the shared database) but exposes no read surface | absent | R8 (views + read-only login), R9 (analytics), R12 (cache) |
+| T18 | No analytics store, cache or reporting; no sanctioned ODS read surface | Dashboards would query the transactional tables directly and the reporting ETL has no stable views to read. The ODS exists (the shared database) but exposes no read surface | views, indexes and reader login committed as DDL (`deploy/sql/`), not applied; no reader | R8 (apply the views + read-only login), R9 (analytics), R12 (cache) |
 | T19 | No CI/CD, no Dockerfile | A release is a human executing eleven documented steps | no `Dockerfile`, no pipeline | R2 |
 | T20 | The in-memory bus is one flag away in production | Half the platform silently goes single-process and still looks healthy | `Kafka:Enabled=false` + `Messaging:UseInMemory=true` defaults | R2 (validate the flag at startup) |
 | T21 | `ServiceDbContext` hard-codes the table names `OutboxMessages` and `InboxMessages` for every context | On one shared database every context would claim the same two tables: the migrations collide, and one service's rows would sit in another service's table — ownership gone at the first commit | `ServiceDbContext.ApplyOutboxModel` | R1 — name them per service (`CaseEngineOutboxMessages`, …) and give each context its own `__EFMigrationsHistory_<Service>` |
@@ -344,6 +347,8 @@ Backend/
 │   ├── systemd/optima-fy@.service   # templated unit, one instance per host name
 │   ├── env/production.env.template  # every key the hosts read, no values
 │   ├── sql/migrate.sh               # applies every context's idempotent script to OptimaFY in one release step
+│   ├── sql/ods_read_surface.sql     # COMMITTED (R8) — the four dbo.vw_* views and their covering indexes
+│   ├── sql/ods_read_login.sql       # COMMITTED (R8) — optimafy_read login/user, SELECT on those views only
 │   └── sql/grants.sql               # one login per host, granted only on its own tables; read-only ODS login for reporting and OptimaQB (R8); optimacache_writer for OptimaQB; no OptimaPI login and no OptimaWH login at all
 ├── pipelines/azure-pipelines.yml    # NEW — build → test → package → migrate → deploy
 ├── protos/                          # NEW — .proto shared by gRPC contracts (R6)
@@ -530,7 +535,7 @@ time (a SQL availability group or a Redis instance can add calendar weeks).
 | **R5** | Messaging productionisation: schema registry with compatibility checks, retry topic + DLQ replay tooling, bind `Outbox:PollInterval` (T11) or rename it, apply or delete `Messaging:TopicPrefix` (T12), lag alerts | R1, R4 | Removing a field from an event fails the compatibility check; a poisoned message is replayable from the DLQ without a redeploy | 5–8 d |
 | **R6** | gRPC: `protos/` + `OptimaFY.Contracts.Grpc`, servers for agent lookup, case status, SLA clock and evidence metadata; clients with deadlines, retry and breaker; REST kept for the public surface | R4 | Case submission survives IdentityEngine being down (degraded, not hung) and the trace shows the retry | 6–10 d |
 | **R7** | Elsa runtime: the `Elsa` schema migrated inside `OptimaFY`, `optimafy-case-lifecycle` runs a real case from `case.activated` to CSG handover, workflow-status projection exposed for the case screen, CaseEngine consumer for `insuff.handed-to-qa` / `insuff.window-expired` | R1, R5 | One case completes the workflow; the case screen reads workflow state from the projection, and Elsa restarts mid-instance and resumes | 8–12 d |
-| **R8** | ODS read surface **for the internal read-only consumers**: `dbo.vw_*` views for case status, document state, SLA state and insufficiency state; `optimafy_read` login; covering indexes for the documented ETL, per-event retrieval and reconcile queries; Resource Governor classifier; replay/rebuild procedure for `OptimaFY_Analytics` | R1, R7 | A `SELECT` from the read login succeeds against a `vw_*` view and fails against every base table; the ODS has exactly one non-engine reader identity, held by ReportingEngine and `OptimaQB` and by nobody else | 5–8 d |
+| **R8** | ODS read surface **for the internal read-only consumers**: `dbo.vw_*` views for case status, document state, SLA state and insufficiency state; `optimafy_read` login; covering indexes for the documented ETL, per-event retrieval and reconcile queries; Resource Governor classifier; replay/rebuild procedure for `OptimaFY_Analytics`. The views, indexes and reader-grant DDL are already committed (`deploy/sql/ods_read_surface.sql`, `deploy/sql/ods_read_login.sql`); what remains is applying them in the release, the classifier and the readers | R1, R7 | A `SELECT` from the read login succeeds against a `vw_*` view and fails against every base table; the ODS has exactly one non-engine reader identity, held by ReportingEngine and `OptimaQB` and by nobody else | 5–8 d |
 | **R9** | Reporting: `OptimaFY_Analytics` schema, ETL from the shared database, scheduled definitions, dashboard dataset; the executive view reads only the analytics server | R8 | Every CXO dashboard tile resolves without touching `OptimaFY` | 10–15 d |
 | **R10** | Package Engine: bundle assembly from case + insufficiency documents, validation rules, package status on `fy.package.events`, CSG handover consumes the package id | R7 | A case with evidence produces a validated package that CSG accepts | 8–12 d |
 | **R11** | DR: availability group, MirrorMaker 2, standby VMs from Bicep, replication monitoring, failover and failback runbooks, one rehearsed failover with measured RPO/RTO | R1, R5, R8 | A rehearsed regional failover measured on the clock, with the numbers written into the DR plan | 15–25 d |

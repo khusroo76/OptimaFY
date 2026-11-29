@@ -86,6 +86,22 @@ Do the same for `SpokeDbContext`, `InsuffDbContext`, `SlaDbContext`, `Notificati
 no foreign key crosses a service boundary — but case first is the convention because it is the aggregate
 everything else references by `CaseId`.
 
+### Deployment-time SQL (`deploy/sql`)
+
+Tables are the engines' own business; a few objects are not. `deploy/sql/` holds that remainder and is
+applied **after** the tables exist (see its `README.md` for the order and the preconditions):
+
+| File | Objects | Applied to |
+|---|---|---|
+| `ods_read_surface.sql` | `dbo.vw_CaseStatus`, `dbo.vw_CaseDocumentState`, `dbo.vw_CaseSlaState`, `dbo.vw_CaseInsufficiencyState` + four covering indexes | the shared `OptimaFY` database |
+| `ods_read_login.sql` | the `optimafy_read` login/user, `SELECT` on those four views only | same database |
+
+Both scripts are idempotent and both stop with an explanation rather than half-applying: the surface
+refuses to run until the five source tables live in one database (R1), and the login script refuses to
+run without `-v OdsReadPassword=…`. Today's per-service dev databases cannot host the views, so a local
+run succeeds only after R1 lands. The read surface is [R8](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap);
+no reader is connected to it yet.
+
 ## Containers
 
 `docker-compose.yml` runs **infrastructure only** (SQL Server, Kafka, Kafka UI); the hosts themselves

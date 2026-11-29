@@ -50,6 +50,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 src/            seven hosts + OptimaFY.Core
 tests/          OptimaFY.Tests (xUnit)
 docs/wiki/      wiki pages (published to the Azure DevOps wiki)
+deploy/sql/     deployment-time SQL — the ODS read surface and its reader login
 scripts/        dev-up.sh, smoke.sh
 docker-compose.yml          SQL Server 2022 + Kafka + Kafka UI
 docker-compose.arm64.yml    azure-sql-edge override for Apple Silicon

@@ -111,7 +111,9 @@ The **ODS is already here**, though: the approved decision makes the shared `Opt
 operational data store, so this item is not "build a store". For internal readers it is "expose one":
 the views, the read-only login and the query indexes that let reporting and `OptimaQB` read the ODS
 without touching base tables (R8 in the
-[target architecture plan](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap)).
+[target architecture plan](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap)). That DDL
+is committed — `deploy/sql/ods_read_surface.sql` and `deploy/sql/ods_read_login.sql` — so what R8 still
+owes is applying it in a release and pointing the readers at it.
 
 The **client path is the deliberate exception**: integrated clients must never query the ODS, so
 `OptimaPI` is served from a separate client-serving database, `OptimaCacheDB`, which the new
