@@ -12,8 +12,7 @@ shared `OptimaFY.Core` library.
 > natively in Azure DevOps and stays reviewable in the same pull request as the code it describes.
 
 ## Service map
-![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-88cdf217-dc8c-430d-8cd6-1ddea72615aa.png)
-
+![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-18e33a3a-8627-4fa5-ab32-5135f9fa5494.png)
 The picture above is the **approved target architecture**: clients reach the gateway, Elsa coordinates
 the engines over Kafka and gRPC, `OptimaQB` and `OptimaPI` face the outside world, and the ODS,
 analytics, client-serving store and cache sit underneath. One box is not a new component: **the ODS is
