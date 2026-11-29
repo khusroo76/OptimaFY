@@ -44,7 +44,7 @@ public class DomainException : Exception
         new(code, message, 422);
 }
 
-/// <summary>Raised when an external dependency (CSG, OptimaWH, SMTP gateway) is unavailable.</summary>
+/// <summary>Raised when an external dependency (OptimaQB, OptimaWH, SMTP gateway) is unavailable.</summary>
 public sealed class DependencyUnavailableException : DomainException
 {
     public DependencyUnavailableException(string dependency, string message, Exception? innerException = null)

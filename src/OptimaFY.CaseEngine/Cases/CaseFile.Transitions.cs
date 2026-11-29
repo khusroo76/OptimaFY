@@ -95,7 +95,7 @@ public sealed partial class CaseFile
         }
 
         Outcome = ValidationOutcome.Sufficient;
-        MoveTo(CaseStage.Sufficient, CaseStatusId.AwaitingCsgAck, now);
+        MoveTo(CaseStage.Sufficient, CaseStatusId.AwaitingFinalisation, now);
 
         Raise(Topics.CaseEvents, EventTypes.CaseCorrectionsAccepted, new CaseCorrectionsPayload(Id, null, now));
 
@@ -125,7 +125,7 @@ public sealed partial class CaseFile
         }
 
         Outcome = ValidationOutcome.Sufficient;
-        MoveTo(CaseStage.Sufficient, CaseStatusId.AwaitingCsgAck, now);
+        MoveTo(CaseStage.Sufficient, CaseStatusId.AwaitingFinalisation, now);
 
         Raise(Topics.CaseEvents, EventTypes.CaseMarkedSufficient,
             new CaseMarkedSufficientPayload(Id, ReportOutcome, now));
@@ -133,20 +133,23 @@ public sealed partial class CaseFile
         return Result.Ok();
     }
 
-    public Result SendToCsg(DateTimeOffset now)
+    /// <summary>
+    /// Sufficient -> Finalised: the report is finalised and the case becomes read-only. This is the last
+    /// step of the lifecycle; no external system receives the case, so nothing is published beyond the
+    /// case event itself.
+    /// </summary>
+    public Result Finalise(CaseActor actor, DateTimeOffset now)
     {
-        var transition = TryTransition(CaseTransitionTrigger.SendToCsg, CaseActor.Integration, null);
+        var transition = TryTransition(CaseTransitionTrigger.Finalise, actor, null);
 
         if (transition.IsFailure)
         {
             return transition;
         }
 
-        MoveTo(CaseStage.SentToCsg, CaseStatusId.None, now);
+        MoveTo(CaseStage.Finalised, CaseStatusId.None, now);
 
-        Raise(Topics.CaseEvents, EventTypes.CaseSentToCsg, new CaseClosedPayload(Id, CaseStage.SentToCsg, now));
-        Raise(Topics.IntegrationCommands, EventTypes.IntegrationCsgHandoverRequested,
-            new CsgHandoverRequestedPayload(Id, ReferenceNumber, ReportOutcome, now));
+        Raise(Topics.CaseEvents, EventTypes.CaseFinalised, new CaseClosedPayload(Id, CaseStage.Finalised, now));
 
         return Result.Ok();
     }

@@ -34,6 +34,5 @@ public static class OptimaFyDefinitions
 {
     public const string CaseLifecycle = "optimafy-case-lifecycle";
     public const string InsufficiencyEscalation = "optimafy-insufficiency-escalation";
-    public const string CsgHandover = "optimafy-csg-handover";
     public const string QaHandover = "optimafy-qa-handover";
 }

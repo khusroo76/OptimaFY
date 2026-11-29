@@ -13,7 +13,7 @@ public sealed class CallOptimaFyEndpointActivity : CodeActivity
 {
     public string BaseUrl { get; set; } = string.Empty;
 
-    /// <summary>Path template, e.g. <c>/api/cases/{caseId}/transitions/sendToCsg</c>.</summary>
+    /// <summary>Path template, e.g. <c>/api/cases/{caseId}/transitions/finalise</c>.</summary>
     public string PathTemplate { get; set; } = string.Empty;
 
     public string Method { get; set; } = "POST";

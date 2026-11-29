@@ -16,7 +16,7 @@ public static class EventTypes
     public const string CaseCorrectionsRejected = "case.corrections-rejected";
     public const string CaseCorrectionsAccepted = "case.corrections-accepted";
     public const string CaseMarkedSufficient = "case.marked-sufficient";
-    public const string CaseSentToCsg = "case.sent-to-csg";
+    public const string CaseFinalised = "case.finalised";
     public const string CaseHandedToQa = "case.handed-to-qa";
     public const string CaseStatusChanged = "case.status-changed";
 
@@ -54,10 +54,8 @@ public static class EventTypes
     public const string NotificationFailed = "notification.failed";
     public const string NotificationDelivered = "notification.delivered";
 
-    // Integration (fy.integration.commands / fy.integration.events)
-    public const string IntegrationCsgHandoverRequested = "integration.csg-handover-requested";
-    public const string IntegrationCsgAcknowledged = "integration.csg-acknowledged";
-    public const string IntegrationCsgFailed = "integration.csg-failed";
+    // Client-facing egress (fy.integration.events). OptimaQB is the only reader; the case engine no
+    // longer publishes a command feed here now that the CSG handover is decommissioned (C0).
     public const string IntegrationWhPushRequested = "integration.optimawh-push-requested";
     public const string IntegrationWhPushed = "integration.optimawh-pushed";
     public const string IntegrationWhFailed = "integration.optimawh-failed";
@@ -76,7 +74,6 @@ public static class Topics
     public const string SlaEvents = "fy.sla.events";
     public const string NotificationCommands = "fy.notification.commands";
     public const string NotificationEvents = "fy.notification.events";
-    public const string IntegrationCommands = "fy.integration.commands";
     public const string IntegrationEvents = "fy.integration.events";
     public const string IdentityEvents = "fy.identity.events";
 
@@ -85,7 +82,7 @@ public static class Topics
     public static readonly IReadOnlyList<string> All =
     [
         CaseEvents, SpokeEvents, SpokeCommands, InsuffEvents, SlaEvents,
-        NotificationCommands, NotificationEvents, IntegrationCommands, IntegrationEvents, IdentityEvents,
+        NotificationCommands, NotificationEvents, IntegrationEvents, IdentityEvents,
     ];
 }
 
@@ -100,6 +97,5 @@ public static class ConsumerGroups
     public const string InsuffNotifications = "fy-insuff-notifications";
     public const string Sla = "fy-sla";
     public const string Notification = "fy-notification";
-    public const string Integration = "fy-integration";
     public const string Identity = "fy-identity";
 }

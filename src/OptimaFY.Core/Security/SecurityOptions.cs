@@ -43,6 +43,8 @@ public static class Roles
     public const string ValidationAgent = "validation_agent";
     public const string ImtAgent = "imt_agent";
     public const string TeamLeader = "team_leader";
+
+    /// <summary>Machine credential for the client-facing egress (OptimaQB); carries no case transition.</summary>
     public const string Integration = "integration";
     public const string Admin = "admin";
 
@@ -66,14 +68,11 @@ public static class Policies
     /// <summary>The IMS portal user: submits cases and corrections.</summary>
     public const string Applicant = "policy.applicant";
 
-    /// <summary>Validation agents and admins: own cases, decide sufficiency, request CSG handover.</summary>
+    /// <summary>Validation agents and admins: own cases, decide sufficiency, finalise the report.</summary>
     public const string ValidationAgent = "policy.validation-agent";
 
     /// <summary>IMT agents, team leaders and admins: QA desk.</summary>
     public const string QualityAssurance = "policy.quality-assurance";
-
-    /// <summary>Integration engine credential (machine) or admin.</summary>
-    public const string Integration = "policy.integration";
 
     /// <summary>Admins only (catalogue and configuration management).</summary>
     public const string Administrator = "policy.administrator";

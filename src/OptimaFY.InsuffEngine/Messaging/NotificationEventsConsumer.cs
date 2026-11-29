@@ -73,7 +73,7 @@ public sealed class NotificationEventsConsumer : KafkaConsumerBase<InsuffDbConte
 
         if (!TryReadOutcome(envelope, out var outcome, out var attemptNumber))
         {
-            // Not one of our follow-ups (a case acknowledgement, a CSG notice...) or a message with no case.
+            // Not one of our follow-ups (a case acknowledgement, a dispatch notice...) or a message with no case.
             return;
         }
 

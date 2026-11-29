@@ -3,7 +3,7 @@ using OptimaFY.Core.Domain.Spokes;
 
 namespace OptimaFY.CaseEngine.Cases;
 
-// Payloads published on fy.case.events / fy.spoke.commands / fy.integration.commands.
+// Payloads published on fy.case.events / fy.spoke.commands.
 // Records only: the envelope carries the metadata, so no envelope fields are repeated here.
 public sealed record CaseSubmittedPayload(
     Guid CaseId, string ReferenceNumber, string ApplicantId, string ApplicantName, DateTimeOffset SubmittedAt);
@@ -45,7 +45,3 @@ public sealed record CaseClosedPayload(Guid CaseId, CaseStage Stage, DateTimeOff
 /// <summary>Command consumed by SpokeEngine: run one check for a case.</summary>
 public sealed record SpokeStartRequestedPayload(
     Guid CaseId, string ReferenceNumber, SpokeType Spoke, DateTimeOffset RequestedAt);
-
-/// <summary>Command consumed by IntegrationEngine: hand the composed report over to CSG.</summary>
-public sealed record CsgHandoverRequestedPayload(
-    Guid CaseId, string ReferenceNumber, CaseReportOutcome Outcome, DateTimeOffset RequestedAt);

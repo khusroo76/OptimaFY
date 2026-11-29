@@ -75,7 +75,7 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<SlaDbContext>
 
                 break;
 
-            case EventTypes.CaseSentToCsg:
+            case EventTypes.CaseFinalised:
             case EventTypes.CaseHandedToQa:
                 await service.CloseAsync(caseId, cancellationToken);
 

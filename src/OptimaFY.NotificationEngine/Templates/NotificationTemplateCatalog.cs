@@ -179,19 +179,19 @@ public static class NotificationTemplateCatalog
             sufficient. No further action is required from you at this stage.
             """),
 
-        new("case.sent-to-csg", NotificationChannel.Email,
-            "OptimaFY: case {{referenceNumber}} sent to CSG",
+        new("case.finalised", NotificationChannel.Email,
+            "OptimaFY: case {{referenceNumber}} finalised",
             """
             Dear {{applicantName}},
 
-            Case {{referenceNumber}} was sent to the CSG on {{sentAt}} for final processing.
+            Case {{referenceNumber}} was finalised on {{sentAt}} and your application file is now closed.
 
-            We will contact you if CSG requires any additional information.
+            You do not need to take any further action.
             """),
 
-        new("case.sent-to-csg", NotificationChannel.Sms,
+        new("case.finalised", NotificationChannel.Sms,
             null,
-            "OptimaFY: case {{referenceNumber}} has been sent to CSG on {{sentAt}}."),
+            "OptimaFY: case {{referenceNumber}} has been finalised on {{sentAt}}."),
 
         // internal desks
         new("case.handed-to-qa", NotificationChannel.Email,

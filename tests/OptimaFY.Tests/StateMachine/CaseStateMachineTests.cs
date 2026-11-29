@@ -67,7 +67,7 @@ public sealed class CaseStateMachineTests
     [Fact]
     public void Terminal_stages_reject_every_trigger()
     {
-        foreach (var stage in new[] { CaseStage.SentToCsg, CaseStage.HandedToQa })
+        foreach (var stage in new[] { CaseStage.Finalised, CaseStage.HandedToQa })
         {
             var result = CaseStateMachine.Validate(
                 stage, CaseTransitionTrigger.MarkSufficient, CaseActor.ValidationAgent, null, Owner);
@@ -81,10 +81,26 @@ public sealed class CaseStateMachineTests
     public void Undeclared_transition_is_rejected_with_the_allowed_list()
     {
         var result = CaseStateMachine.Validate(
-            CaseStage.Submitted, CaseTransitionTrigger.SendToCsg, CaseActor.Integration, null, Owner);
+            CaseStage.Submitted, CaseTransitionTrigger.Finalise, CaseActor.ValidationAgent, null, Owner);
 
         Assert.True(result.IsFailure);
         Assert.Contains("Activate", result.Error!.Message);
+    }
+
+    [Fact]
+    public void Finalise_closes_a_sufficient_case_for_the_desk_but_not_for_an_imt_agent()
+    {
+        var ownerAttempt = CaseStateMachine.Validate(
+            CaseStage.Sufficient, CaseTransitionTrigger.Finalise, CaseActor.ValidationAgent, null, Owner);
+
+        Assert.True(ownerAttempt.IsSuccess);
+        Assert.Equal(CaseStage.Finalised, ownerAttempt.Value.To);
+
+        var imtAttempt = CaseStateMachine.Validate(
+            CaseStage.Sufficient, CaseTransitionTrigger.Finalise, CaseActor.ImtAgent, null, Owner);
+
+        Assert.True(imtAttempt.IsFailure);
+        Assert.Equal(ErrorCodes.Forbidden, imtAttempt.Error!.Code);
     }
 
     [Fact]

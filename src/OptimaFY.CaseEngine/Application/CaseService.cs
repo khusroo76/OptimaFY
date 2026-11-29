@@ -162,11 +162,11 @@ public sealed partial class CaseService
 
         if (query.Open == true)
         {
-            cases = cases.Where(file => file.Stage != CaseStage.SentToCsg && file.Stage != CaseStage.HandedToQa);
+            cases = cases.Where(file => file.Stage != CaseStage.Finalised && file.Stage != CaseStage.HandedToQa);
         }
         else if (query.Open == false)
         {
-            cases = cases.Where(file => file.Stage == CaseStage.SentToCsg || file.Stage == CaseStage.HandedToQa);
+            cases = cases.Where(file => file.Stage == CaseStage.Finalised || file.Stage == CaseStage.HandedToQa);
         }
 
         var total = await cases.CountAsync(cancellationToken);

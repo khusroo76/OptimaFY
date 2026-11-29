@@ -18,11 +18,11 @@ public enum CaseStage : byte
     /// <summary>Applicant submitted corrections, the owner agent is reviewing them.</summary>
     UnderReview = 4,
 
-    /// <summary>Validation complete, no open insufficiency. Awaiting CSG handover.</summary>
+    /// <summary>Validation complete, no open insufficiency. Awaiting report finalisation.</summary>
     Sufficient = 5,
 
-    /// <summary>Handed over to CSG by the Integration engine. Read-only.</summary>
-    SentToCsg = 6,
+    /// <summary>Report finalised and the case closed. Read-only; the last stage of the PSV lifecycle.</summary>
+    Finalised = 6,
 
     /// <summary>Insufficiency fulfilment unsuccessful / 21 working days elapsed. Terminal.</summary>
     HandedToQa = 7,
@@ -56,7 +56,7 @@ public enum CaseStatusId : byte
     CorrectionsReceived = 21,
 
     // Sufficient
-    AwaitingCsgAck = 31,
+    AwaitingFinalisation = 31,
 }
 
 public enum CaseTransitionTrigger : byte
@@ -67,7 +67,7 @@ public enum CaseTransitionTrigger : byte
     RejectCorrections = 4,
     AcceptCorrections = 5,
     MarkSufficient = 6,
-    SendToCsg = 7,
+    Finalise = 7,
     HandToQa = 8,
 }
 
@@ -79,6 +79,11 @@ public enum CaseActor : byte
     ValidationAgent = 3,
     ImtAgent = 4,
     TeamLeader = 5,
+
+    /// <summary>
+    /// Machine actor for the client-facing egress. No case transition is granted to it: since C0 the
+    /// case is finalised by the desk, there is no external handover to drive.
+    /// </summary>
     Integration = 6,
     Admin = 7,
 }
@@ -117,7 +122,7 @@ public static class CaseStatusCatalog
         [CaseStatusId.Returned] = CaseStage.Pending,
         [CaseStatusId.FulfilmentUnsuccessful] = CaseStage.Pending,
         [CaseStatusId.CorrectionsReceived] = CaseStage.UnderReview,
-        [CaseStatusId.AwaitingCsgAck] = CaseStage.Sufficient,
+        [CaseStatusId.AwaitingFinalisation] = CaseStage.Sufficient,
     };
 
     public static CaseStage StageOf(CaseStatusId status) =>
@@ -134,8 +139,8 @@ public static class CaseStatusCatalog
         CaseStage.InProgress => CaseStatusId.AgentReview,
         CaseStage.Pending => CaseStatusId.InsufficiencyIdentified,
         CaseStage.UnderReview => CaseStatusId.CorrectionsReceived,
-        CaseStage.Sufficient => CaseStatusId.AwaitingCsgAck,
-        CaseStage.SentToCsg => CaseStatusId.None,
+        CaseStage.Sufficient => CaseStatusId.AwaitingFinalisation,
+        CaseStage.Finalised => CaseStatusId.None,
         CaseStage.HandedToQa => CaseStatusId.None,
         _ => CaseStatusId.None,
     };
@@ -143,7 +148,7 @@ public static class CaseStatusCatalog
     public static PortalStatus ToPortalStatus(CaseStage stage) => stage switch
     {
         CaseStage.Pending => PortalStatus.PendingActionRequired,
-        CaseStage.SentToCsg or CaseStage.HandedToQa => PortalStatus.Closed,
+        CaseStage.Finalised or CaseStage.HandedToQa => PortalStatus.Closed,
         _ => PortalStatus.ApplicationInProgress,
     };
 

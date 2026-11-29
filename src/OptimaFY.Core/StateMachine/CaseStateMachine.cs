@@ -46,16 +46,17 @@ public static class CaseStateMachine
             [CaseActor.ValidationAgent], RequiresReason: false, RequiresOwner: true,
             "Owner closes validation with no insufficiencies."),
 
-        new(CaseStage.Sufficient, CaseStage.SentToCsg, CaseTransitionTrigger.SendToCsg,
-            [CaseActor.Integration, CaseActor.System], RequiresReason: false, RequiresOwner: true,
-            "Case report handed over to CSG through the API; the case becomes read-only."),
+        new(CaseStage.Sufficient, CaseStage.Finalised, CaseTransitionTrigger.Finalise,
+            [CaseActor.System, CaseActor.ValidationAgent, CaseActor.TeamLeader], RequiresReason: false,
+            RequiresOwner: true,
+            "The report is finalised and the case becomes read-only; nothing is handed to an external system."),
 
         new(CaseStage.Pending, CaseStage.HandedToQa, CaseTransitionTrigger.HandToQa,
             [CaseActor.System, CaseActor.ImtAgent, CaseActor.TeamLeader], RequiresReason: true, RequiresOwner: true,
             "Fulfilment unsuccessful after the 21 working day window: the case leaves OptimaFY to QA."),
     ];
 
-    public static bool IsTerminal(CaseStage stage) => stage is CaseStage.SentToCsg or CaseStage.HandedToQa;
+    public static bool IsTerminal(CaseStage stage) => stage is CaseStage.Finalised or CaseStage.HandedToQa;
 
     public static IReadOnlyList<CaseTransitionDefinition> AllowedFrom(CaseStage stage) =>
         Transitions.Where(t => t.From == stage).ToArray();

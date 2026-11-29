@@ -82,10 +82,6 @@ public static class SecurityExtensions
             .AddPolicy(Policies.QualityAssurance, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.ImtAgent, Roles.TeamLeader, Roles.Admin))
-            .AddPolicy(Policies.Integration, policy => policy
-                .AddAuthenticationSchemes(AuthSchemes.Jwt, AuthSchemes.Internal)
-                .RequireAuthenticatedUser()
-                .RequireRole(Roles.Integration, Roles.Internal, Roles.Admin))
             .AddPolicy(Policies.Administrator, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.Admin));

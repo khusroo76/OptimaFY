@@ -129,12 +129,12 @@ public sealed class CaseFileLifecycleTests
     }
 
     [Fact]
-    public void Sending_to_csg_from_an_insufficient_case_is_an_invalid_transition()
+    public void Finalising_an_insufficient_case_is_an_invalid_transition()
     {
         var file = Active();
         file.MarkInsufficient("Missing payslips", CaseActor.ValidationAgent, Now);
 
-        var result = file.SendToCsg(Now);
+        var result = file.Finalise(CaseActor.ValidationAgent, Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.InvalidTransition, result.Error!.Code);
@@ -147,9 +147,9 @@ public sealed class CaseFileLifecycleTests
         Complete(file, CheckResult.Positive);
         file.MarkSufficient(CaseActor.ValidationAgent, Now);
 
-        Assert.True(file.SendToCsg(Now).IsSuccess);
+        Assert.True(file.Finalise(CaseActor.ValidationAgent, Now).IsSuccess);
         Assert.True(file.IsTerminal);
-        Assert.Equal(CaseStage.SentToCsg, file.Stage);
+        Assert.Equal(CaseStage.Finalised, file.Stage);
         Assert.Equal(PortalStatus.Closed, file.PortalStatus);
 
         Assert.Equal(ErrorCodes.CaseReadOnly, file.Assign("agent-2", Now).Error!.Code);

@@ -127,7 +127,7 @@ public sealed class InsufficiencyPlanTests
     public void Portal_status_hides_internal_stages()
     {
         Assert.Equal(PortalStatus.PendingActionRequired, CaseStatusCatalog.ToPortalStatus(CaseStage.Pending));
-        Assert.Equal(PortalStatus.Closed, CaseStatusCatalog.ToPortalStatus(CaseStage.SentToCsg));
+        Assert.Equal(PortalStatus.Closed, CaseStatusCatalog.ToPortalStatus(CaseStage.Finalised));
         Assert.Equal(PortalStatus.Closed, CaseStatusCatalog.ToPortalStatus(CaseStage.HandedToQa));
         Assert.Equal(PortalStatus.ApplicationInProgress, CaseStatusCatalog.ToPortalStatus(CaseStage.InProgress));
     }

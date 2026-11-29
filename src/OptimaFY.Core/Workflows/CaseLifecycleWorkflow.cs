@@ -9,7 +9,7 @@ namespace OptimaFY.Core.Workflows;
 
 /// <summary>
 /// Code-first model of the hub-and-spoke figure: the three checks run in parallel, the workflow waits
-/// for the aggregation event, then hands the composed report over to CSG. The aggregation rule itself
+/// for the aggregation event, then finalises the report. The aggregation rule itself
 /// lives in <see cref="StateMachine.CaseAggregation"/>, so the workflow and the API cannot disagree.
 /// </summary>
 public sealed class CaseLifecycleWorkflow : WorkflowBase
@@ -22,8 +22,8 @@ public sealed class CaseLifecycleWorkflow : WorkflowBase
         builder.DefinitionId = OptimaFyDefinitions.CaseLifecycle;
         builder.Name = "OptimaFY case lifecycle";
         builder.Description =
-            "Waits for the education, employment and certification checks, then hands the composed " +
-            "report over to CSG through the internal API.";
+            "Waits for the education, employment and certification checks, then finalises the " +
+            "composed report through the internal API.";
 
         builder.Root = new Sequence
         {
@@ -47,11 +47,11 @@ public sealed class CaseLifecycleWorkflow : WorkflowBase
 
                 new CallOptimaFyEndpointActivity
                 {
-                    Name = "handover-to-csg",
+                    Name = "finalise-case",
                     BaseUrl = Endpoints.CaseEngineUrl,
                     Method = "POST",
                     InternalApiKey = Endpoints.InternalApiKey,
-                    PathTemplate = "api/cases/{caseId}/transitions/sendToCsg",
+                    PathTemplate = "api/cases/{caseId}/transitions/finalise",
                 },
             },
         };

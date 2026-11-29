@@ -63,7 +63,7 @@ public sealed partial class CaseService
             CaseTransitionTrigger.RejectCorrections => file.RejectCorrections(reason!, effectiveActor, now),
             CaseTransitionTrigger.AcceptCorrections => file.AcceptCorrections(now),
             CaseTransitionTrigger.MarkSufficient => file.MarkSufficient(effectiveActor, now),
-            CaseTransitionTrigger.SendToCsg => file.SendToCsg(now),
+            CaseTransitionTrigger.Finalise => file.Finalise(effectiveActor, now),
             CaseTransitionTrigger.HandToQa => file.HandToQa(reason!, effectiveActor, now),
             _ => Result.Fail(ErrorCodes.InvalidTransition, $"Unknown trigger '{trigger}'."),
         };
