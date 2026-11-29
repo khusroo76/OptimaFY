@@ -46,6 +46,8 @@ The picture below is the approved target state, redrawn as Mermaid so it can be 
 pull request as the code (the wiki keeps one binary diagram — the architecture picture on
 [Home](Home) — and every other diagram as text, including this redraw).
 
+![OptimaFY_SA.png](/.attachments/OptimaFY_SA-a1b8661d-bba0-4909-a329-fc90d2c22821.png)
+
 ::: mermaid
 flowchart TB
     subgraph CLIENT["Client and user access layer"]
