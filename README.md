@@ -90,4 +90,6 @@ reviewable copy — if the two disagree, the Mermaid version is the one that get
 - One **shared** `OptimaFY` database, which is also the operational data store, is the approved target
   (ADR-001). The code still runs one database per host; consolidating it is R1 and needs the migrations
   first — [Target architecture §B4](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md#b4-database-organisation).
+- External integrated clients are served from a separate **`OptimaCacheDB`**, written by OptimaWH from
+  Kafka case-stage events; `OptimaPI` holds no `OptimaFY` connection string (ADR-010, R13).
 - Kafka and Elsa are optional switches; the suite runs without either.

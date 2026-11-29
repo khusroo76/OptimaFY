@@ -107,17 +107,26 @@ API, no reporting store and no package assembly. The architecture picture on the
 Engine — none of them exist yet.
 
 The **ODS is already here**, though: the approved decision makes the shared `OptimaFY` database the
-operational data store, so this item is not "build a store". It is "expose one": the views, the
-read-only login and the query indexes that let `OptimaPI` read the ODS without touching base tables
-(R8 in the [target architecture plan](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap)).
+operational data store, so this item is not "build a store". For internal readers it is "expose one":
+the views, the read-only login and the query indexes that let reporting and the cache reconcile read the
+ODS without touching base tables (R8 in the
+[target architecture plan](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap)).
+
+The **client path is the deliberate exception**: integrated clients must never query the ODS, so
+`OptimaPI` is served from a separate client-serving database, `OptimaCacheDB`, which `OptimaWH`
+populates asynchronously from Kafka case-stage events (R13, ADR-010 in the same plan). That is a small
+projection store with a client contract — one row per case, prepared and denormalised — not a second
+copy of the ODS and not the distributed cache.
 
 **Why it was left:** CQRS pays off once read volume or cross-case reporting demand it; adding a
 projection pipeline before that just doubles the moving parts — and with the ODS decision there is no
-second copy of the data to keep honest.
+second copy of the *operational* data to keep honest. The client store is the one projection with a
+customer-facing reason to exist, and it is scoped to exactly the fields a client query needs.
 
-**Done when:** `OptimaPI` serves read-only queries from the ODS views, the Reporting Engine ETLs the
-shared database into `OptimaFY_Analytics` on a schedule, and the Package Engine assembles the document
-bundle CSG expects — all without a second write path.
+**Done when:** `OptimaPI` answers client status queries from `OptimaCacheDB` while holding no
+`OptimaFY` connection string, the Reporting Engine ETLs the shared database into `OptimaFY_Analytics` on
+a schedule, and the Package Engine assembles the document bundle CSG expects — all without a second
+write path.
 
 ## 10. Per-customer service levels reach the insufficiency clock only
 

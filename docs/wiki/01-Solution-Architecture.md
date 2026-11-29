@@ -10,7 +10,7 @@
 | `OptimaFY.InsuffEngine` | web host | Insufficient-information loop: per-customer response window, live clock, seven follow-up attempts (email/SMS/WhatsApp delegated to NotificationEngine, calls made by IMT agents), evidence, QA handover |
 | `OptimaFY.CaseSlaEngine` | web host | SLA clocks per case and per stage, breach sweep |
 | `OptimaFY.NotificationEngine` | web host | Template-driven notifications: resolve the type, render, persist, dispatch, retry |
-| `OptimaFY.IntegrationEngine` | web host | CSG handover, OptimaWH push, inbound webhook |
+| `OptimaFY.IntegrationEngine` | web host | CSG handover, OptimaWH push, inbound webhook. It does **not** write `OptimaCacheDB` and it is not the client API — OptimaPI is an external service that reads `OptimaCacheDB` only (ADR-010) |
 | `OptimaFY.IdentityEngine` | web host | Agent/applicant roster, token issuance, assignment lookup |
 | `OptimaFY.Gateway` | web host | YARP reverse proxy and route introspection |
 | `OptimaFY.Tests` | xUnit | Unit and integration tests for Core, CaseEngine and Workflow |
@@ -153,12 +153,14 @@ Backend/
 This page describes the system **as built**. The approved target architecture adds three units to it —
 gRPC contracts, a reporting engine and a package engine — plus the production concerns the current code
 does not carry yet (migrations, OTel, rate limiting, DR) and one topology change: **one shared
-`OptimaFY` database, which is also the ODS**. An operational-data-store host and a separate read-store
-database were dropped from the plan once that decision was made, because both would duplicate data the
-platform already owns.
+`OptimaFY` database, which is also the ODS**. An operational-data-store host and a separate *internal*
+read-store database were dropped from the plan once that decision was made, because both would
+duplicate data the platform already owns. The one store that stays separate is the **client-serving**
+`OptimaCacheDB`: external query volume is a different failure mode from operational load, so OptimaWH
+projects case-stage events into it and OptimaPI reads only that — never the ODS.
 
 [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) is the companion page:
-the target diagram, the compliance status of each architecture decision, the debt register (T1–T21),
-the proposed project layout, the technology recommendations and the phased roadmap (R1–R12). Read it
+the target diagram, the compliance status of each architecture decision, the debt register (T1–T23),
+the proposed project layout, the technology recommendations and the phased roadmap (R1–R13). Read it
 before adding a new host or a new topic — the ownership table there decides which service may write
 what.
