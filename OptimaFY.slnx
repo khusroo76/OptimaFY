@@ -8,7 +8,6 @@
     <Project Path="src/OptimaFY.InsuffEngine/OptimaFY.InsuffEngine.csproj" />
     <Project Path="src/OptimaFY.CaseSlaEngine/OptimaFY.CaseSlaEngine.csproj" />
     <Project Path="src/OptimaFY.NotificationEngine/OptimaFY.NotificationEngine.csproj" />
-    <Project Path="src/OptimaFY.IntegrationEngine/OptimaFY.IntegrationEngine.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OptimaFY.Tests/OptimaFY.Tests.csproj" />
