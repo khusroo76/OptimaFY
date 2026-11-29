@@ -134,9 +134,11 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`, `optimafy_integration`,
 > `optimafy_identity`, `optimafy_workflow` — each granted DML on its own tables only, no
 > `db_datareader` for anyone, a separate DDL login for migrations, plus `optimafy_read` with `SELECT` on
-> the ODS views for reporting and the cache reconcile. **There is no `OptimaPI` login on `OptimaFY`:**
-> external clients are served from the separate `OptimaCacheDB`, written only by `OptimaWH` and read only
-> by `OptimaPI` (ADR-010, R13). The grant script and the owner table are in
+> the ODS views for the reporting ETL and the new **`OptimaQB`** (`OptimaFY.QueryBroker`), which also
+> holds `optimacache_writer` on the client-serving `OptimaCacheDB`. **There is no `OptimaPI` login on
+> `OptimaFY` and no `OptimaWH` login anywhere:** clients read `OptimaCacheDB` only (ADR-010), and
+> `OptimaWH` is reached exclusively by `OptimaQB`'s signed HTTP/HTTPS webhooks (ADR-011, R13/R14). The
+> grant script and the owner table are in
 > [Target architecture §B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). Until R1
 > ships, use the per-service procedure below — it is what the current code expects.
 
@@ -536,7 +538,7 @@ back up in the Step 8 order and let the gateway return last.
 
 | Asset | Back up | Retention | Restore test |
 |---|---|---|---|
-| SQL databases — seven today, one `OptimaFY` after R1 | Daily full + 15-minute log; one restore point once consolidated, plus a **baseline** of the two rebuildable stores: `OptimaFY_Analytics` and the client-serving `OptimaCacheDB` | Per customer agreement | Restore monthly into a scratch instance; rebuild `OptimaCacheDB` from the Kafka log once per release |
+| SQL databases — seven today, one `OptimaFY` after R1 | Daily full + 15-minute log; one restore point once consolidated, plus a **baseline** of the two rebuildable stores: `OptimaFY_Analytics` and the client-serving `OptimaCacheDB` | Per customer agreement | Restore monthly into a scratch instance; rebuild `OptimaCacheDB` from the Kafka log once per release, then replay any delivery still open in `WebhookDeliveries` |
 | Evidence directory (`Insufficiency:EvidencePath`) | File-level, incremental | Same as the database — a row without its file is a broken link | Restore one file and open it through the API |
 | Secret store | Versioned by the provider | Keep at least the previous version | — |
 | Kafka | RF 3, `min.insync.replicas=2` | 7 days (`retention.ms=604800000`) | Not a backup: the outbox is the source of truth |

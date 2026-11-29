@@ -15,13 +15,16 @@ shared `OptimaFY.Core` library.
 ![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-88cdf217-dc8c-430d-8cd6-1ddea72615aa.png)
 
 The picture above is the **approved target architecture**: clients reach the gateway, Elsa coordinates
-the engines over Kafka and gRPC, OptimaWH and OptimaPI face the outside world, and the ODS, analytics,
-client-serving store and cache sit underneath. One box is not a new component: **the ODS is the shared
-`OptimaFY` database itself** ([ADR-001](12-Target-Architecture-and-Gap-Analysis#g-decision-log)), which
-reporting and the cache reconcile read through views. External clients never read it: OptimaPI is served
-from the separate **`OptimaCacheDB`**, which OptimaWH populates asynchronously from Kafka case-stage
-events ([ADR-010](12-Target-Architecture-and-Gap-Analysis#g-decision-log)). Only part of the picture
-exists in this repository today —
+the engines over Kafka and gRPC, `OptimaQB` and `OptimaPI` face the outside world, and the ODS,
+analytics, client-serving store and cache sit underneath. One box is not a new component: **the ODS is
+the shared `OptimaFY` database itself**
+([ADR-001](12-Target-Architecture-and-Gap-Analysis#g-decision-log)), which reporting and `OptimaQB`
+read through views. External clients never read it: OptimaPI is served from the separate
+**`OptimaCacheDB`**, populated by the new **`OptimaQB`** (Optima Query Broker,
+`OptimaFY.QueryBroker`) from Kafka case-stage events, and `OptimaWH` receives its updates as
+HTTP/HTTPS webhooks from `OptimaQB` — it gets no Kafka client, no ODS access and no database login
+([ADR-010 and ADR-011](12-Target-Architecture-and-Gap-Analysis#g-decision-log)). Only part of the
+picture exists in this repository today —
 [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#the-target-architecture)
 redraws it as Mermaid and maps every box onto a project, or marks it missing.
 
@@ -32,10 +35,11 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 | Notification Module | `OptimaFY.NotificationEngine` |
 | Insuff Engine | `OptimaFY.InsuffEngine` |
 | CASE SLA Engine | `OptimaFY.CaseSlaEngine` |
-| OptimaWH | External system. Consumes case-stage events from Kafka and writes the prepared rows into `OptimaCacheDB`. This repository holds the other half of its integration — CSG handover, the OptimaWH push command and the signed inbound webhook — in `OptimaFY.IntegrationEngine` |
+| `OptimaFY.QueryBroker` (**OptimaQB**) | **Target state only** — the new integration engine. Consumes `fy.case.events`, reads the ODS views, prepares the client-facing payload, writes `OptimaCacheDB`, and delivers signed webhooks to `OptimaWH` with retries and a delivery ledger (R13/R14) |
+| OptimaWH | External system in an **independently owned, already-built** client-facing project. **Webhook endpoints only**: no Kafka client, no ODS access, no database login. This repository holds the inbound half of the relationship — CSG handover and the signed acknowledgement webhook — in `OptimaFY.IntegrationEngine` |
 | OptimaPI | External system. The client-facing API: reads `OptimaCacheDB` only, with **no connection string to `OptimaFY`** |
-| ODS | **The shared `OptimaFY` database itself** — approved, no separate store to build. The read views and the read-only login serve reporting and reconcile (R8) and are **not** available to OptimaPI |
-| `OptimaCacheDB` | **Target state only** — the separate client-serving database OptimaWH writes and OptimaPI reads (R13) |
+| ODS | **The shared `OptimaFY` database itself** — approved, no separate store to build. The read views and the read-only login serve the reporting ETL and `OptimaQB` (R8) and are **not** available to OptimaPI or OptimaWH |
+| `OptimaCacheDB` | **Target state only** — the separate client-serving database `OptimaQB` writes and OptimaPI reads (R13) |
 | Analysis layer, distributed cache, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R9–R13 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
 | Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance, assignment lookup) |
 | SCE Portal, IMS_UI | Front-ends that live outside this repository |
@@ -72,11 +76,11 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 
 1. **One shared database, logical ownership.** Every engine writes to `OptimaFY`; each host's login is
    granted rights only on its own tables, and cross-service data still moves over HTTP (synchronous,
-   internal key) or Kafka (asynchronous, outbox). The ODS is that database — reporting and the cache
-   reconcile read it through views with a read-only login, while **OptimaPI never does**: external
-   clients are served from `OptimaCacheDB`, written by OptimaWH from Kafka events. (The code still runs
-   one database per *host*; R1 does the consolidation —
-   [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).)
+   internal key) or Kafka (asynchronous, outbox). The ODS is that database — reporting and `OptimaQB`
+   read it through views with a read-only login, while **OptimaPI never does**: external clients are
+   served from `OptimaCacheDB`, written by `OptimaQB` from Kafka events, and `OptimaWH` is reached only
+   by `OptimaQB`'s webhooks (ADR-011). (The code still runs one database per *host*; R1 does the
+   consolidation — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).)
 2. **Effects are written once.** A domain change, its inbox row and its outbox rows are committed in
    a single `SaveChanges`, then published by `OutboxDispatcher<TContext>`.
 3. **Idempotency lives in the schema.** Unique indexes (`CsgHandover.CaseId`, inbox message ids)

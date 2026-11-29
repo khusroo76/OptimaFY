@@ -11,28 +11,44 @@ repository**. It answers four questions in order:
 It is deliberately blunt. A gap that is not written down is a gap somebody will discover during an
 incident.
 
-> **Scope.** `OptimaWH` (webhook service) and `OptimaPI` (external client integration API) **already
-> exist outside this repository** and are treated as external systems. This repository owns the
-> *adapter* to them (`OptimaFY.IntegrationEngine`) and the ODS views that reporting and the cache
-> reconcile read — nothing else. `SCE Portal` and `IMS_UI` are external front-ends.
+> **Scope.** `OptimaQB` (**Optima Query Broker**) is **ours** — a new host in this solution
+> (`OptimaFY.QueryBroker`) and the integration and orchestration engine between OptimaFY and the
+> external webhook services. `OptimaWH` (a collection of webhook services belonging to an
+> **independently owned, already-built client-facing integration project**) and `OptimaPI` (the
+> external client integration API) **exist outside this repository** and are treated as external
+> systems that this repository integrates with over HTTP. This repository owns `OptimaQB`, the CSG
+> handover and the inbound webhook in `OptimaFY.IntegrationEngine`, and the ODS views that reporting
+> and `OptimaQB` read. `SCE Portal` and `IMS_UI` are external front-ends.
 
 > **Decision of record — D2 and the ODS (approved 2026-11-25).** All engines write to **one shared
 > SQL Server database, `OptimaFY`**, in a shared schema with *logical* ownership: each host maps only
 > its own tables and is granted rights only on those tables. **The operational data store is that
-> database** — there is no separate ODS host and no separate internal read store. Reporting and the
-> cache reconcile read the shared database through a read-only login over stable views.
+> database** — there is no separate ODS host and no separate internal read store. Reporting and
+> `OptimaQB` read the shared database through a read-only login over stable views.
 > `OptimaFY_Analytics` stays a separate, derived database written by ReportingEngine. What this costs —
 > consolidation, a migrations history per context, the `ServiceDbContext` table-name collision, and
 > grants — is worked through in [§B4](#b4-database-organisation) and scheduled as R1 and R8.
 
 > **Decision of record — external clients never touch the ODS (Q11, 2026-11-25).** Integrated clients
 > are served from a **dedicated client-serving database, `OptimaCacheDB`**, populated
-> **asynchronously** by `OptimaWH` from Kafka case-stage events. **`OptimaPI` reads `OptimaCacheDB`
+> **asynchronously** by `OptimaQB` from Kafka case-stage events. **`OptimaPI` reads `OptimaCacheDB`
 > and nothing else: there is no `OptimaPI → ODS` connection, no ODS view grant for `OptimaPI`, and no
-> 3-part-name join from the client path.** The ODS keeps one reader class — reporting and the scheduled
-> reconcile — so a client traffic spike cannot become a case-processing incident. This corrects the
-> earlier reading of D2 in which OptimaPI read ODS views directly: that relationship is **withdrawn**,
-> not deferred. The flow is drawn below and specified as ADR-010; the work is R13.
+> 3-part-name join from the client path.** The ODS keeps one reader class — reporting and `OptimaQB` —
+> so a client traffic spike cannot become a case-processing incident: `OptimaQB`'s ODS reads are
+> proportional to **case-stage changes**, while client query volume lands only on `OptimaCacheDB`.
+> This corrects the earlier reading of D2 in which OptimaPI read ODS views directly: that relationship
+> is **withdrawn**, not deferred. The flow is drawn below and specified as ADR-010; the work is R13.
+
+> **Decision of record — `OptimaQB` is the only door to `OptimaWH` (Q16, 2026-11-29).** `OptimaWH` is a
+> collection of webhook services in a **separately owned, already-built client-facing integration
+> project**. It is integrated with, not absorbed: it has **no Kafka client, no ODS access, no
+> `OptimaFY` connection string and no database login of any kind**. Everything it receives arrives as
+> an **HTTP/HTTPS webhook request initiated by `OptimaQB`** — the new `OptimaFY.QueryBroker` host,
+> which consumes the case-stage events, retrieves the case from the ODS views, prepares the
+> client-facing payload, resolves the endpoint, invokes it, and records the delivery. `OptimaQB` is
+> also the **sole writer of `OptimaCacheDB`**, because the store has to be fed by something that may
+> read the ODS, and `OptimaWH` may not. One direction, one caller, one contract: specified as ADR-011
+> and scheduled as R14, with the endpoint contract itself still open (Q17).
 
 > **`OptimaCacheDB` is not the distributed cache.** `OptimaCacheDB` is a *database* that holds prepared
 > client-facing case rows and is the client path's only source of truth for reads. The **distributed
@@ -82,16 +98,17 @@ flowchart TB
 
     subgraph ENGINES["Business engines"]
         CE["CaseEngine"]
-        SP["SpokeEngine"]
+        SP["SpokeEngine<br/>(education · employment<br/>· certification checks)"]
         INS["InsuffEngine"]
         SLA["CaseSlaEngine"]
         NT["NotificationEngine"]
         PK["Package Engine<br/>(planned)"]
         RP["Reporting Engine<br/>(planned)"]
+        QB["OptimaQB — Optima Query Broker<br/>(new: OptimaFY.QueryBroker)<br/>Kafka consumer · ODS retrieval<br/>payload preparation · webhook delivery"]
     end
 
-    subgraph EXTERNAL["External-facing services (owned elsewhere)"]
-        WH["OptimaWH<br/>consumer group on fy.case.events<br/>prepares client-facing case data"]
+    subgraph EXTERNAL["External systems — independently owned"]
+        WH["OptimaWH<br/>separately owned client-facing project<br/>webhook endpoints only<br/>no Kafka · no ODS · no database login"]
         PI["OptimaPI<br/>client integration API<br/>authentication · authorisation · shaping"]
     end
 
@@ -112,7 +129,7 @@ flowchart TB
     GW --> INS
     GW --> SLA
     GW --> NT
-    GW -->|"/api/integration/*"| WH
+    GW --> QB
 
     %% Engines publish and consume on Kafka through the outbox and inbox
     CE <--> BUS
@@ -136,17 +153,22 @@ flowchart TB
     BPM --- SDB
     RP --- SDB
 
-    %% FLOW 1 - publishing and synchronisation to the client-serving store
-    BUS -->|"① event consumption<br/>case.submitted · case.status-changed"| WH
-    WH -->|"② client data preparation, then database write<br/>idempotent upsert keyed on CaseId"| OCDB
-    SDB -.->|"⑦ reconcile read (Q12)<br/>scheduled · capped · views only"| WH
+    %% FLOW A - case-stage event to OptimaWH webhook: asynchronous trigger, synchronous egress
+    BUS -->|"① case-stage change events<br/>fy.case.events · own consumer group"| QB
+    QB ---|"② case data retrieval<br/>read-only dbo.vw_* · point lookup by CaseId<br/>plus the delivery-ledger tables it owns"| SDB
+    QB -->|"③ serving-row upsert<br/>optimacache_writer · keyed on CaseId"| OCDB
+    QB -->|"④ prepared client payload<br/>HTTP/HTTPS webhook · idempotency key · retry"| WH
 
-    %% FLOW 2 - external client query.
+    %% FLOW B - external client query.
     %% There is deliberately NO edge from PI to SDB: the client path never reads the ODS.
-    EXT -->|"③ client status query"| PI
-    PI -->|"④ database read<br/>read-only login · OptimaCacheDB only"| OCDB
-    OCDB -->|"⑤ prepared case data"| PI
-    PI -->|"⑥ API response<br/>envelope · stable error codes"| EXT
+    %% There is deliberately NO edge from WH to BUS, SDB or OCDB: OptimaWH is webhook-only.
+    EXT -->|"⑤ client API request"| PI
+    PI -->|"⑥ read-only database query<br/>OptimaCacheDB only"| OCDB
+    OCDB -->|"⑦ prepared case data"| PI
+    PI -->|"⑧ API response<br/>envelope · stable error codes"| EXT
+
+    %% Maintenance - drift repair against the ODS, never on the client query path
+    SDB -.->|"⑨ reconcile read (scheduled · capped · views only)"| QB
 
     %% Derived stores
     SDB -.->|"ETL read over the ODS views"| AN
@@ -160,19 +182,24 @@ flowchart TB
 
 The diagram carries two flows that only touch in one place — the Kafka log — and that separation is
 the point: **operational processing and external data consumption share an event contract, not a
-database.**
+database.** Flow A is *our* integration engine doing the work; Flow B is *our* database serving the
+client — and `OptimaWH` appears in neither as a reader of anything we own.
 
-**Flow 1 — publishing and synchronisation (asynchronous, event-driven)**
+**Flow A — case-stage event to `OptimaWH` webhook (asynchronous trigger, synchronous egress)**
 
 | Step | What happens | Where |
 |---|---|---|
 | 1 | A case moves: the aggregate raises `case.status-changed` (and `case.submitted` when the case is created) | CaseEngine domain → outbox, one `SaveChanges` |
 | 2 | The outbox row is published to `fy.case.events` | `OutboxDispatcher<CaseDbContext>` → Kafka |
-| 3 | OptimaWH consumes the case-stage events from its own consumer group | Kafka → OptimaWH |
-| 4 | OptimaWH prepares the client-facing case data: map the internal stage onto the client-facing status (`PortalStatus`), attach the reference and customer, drop anything the client must not see | OptimaWH |
-| 5 | OptimaWH writes the prepared row into `OptimaCacheDB` (upsert keyed on `CaseId`) | OptimaWH → `OptimaCacheDB` |
+| 3 | `OptimaQB` consumes the event from its own consumer group; the inbox makes redelivery a no-op and `(CaseId, ChangedAt)` settles out-of-order arrivals | Kafka → OptimaQB |
+| 4 | `OptimaQB` retrieves the case facts the payload needs from the **ODS views** — a point lookup by `CaseId` through `dbo.vw_*` as `optimafy_read`, never a base-table read and never a scan | OptimaQB → ODS |
+| 5 | `OptimaQB` prepares the client-facing payload: map the internal stage onto the client-facing status (`PortalStatus`), attach reference and customer, apply the field allow-list (Q14), stamp `CorrelationId` and `traceparent` | OptimaQB |
+| 6 | `OptimaQB` upserts the serving row into `OptimaCacheDB` **before** the push, so a client query can never be behind the notification it just received | OptimaQB → `OptimaCacheDB` |
+| 7 | `OptimaQB` resolves the endpoint from its routing table and invokes the **`OptimaWH` webhook over HTTPS** with an idempotency key; every attempt is a row in `WebhookDeliveries` (endpoint, key, status code, latency, correlation id) | OptimaQB → OptimaWH |
+| 8 | `OptimaWH` receives the prepared payload and runs it through its own project's client-delivery logic. It consumes no Kafka, reads no ODS and holds no database login of ours | OptimaWH (its own infrastructure) |
+| 9 | On 5xx or timeout `OptimaQB` retries with backoff and jitter; exhaustion writes a failure event to `fy.integration.events` and parks the delivery for replay. A 4xx is a contract error — alerted, not retried | OptimaQB → `fy.integration.events` + `.dlq` |
 
-**Flow 2 — external client query (synchronous, read-only)**
+**Flow B — external client query (synchronous, read-only)**
 
 | Step | What happens | Where |
 |---|---|---|
@@ -185,21 +212,31 @@ database.**
 
 | Arrow | Category | Direction |
 |---|---|---|
-| ① | Event consumption — a case-stage change arrives from Kafka | bus → OptimaWH |
-| ② | Client data preparation, then database write — one statement per event | OptimaWH → `OptimaCacheDB` |
-| ③ | Client API request — authenticated, rate-limited, no database work yet | client → OptimaPI |
-| ④ | Database read — read-only login, `OptimaCacheDB` only | OptimaPI → `OptimaCacheDB` |
-| ⑤ | Prepared case data — the only rows OptimaPI can see | `OptimaCacheDB` → OptimaPI |
-| ⑥ | API response — formatted, enveloped, stable error codes | OptimaPI → client |
-| ⑦ | Reconcile read — scheduled, capped, ODS **views** only; **never on the client query path** (Q12) | ODS → OptimaWH |
-| — | Event publishing (engines → bus) and Elsa orchestration are drawn unnumbered because they are unchanged | engines ↔ bus, CaseEngine ↔ Elsa |
+| ① | Event consumption — a case-stage change arrives from Kafka | bus → OptimaQB |
+| ② | Case data retrieval — read-only `dbo.vw_*`, one point lookup per event; the same arrow carries the delivery-ledger tables OptimaQB owns | OptimaQB → ODS |
+| ③ | Cache projection — the serving row is written **before** the client is told anything | OptimaQB → `OptimaCacheDB` |
+| ④ | Webhook invocation — prepared payload, HTTPS, idempotency key, retries, delivery ledger | OptimaQB → OptimaWH |
+| ⑤ | Client API request — authenticated, rate-limited, no database work yet | client → OptimaPI |
+| ⑥ | Database read — read-only login, `OptimaCacheDB` only | OptimaPI → `OptimaCacheDB` |
+| ⑦ | Prepared case data — the only rows OptimaPI can see | `OptimaCacheDB` → OptimaPI |
+| ⑧ | API response — formatted, enveloped, stable error codes | OptimaPI → client |
+| ⑨ | Reconcile read — scheduled, capped, ODS **views** only; **never on the client query path** (Q12) | ODS → OptimaQB |
+| — | Event publishing (engines → bus), Elsa orchestration and the gateway route to OptimaQB's own endpoints are drawn unnumbered because they are unchanged | engines ↔ bus, CaseEngine ↔ Elsa, gateway → OptimaQB |
+
+Three edges are **deliberately absent** and must stay absent: `OptimaWH → Kafka`, `OptimaWH → ODS` and
+`OptimaPI → ODS`. Each one has an owner who would have to hold a credential it must not hold, which is
+why absence here is checkable in `grants.sql` rather than a matter of review discipline.
 
 > **Main database protection — mandatory, not an optimisation.** The ODS answers exactly two reader
-> classes: the engines that own it, and the read-only reporting/reconcile surface. It has **no**
-> external client access, **no** OptimaPI connection, and **no** path where a client query volume
-> becomes ODS load. Every client read is served from `OptimaCacheDB`, and the only link between the
-> two is the Kafka log. If a future requirement needs a client to read something the cache does not
-> hold, the answer is a **new cache table fed by an event** — not a new ODS grant.
+> classes: the engines that own it, and the read-only internal surface (`optimafy_read` over
+> `dbo.vw_*`) used by the reporting ETL and by `OptimaQB`'s per-event retrieval and reconcile. It has
+> **no** external client access, **no** `OptimaPI` connection, and **no** path where client query volume
+> becomes ODS load: `OptimaQB`'s reads scale with **case-stage changes** (one indexed point lookup per
+> event), while a client refresh storm lands entirely on `OptimaCacheDB`. Every client read is served
+> from `OptimaCacheDB`, and the only links between the two stores are the Kafka log and `OptimaQB`'s
+> controlled write. If a future requirement needs a client to read something the cache does not hold,
+> the answer is a **new cache table fed by an event** — not a new ODS grant and not a new party with a
+> database login.
 
 
 
@@ -208,12 +245,13 @@ database.**
 | API Gateway | `src/OptimaFY.Gateway` (YARP, 8 routes including `/api/insufficiencies/{**catch-all}`, `/gateway/routes`) | **Built**, not hardened |
 | Elsa BPM | `OptimaFY.Core/Workflows` (`AddOptimaFyWorkflows`, definitions `optimafy-case-lifecycle`, `-insufficiency-escalation`, `-csg-handover`, `-qa-handover`) | **Wired, disabled by default, never run** |
 | CaseEngine, SpokeEngine, InsuffEngine, CaseSlaEngine, NotificationEngine | one web host each, ports 5081–5085 | **Built** |
-| OptimaWH | external system, consumes Kafka | **Exists elsewhere**; this repo has the CSG handover, the OptimaWH push command and the signed inbound webhook in `OptimaFY.IntegrationEngine` (5086) — it does **not** write `OptimaCacheDB` |
+| OptimaQB — Optima Query Broker | **New host** `src/OptimaFY.QueryBroker` — Kafka consumer, ODS view reads, payload preparation, webhook egress with retries and a delivery ledger, cache projection | **Missing** (R13 store, R14 engine) |
+| OptimaWH | external system, **webhook endpoints only** — no Kafka client, no ODS access, no database login | **Exists elsewhere** as an independently owned client-facing project; this repo holds only the *inbound* half of the relationship — the CSG handover and the signed acknowledgement webhook in `OptimaFY.IntegrationEngine` (5086) |
 | OptimaPI | external system, reads `OptimaCacheDB` only | **Exists elsewhere**; no ODS dependency, no ODS grant, no code in this repository |
 | Package Engine | — | **Missing** |
 | Reporting Engine | — | **Missing** |
 | Operational data store | The shared `OptimaFY` database itself — **no separate host to build** | **Decided** (there are seven databases today, not one) |
-| `OptimaCacheDB` (client serving) | Separate database, written by OptimaWH, read by OptimaPI — **no host in this repository** | **Missing** (R13) |
+| `OptimaCacheDB` (client serving) | Separate database, written by `OptimaQB` (R13), read by OptimaPI — the writer is in this repository, the reader is not | **Missing** (R13) |
 | Analytics store, distributed cache | — | **Missing** (R9, R12) |
 | Event bus | `OptimaFY.Core/Messaging` (Confluent.Kafka, `KafkaEventBus`, `KafkaConsumerBase`, transactional outbox) | **Built**; 10 topics + 10 `.dlq` |
 | Databases | today one SQL Server database per host, `OptimaFY_<Host>`; target one `OptimaFY` database with logical ownership | **Built** (`EnsureCreated`) — consolidation is R1 |
@@ -224,9 +262,10 @@ not** — with one exception that matters commercially. The ODS is not a store a
 the shared database the platform already runs, so the missing work on the right (reporting,
 dashboards) starts from a **read-access layer** — views, a read-only login, query indexes — rather than
 from a new pipeline. The client path is the opposite: it is a **new store with a new contract**
-(`OptimaCacheDB`, R13) precisely so that external query volume never lands on that same read layer. And
-*every* future component attaches to the same Kafka log, so the event contracts, not the new services,
-are the expensive part.
+(`OptimaCacheDB`, R13) *and* a new engine to fill and serve it (`OptimaQB`, R14), precisely so that
+external query volume never lands on that same read layer while the external webhook project stays
+outside our blast radius. And *every* future component attaches to the same Kafka log, so the event
+contracts, not the new services, are the expensive part.
 
 ## A. Current-state assessment
 
@@ -251,7 +290,10 @@ are the expensive part.
 Not present anywhere in the repository — verified by search, not assumption: **gRPC**,
 **OpenTelemetry**, **any cache**, **rate limiting**, **circuit breakers / resilience handlers**,
 **EF migrations**, **Dockerfile**, **CI/CD pipeline**, **reporting**, **package assembly**, any
-**client-serving projection** into `OptimaCacheDB`, and any **read-only access path** to the ODS views.
+**client-serving projection** into `OptimaCacheDB`, any **outbound webhook adapter** with retries or a
+delivery ledger, and any **read-only access path** to the ODS views. The constants
+`integration.optimawh-push-requested` / `-pushed` / `-failed` exist in `EventTypes`, but no handler
+publishes or consumes them today — `OptimaQB` is the host that will.
 (The ODS is not on this list: per the approved decision it is the shared database, not a component —
 and the client path never reads it, by design.)
 
@@ -285,7 +327,7 @@ missing), **Not met** (absent), **Deviates** (implemented differently — needs 
 | # | Decision | Status | What exists | What is missing |
 |---|---|---|---|---|
 | D1 | Hybrid Kafka + gRPC | **Partial** | Kafka: outbox/inbox, 10 topics, `.dlq` per topic, consumer group per feed. Synchronous hops: HTTP + `X-Internal-Api-Key` | gRPC entirely; typed contracts; deadlines, retries and circuit breakers on synchronous hops |
-| D2 | Shared database, shared schema, logical ownership — **the ODS is that database**; external clients are served from `OptimaCacheDB`, never from it | **Approved, not yet implemented** | Decision recorded 2026-11-25. Today: a physical database per service (`OptimaFY_<Host>`), no cross-database reads, cross-service data only over HTTP/Kafka — which is the *stricter* variant being replaced | One `OptimaFY` database, per-host logins granted on their own tables only, a migrations history per context, ODS views and a read-only login **for reporting and reconcile only**. Consolidated in R1, exposed in R8; the client path is `OptimaCacheDB` (R13, [ADR-010](#g-decision-log)) with no OptimaPI-to-ODS dependency |
+| D2 | Shared database, shared schema, logical ownership — **the ODS is that database**; external clients are served from `OptimaCacheDB`, never from it | **Approved, not yet implemented** | Decision recorded 2026-11-25. Today: a physical database per service (`OptimaFY_<Host>`), no cross-database reads, cross-service data only over HTTP/Kafka — which is the *stricter* variant being replaced | One `OptimaFY` database, per-host logins granted on their own tables only, a migrations history per context, ODS views and a read-only login **for reporting and `OptimaQB` only**. Consolidated in R1, exposed in R8; the client path is `OptimaCacheDB` (R13) fed by `OptimaQB` (R14), with no OptimaPI-to-ODS dependency and no `OptimaWH` database credential anywhere ([ADR-010, ADR-011](#g-decision-log)) |
 | D3 | Multi-VM production deployment | **Partial** | `dotnet publish` per host, systemd unit template, config overlay, start order and health gates | No pipeline, no artifact versioning, no VM images or IaC, no automated rollout |
 | D4 | Elsa BPM as orchestrator | **Partial** | `AddOptimaFyWorkflows`, four definition ids, two workflow classes, a custom HTTP activity, no-op fallback | Elsa has never run a case; the `Elsa` schema inside `OptimaFY` has never been created; no compensation or timeout proof |
 | D5 | Elsa is the authoritative workflow status | **Not met** | The case aggregate is authoritative and Elsa is disabled; `IWorkflowOrchestrator.StartAsync` returns `null` | A workflow-status projection, and a rule that no engine mutates workflow state directly |
@@ -325,15 +367,15 @@ Ordered by what breaks first in production, not by effort.
 | T19 | No CI/CD, no Dockerfile | A release is a human executing eleven documented steps | no `Dockerfile`, no pipeline | R2 |
 | T20 | The in-memory bus is one flag away in production | Half the platform silently goes single-process and still looks healthy | `Kafka:Enabled=false` + `Messaging:UseInMemory=true` defaults | R2 (validate the flag at startup) |
 | T21 | `ServiceDbContext` hard-codes the table names `OutboxMessages` and `InboxMessages` for every context | On one shared database every context would claim the same two tables: the migrations collide, and one service's rows would sit in another service's table — ownership gone at the first commit | `ServiceDbContext.ApplyOutboxModel` | R1 — name them per service (`CaseEngineOutboxMessages`, …) and give each context its own `__EFMigrationsHistory_<Service>` |
-| T22 | No client-serving path: nothing projects case state into a store an external client is allowed to read | OptimaPI's only source for a client query is the ODS — the one dependency the architecture forbids. Either it reads the ODS (client traffic becomes operational load, and a schema change becomes a client outage) or it has nothing to read | `case.status-changed` is published and no consumer outside the engines subscribes to it; there is no `OptimaCacheDB` schema, writer or contract anywhere | R13 — `OptimaCacheDB` schema and grants, OptimaWH consumer group with dedupe/ordering/retry, scheduled reconcile, and a contract test that fails if OptimaPI is configured with an ODS connection string |
-| T23 | `case.status-changed` carries `CaseId, From, To, Status, PortalStatus, ChangedAt` — no `ReferenceNumber`, `CustomerId` or applicant identity | A client is identified by its own reference, not by our GUID. Without it the cache row can only answer a query that arrives with a `CaseId`, and a lookup by reference needs a join to `case.submitted` — which is not guaranteed to have been consumed first on a replayed or newly-joined stream, so a real case returns 404 | `CaseEventPayloads.CaseStatusChangedPayload`, raised in `CaseFile.MoveTo`; `case.submitted` carries `ReferenceNumber` and `ApplicantId` | R13 — add `ReferenceNumber` and `CustomerId` to the payload (additive, so R5's compatibility check passes) and index the cache on them; do **not** build a cross-topic state store for it |
+| T22 | No client-serving path and no integration engine: nothing projects case state into a store an external client is allowed to read, and nothing calls the `OptimaWH` webhooks | OptimaPI's only source for a client query would be the ODS — the one dependency the architecture forbids — and the client-facing integration project would have to consume our Kafka log to learn anything. Either way a client-facing concern lands inside our operational infrastructure | `case.status-changed` is published and no consumer outside the engines subscribes to it; there is no `OptimaCacheDB` schema, writer or contract anywhere; `integration.optimawh-push-requested` has neither publisher nor handler | R13 (store + projection) and R14 (`OptimaQB` host + webhook egress), plus a contract test that fails if OptimaPI is configured with an ODS connection string |
+| T23 | ~~`case.status-changed` carries `CaseId, From, To, Status, PortalStatus, ChangedAt` — no `ReferenceNumber`, `CustomerId` or applicant identity~~ | **Withdrawn 2026-11-29.** The reader of the event is now `OptimaQB`, which retrieves reference and customer from the ODS views (step 4 of Flow A), so the event no longer has to carry identity for the client path. Enriching the payload was a prerequisite of the *old* design, where a third-party consumer had no ODS access | `CaseEventPayloads.CaseStatusChangedPayload`, raised in `CaseFile.MoveTo`; `case.submitted` carries `ReferenceNumber` and `ApplicantId` | None — the payload stays as it is. If a future consumer ever needs identity without ODS access, that is a new debt row and a new event version, not a silent widening of this one |
+| T24 | No outbound webhook adapter: the `OptimaWH` push exists as three event constants and nothing else — no HTTP client, no idempotency key, no retry policy, no delivery ledger | A 20-second `OptimaWH` outage silently loses a client notification; a retry re-sends an update whose acceptance nobody recorded; "did client X ever get told?" can only be answered by grepping logs | `EventTypes.IntegrationWhPushRequested` / `-WhPushed` / `-WhFailed` have no publisher and no handler; `IntegrationEngine`'s only external client is `CsgGateway` (CSG handover); no `WebhookDeliveries` table exists | R14 — `OptimaQB` host, `HttpClient` + resilience pipeline, idempotency key, `WebhookDeliveries` ledger, DLQ and replay |
 
 T2–T5 are one afternoon of work each and they are the ones an auditor will ask about first. T1 and T21
 are the pair that gates everything else: **no consolidation and no first schema change is safe until
-both are closed**, and both are R1. T22 and T23 are the client path's pair: the store is new, so
-neither can be deferred past the first integrated client, and T23 belongs inside R5's compatibility
-window — once a registry enforces `BACKWARD` compatibility, adding two fields is a rehearsal instead of
-an incident.
+both are closed**, and both are R1. T22 and T24 are the client-path pair: the store is new and the
+egress does not exist, so neither can be deferred past the first integrated client — and T24 is the one
+that turns "we sent it" into evidence, which is what a client dispute asks for.
 
 ## B. Target solution structure
 
@@ -341,8 +383,9 @@ an incident.
 
 A service earns its own host only when it owns a **distinct write model** or a **distinct failure
 mode**. Everything else is a module inside an existing service. Applying that test to the target
-picture gives **three** new units — not twelve — because the ODS decision removes two that a
-projection-per-store design would have needed.
+picture gives **four** new units — not twelve — because the ODS decision removes two that a
+projection-per-store design would have needed, and the webhook decision removes a third that an
+"OptimaWH joins our platform" design would have needed.
 
 | Existing unit | Owns (authoritative writes) | Publishes | Consumes | Synchronous surface |
 |---|---|---|---|---|
@@ -353,32 +396,36 @@ projection-per-store design would have needed.
 | `OptimaFY.InsuffEngine` | Insufficiency aggregate, follow-up plan, evidence metadata, audit trail | `fy.insuff.events` (11 types) | `fy.case.events`, `fy.notification.events` | `/api/insufficiencies/*` |
 | `OptimaFY.CaseSlaEngine` | SLA clocks, bands, breach record | `fy.sla.events` | `fy.case.events` | `/api/sla/*` |
 | `OptimaFY.NotificationEngine` | Templates, rendered messages, delivery attempts | `fy.notification.events` | `fy.notification.commands` | `/api/notifications/*` |
-| `OptimaFY.IntegrationEngine` | CSG handover, OptimaWH push state, webhook acknowledgement | `fy.integration.events` | `fy.integration.commands` | `/api/integration/*` (public webhook) |
+| `OptimaFY.IntegrationEngine` | CSG handover record, CSG acknowledgement state | `fy.integration.events` (CSG outcomes) | `fy.integration.commands` | `/api/integration/*` (public webhook) |
 
 | Proposed unit | Owns | Publishes | Consumes | Why it is separate |
 |---|---|---|---|---|
+| `OptimaFY.QueryBroker` (**OptimaQB**) | Webhook delivery ledger (`WebhookDeliveries`), endpoint routing table, client payload templates, cache-projection checkpoints | `fy.integration.events` (delivery results) | `fy.case.events`, `fy.integration.commands` | It is the only component allowed to reach `OptimaWH` and the only writer of `OptimaCacheDB`. Its failure mode — an external endpoint refusing, throttling or changing shape — is nothing like an engine's, and its retry/backlog behaviour must be tunable without redeploying case processing. R14, with the projection in R13 |
 | `OptimaFY.Contracts.Grpc` (+ `protos/`) | Nothing — shared `.proto` contracts and generated clients/servers | — | — | A contract library, not a host; prevents each service inventing its own DTOs for the same call |
 | `OptimaFY.ReportingEngine` | Analytics store, scheduled report definitions, generated report artifacts | `report.generated` | every `fy.*.events`, plus an ETL read of the shared database | Report schedules and heavy aggregation must not compete with case processing for SQL CPU |
 | `OptimaFY.PackageEngine` | The document bundle CSG expects: assembly, validation, package status | `package.assembled`, `package.rejected` | `fy.case.events`, `fy.insuff.events` | It validates external document constraints that will change independently of case lifecycle |
 
 Deliberately **not** separate services:
 
-- **ODS / internal read-store host** — the ODS *is* the shared database (approved D2). Reporting and
-  the scheduled cache reconcile read it through `dbo.vw_*` with a read-only login; a projection host
-  that copied the operational tables *internally* would add a second consistency problem for no
-  isolation gain, because those readers are batch jobs, not customers.
-- **A client-serving projection host in this repository** — the opposite case, and worth stating
-  because the two look alike: the store external clients read **is** separate, because its readers are
-  customers with their own volume, SLAs and schema expectations. That store is `OptimaCacheDB` (R13) and
-  the host that writes it is `OptimaWH`, which already exists outside this repository — so the
-  database is new but the unit count on this page does not change.
+- **ODS / internal read-store host** — the ODS *is* the shared database (approved D2). Reporting, and
+  `OptimaQB`'s retrieval and reconcile, read it through `dbo.vw_*` with a read-only login; a projection
+  host that copied the operational tables *internally* would add a second consistency problem for no
+  isolation gain, because those readers are batch and point-lookup workloads, not customers.
+- **A second host for the `OptimaCacheDB` projection** — the store is separate (its readers are
+  customers with their own volume, SLAs and schema expectations) but the writer is **not** a new unit:
+  it is `OptimaQB`, which already has the event, the ODS read and the transformed payload in memory.
+  Splitting the projection out would mean a second consumer of the same topic and a second copy of the
+  mapping rules.
 - **Cache** — a capability (`IDistributedCache` + an invalidation hook) in front of the ODS views, not
   a bounded context, and never the client path (see the callout at the top of this page).
 - **Scheduler** — Elsa already owns timers; a second scheduler is a second source of truth.
 - **Audit** — already an append-only table inside the owning service (Insufficiency audit trail) and
   the Kafka log; a separate audit service adds a network hop to every write.
-- **Webhook service** — OptimaWH exists outside this repository; `IntegrationEngine` stays the adapter
-  for the inbound webhook and the outbound push, and it does **not** write `OptimaCacheDB`.
+- **OptimaWH as one of our services** — it is an independently owned, already-built client-facing
+  project. Absorbing it would put its release cadence, its client contracts and its incidents inside
+  this repository's blast radius. It stays external and webhook-only (ADR-011); `IntegrationEngine`
+  keeps the *inbound* half (CSG handover, signed acknowledgement webhook) and `OptimaQB` owns the
+  *outbound* half (payload preparation, endpoint resolution, delivery ledger).
 
 ### B2. Proposed repository layout
 
@@ -393,7 +440,7 @@ Backend/
 │   ├── systemd/optima-fy@.service   # templated unit, one instance per host name
 │   ├── env/production.env.template  # every key the hosts read, no values
 │   ├── sql/migrate.sh               # applies every context's idempotent script to OptimaFY in one release step
-│   └── sql/grants.sql               # one login per host, granted only on its own tables; read-only ODS login for reporting/reconcile (R8); no OptimaPI login
+│   └── sql/grants.sql               # one login per host, granted only on its own tables; read-only ODS login for reporting and OptimaQB (R8); optimacache_writer for OptimaQB; no OptimaPI login and no OptimaWH login at all
 ├── pipelines/azure-pipelines.yml    # NEW — build → test → package → migrate → deploy
 ├── protos/                          # NEW — .proto shared by gRPC contracts (R6)
 ├── docs/wiki/                       # this wiki (source of truth)
@@ -409,6 +456,7 @@ Backend/
 │   ├── OptimaFY.CaseSlaEngine/
 │   ├── OptimaFY.NotificationEngine/
 │   ├── OptimaFY.IntegrationEngine/
+│   ├── OptimaFY.QueryBroker/        # NEW (R13/R14) — OptimaQB: Kafka → ODS → payload → OptimaWH webhook + OptimaCacheDB
 │   ├── OptimaFY.ReportingEngine/    # NEW (R9)
 │   └── OptimaFY.PackageEngine/      # NEW (R10)
 └── tests/
@@ -438,11 +486,12 @@ These keep `OptimaFY.Core` from turning into a distributed monolith by accident:
 
 ### B4. Database organisation
 
-**One database** (`OptimaFY`) holds every engine's tables plus Elsa's; **one derived database**
-(`OptimaFY_Analytics`) holds the reporting star schema; **one serving database** (`OptimaCacheDB`) holds
-the prepared rows external clients are allowed to read. Logical ownership — the core of D2 — is
-enforced by SQL grants, not by convention, because a shared schema has no walls unless the logins
-create them; the same rule gives the client path its single door.
+**One database** (`OptimaFY`) holds every engine's tables, Elsa's schema and `OptimaQB`'s delivery
+ledger; **one derived database** (`OptimaFY_Analytics`) holds the reporting star schema; **one serving
+database** (`OptimaCacheDB`) holds the prepared rows external clients are allowed to read, written only
+by `OptimaQB`. Logical ownership — the core of D2 — is enforced by SQL grants, not by convention,
+because a shared schema has no walls unless the logins create them; the same rule gives the client path
+its single door and gives `OptimaWH` no door at all.
 
 | Table(s) | Sole writer | Contents | Access |
 |---|---|---|---|
@@ -451,12 +500,13 @@ create them; the same rule gives the client path its single door.
 | `Insufficiencies`, `InsufficiencyAttempts`, `InsufficiencySlaProfiles`, `InsufficiencyFollowUpEvidence`, `InsufficiencyAuditTrail` | InsuffEngine | Insufficiencies, follow-up plan, evidence rows, SLA profiles, audit trail | `optimafy_insuff` |
 | `SlaTimers` | CaseSlaEngine | SLA clocks, bands, breaches (one clock per case and kind) | `optimafy_sla` |
 | `NotificationTemplates`, `NotificationMessages` | NotificationEngine | Templates, rendered messages, delivery attempts | `optimafy_notification` |
-| `CsgHandovers` | IntegrationEngine | CSG handover, OptimaWH push state and the webhook acknowledgement (one row per case; the webhook is idempotent by state) | `optimafy_integration` |
+| `CsgHandovers` | IntegrationEngine | CSG handover and the signed acknowledgement webhook state (one row per case; the webhook is idempotent by state) | `optimafy_integration` |
+| `WebhookDeliveries`, `WebhookEndpoints` | **OptimaQB** | Delivery ledger — one row per attempt (endpoint, idempotency key, HTTP status, latency, correlation id, payload hash) — and the client/stage → endpoint routing table | `optimafy_qb` — DML on its own tables only |
 | `Agents`, `Applicants` | IdentityEngine | Agent roster and applicant accounts | `optimafy_identity` |
 | `Elsa.*` | Elsa runtime | Definitions, instances, bookmarks, execution log | `optimafy_workflow` |
-| `dbo.vw_*` (the ODS views) | nobody — read-only | Case status, document state, SLA state, insufficiency state as reporting and the cache reconcile need them | `optimafy_read` — `SELECT` on `dbo.vw_*` only. **`OptimaPI` does not get this login** |
+| `dbo.vw_*` (the ODS views) | nobody — read-only | Case status, document state, SLA state, insufficiency state as reporting and `OptimaQB` need them | `optimafy_read` — `SELECT` on `dbo.vw_*` only, held by ReportingEngine and `OptimaQB`. **`OptimaPI` and `OptimaWH` do not get this login** |
 | `OptimaFY_Analytics` | ReportingEngine | Facts, dimensions, report artifacts | its own database and login |
-| `OptimaCacheDB` (separate database) | **OptimaWH** | Prepared client-facing case rows: reference, customer, stage, client status, last change | written by `optimacache_writer` (OptimaWH), read by `optimacache_reader` (OptimaPI) — neither login exists in `OptimaFY` |
+| `OptimaCacheDB` (separate database) | **OptimaQB** | Prepared client-facing case rows: reference, customer, stage, client status, last change | written by `optimacache_writer` (OptimaQB), read by `optimacache_reader` (OptimaPI) — neither login exists in `OptimaFY`, and `OptimaWH` holds no login on either database |
 
 Rules that keep this workable:
 
@@ -479,15 +529,18 @@ Rules that keep this workable:
   host commits only its own rows and publishes through its outbox. Two services writing one transaction
   would stop them being deployable and replayable separately — that is the distributed monolith D2
   exists to prevent, not the licence it grants.
-- **Reads are separated from writes.** Reporting and the cache reconcile read `dbo.vw_*`, never base
-  tables, so a schema refactor does not break them. Heavy reads are further isolated with Resource
-  Governor (classifier on `APP_NAME()`, which the read-only login sets), so one bad report cannot starve
-  case submission.
-- **The client path has exactly one door.** `OptimaPI` holds a connection string to `OptimaCacheDB` and
-  no other database; `OptimaWH` holds a write login there and a *separate* read-only login on the ODS
-  views for reconcile (Q12). No party holds credentials on both sides of the client boundary except
-  OptimaWH, and its ODS login cannot write. That is what makes "external clients never query the ODS"
-  an enforced property rather than a diagram convention: there is no login that could do it.
+- **Reads are separated from writes.** Reporting, and `OptimaQB`'s per-event retrieval and scheduled
+  reconcile, read `dbo.vw_*`, never base tables, so a schema refactor does not break them. Heavy reads
+  are further isolated with Resource Governor (classifier on `APP_NAME()`, which the read-only login
+  sets), so one bad report cannot starve case submission — and `OptimaQB`'s retrieval is one indexed
+  point lookup per event, never a scan.
+- **The client path has exactly one door, and `OptimaWH` has none.** `OptimaPI` holds a connection
+  string to `OptimaCacheDB` and no other database. `OptimaQB` holds two grants — `optimacache_writer`
+  on `OptimaCacheDB` and `optimafy_read` on the ODS views — and is the only party on both sides of the
+  client boundary. `OptimaWH` holds **no** SQL login anywhere: it is reached over HTTPS, by `OptimaQB`
+  alone (ADR-011). That is what makes "external clients never query the ODS" and "the external webhook
+  project never touches our data" enforced properties rather than diagram conventions: there is no
+  login that could do either.
 - **No cross-database queries.** No 3-part names (`OptimaFY.dbo.Cases` from `OptimaCacheDB`), no
   `EXEC AT`, no linked servers. A join across the client boundary would put client latency back on the
   operational database — the exact coupling `OptimaCacheDB` exists to remove — and it would fail on the
@@ -522,8 +575,9 @@ only where the current stack cannot meet a decision (D1, D5, D6, D8) or fails an
 | Primary databases | **One** SQL Server 2022 database (`OptimaFY`) for every engine plus Elsa's schema; Always On availability group, synchronous inside the region, asynchronous to the standby region | D2 as approved, and D6 with the least new technology: one database is one restore point and one failover unit instead of seven | Database-per-service (what the code does today — seven restore points to reconcile); Cosmos DB / MongoDB — no relational workflow data, no AG story |
 | Migrations | `dotnet ef migrations add <Name>` per context (the `Design` package is already referenced by all seven hosts), one idempotent script per context applied to `OptimaFY` in a single release step, `Database:EnsureCreated=false` outside Development | T1/T21; `DbInitializer` already prefers `MigrateAsync` when migrations exist | Running `EnsureCreated` in production — on a shared database it creates one context's tables and nothing for the rest |
 | Cache | Redis (`Microsoft.Extensions.Caching.StackExchangeRedis`), cache-aside and short TTLs for roster, templates and internal read queries; invalidation driven by `identity.*` / `notification.*` events | Removes the roster hop from the case hot path once replicas > 1 | In-memory cache per host (diverges across replicas); caching case status (a cache must never decide a transition); using it as the client-serving store — that is `OptimaCacheDB`, a database with a contract |
-| ODS read surface | `dbo.vw_*` views over the operational tables, `optimafy_read` with `SELECT` on those views only, covering indexes added for the documented reporting and reconcile queries, Resource Governor classifier on `APP_NAME()`. **Two consumers only: ReportingEngine's ETL and the OptimaWH reconcile job — `OptimaPI` is not a consumer and holds no `OptimaFY` connection string** | The ODS is the shared database (D2), so the internal work is exposure and load isolation, not a pipeline to build | Debezium CDC into a second store (couples every schema change to the pipeline); a bespoke projection host duplicating data the platform already owns |
-| Client-serving database | **`OptimaCacheDB`**: its own SQL Server database, ideally its own instance (at minimum its own availability group and filegroup), written only by OptimaWH and read only by OptimaPI. Small and denormalised on purpose — one row per case with the client-facing fields, indexed on reference and customer | It is the only shape that satisfies both halves of the requirement: clients get a fast, stable contract *and* the ODS keeps a workload that never sees a client. It is also the platform's cheapest failover unit — derived, rebuildable, never a source of truth | OptimaPI reading the ODS views (withdrawn — client volume lands on the operational database and every ODS refactor becomes a client outage); a `cache` schema inside `OptimaFY` (same instance, same blast radius, no isolation); materialising the cache from CDC instead of events (a second pipeline over every table) |
+| ODS read surface | `dbo.vw_*` views over the operational tables, `optimafy_read` with `SELECT` on those views only, covering indexes added for the documented reporting, retrieval and reconcile queries, Resource Governor classifier on `APP_NAME()`. **Two consumers only: ReportingEngine's ETL and `OptimaQB` (per-event point lookup and scheduled reconcile) — `OptimaPI` and `OptimaWH` are not consumers and hold no `OptimaFY` connection string** | The ODS is the shared database (D2), so the internal work is exposure and load isolation, not a pipeline to build | Debezium CDC into a second store (couples every schema change to the pipeline); a bespoke projection host duplicating data the platform already owns |
+| Client-serving database | **`OptimaCacheDB`**: its own SQL Server database, ideally its own instance (at minimum its own availability group and filegroup), written only by `OptimaQB` and read only by `OptimaPI`. Small and denormalised on purpose — one row per case with the client-facing fields, indexed on reference and customer | It is the only shape that satisfies both halves of the requirement: clients get a fast, stable contract *and* the ODS keeps a workload that never sees a client. It is also the platform's cheapest failover unit — derived, rebuildable, never a source of truth | OptimaPI reading the ODS views (withdrawn — client volume lands on the operational database and every ODS refactor becomes a client outage); a `cache` schema inside `OptimaFY` (same instance, same blast radius, no isolation); materialising the cache from CDC instead of events (a second pipeline over every table) |
+| External webhook egress | `HttpClient` behind an `IWebhookGateway` seam in `OptimaQB`, with `Microsoft.Extensions.Http.Resilience`: per-endpoint 10 s timeout, retry on 5xx/timeout with exponential backoff and jitter, a circuit breaker per endpoint, `Idempotency-Key` derived from `CaseId:ChangedAt` (the same key a replay reuses), HMAC-SHA256 signature over the body with a per-client secret, and one `WebhookDeliveries` row per attempt. Exhaustion parks the delivery for replay and publishes `integration.optimawh-failed` | The resilience stack is the one already chosen for internal hops, so no new dependency; the ledger is what makes an independently deployed external endpoint auditable, and the idempotency key is what makes at-least-once delivery safe on the other side | A broker connector or Kafka Connect sink (puts our cluster, broker ACLs and event contract inside another team's deployment); fire-and-forget calls retried only by the consumer (after an outage that turns our retry loop into a denial-of-service against `OptimaWH`) |
 | Analytics | `OptimaFY_Analytics` star schema ETL'd by ReportingEngine from the shared database; Power BI (or equivalent) reads it | Keeps heavy aggregation off the operational database and off the resource-governor path (T18) | Direct BI queries against `OptimaFY` — the thing that melts production |
 | DR topology | One availability group for `OptimaFY`, asynchronous to the standby region, MirrorMaker 2 for Kafka. `OptimaCacheDB` gets its own AG or log shipping but the **lowest** failover priority: it is rebuildable from the ODS and the Kafka log, so it is rehydrated rather than failed over. Note the licensing limit: a **readable** secondary needs Enterprise Edition, so on Standard the standby is a log-shipped, restored copy and read scale comes from a scheduled restore or transactional replication | D6; one database means one failover unit and one restore point — and because the client store is derived, adding it does not add a reconciliation obligation for case data | Per-service AGs (seven failover steps, seven points in time to reconcile); log shipping only, with no automatic failover |
 | Workforce identity | Microsoft Entra ID over OIDC; keep `JwtBearer` and populate the existing `Jwt:Authority` / `Jwt:Audience` keys | T2/T3: RS256 with a published key set removes the shared symmetric secret and the fake issuer | Keeping the custom HS256 issuer for production (an in-house IdP is a product, not a gap fix) |
@@ -546,6 +600,7 @@ Recorded so the next reviewer does not relitigate them:
 | Event sourcing as the write model | **Rejected** | The case aggregate needs current state and an audit trail; the Kafka log plus append-only audit tables already give both |
 | CQRS on every read | **Rejected** | Only two read paths get projections: the analytics ETL and the client-serving store `OptimaCacheDB` (B1, ADR-010). Everything else reads its own database |
 | Separate audit service | **Rejected** | Adds a hop to every write and a second consistency problem |
+| `OptimaWH` consuming our Kafka topics or reading the ODS | **Rejected** | It is an independently owned, already-built project: a Kafka client there would put our event contract, our broker ACLs and our schema changes inside someone else's deployment, and an ODS grant would undo ADR-010 for a reader we do not control. The `OptimaQB` + webhook boundary keeps the coupling to one HTTP contract (ADR-011) |
 | RabbitMQ, GraphQL, MongoDB, Dapper, MediatR, AutoMapper | **Rejected** | No decision requires them; the existing patterns (minimal APIs, EF Core, `Result<T>`) are sufficient |
 
 ## D. Implementation roadmap
@@ -571,12 +626,13 @@ time (a SQL availability group or a Redis instance can add calendar weeks).
 | **R5** | Messaging productionisation: schema registry with compatibility checks, retry topic + DLQ replay tooling, bind `Outbox:PollInterval` (T11) or rename it, apply or delete `Messaging:TopicPrefix` (T12), lag alerts | R1, R4 | Removing a field from an event fails the compatibility check; a poisoned message is replayable from the DLQ without a redeploy | 5–8 d |
 | **R6** | gRPC: `protos/` + `OptimaFY.Contracts.Grpc`, servers for agent lookup, case status, SLA clock and evidence metadata; clients with deadlines, retry and breaker; REST kept for the public surface | R4 | Case submission survives IdentityEngine being down (degraded, not hung) and the trace shows the retry | 6–10 d |
 | **R7** | Elsa runtime: the `Elsa` schema migrated inside `OptimaFY`, `optimafy-case-lifecycle` runs a real case from `case.activated` to CSG handover, workflow-status projection exposed for the case screen, CaseEngine consumer for `insuff.handed-to-qa` / `insuff.window-expired` | R1, R5 | One case completes the workflow; the case screen reads workflow state from the projection, and Elsa restarts mid-instance and resumes | 8–12 d |
-| **R8** | ODS read surface **for internal batch readers**: `dbo.vw_*` views for case status, document state, SLA state and insufficiency state; `optimafy_read` login; covering indexes from the documented ETL and reconcile queries; Resource Governor classifier; replay/rebuild procedure for `OptimaFY_Analytics` | R1, R7 | A `SELECT` from the read login succeeds against a `vw_*` view and fails against every base table; the ODS has exactly one non-engine reader identity | 5–8 d |
+| **R8** | ODS read surface **for the internal read-only consumers**: `dbo.vw_*` views for case status, document state, SLA state and insufficiency state; `optimafy_read` login; covering indexes for the documented ETL, per-event retrieval and reconcile queries; Resource Governor classifier; replay/rebuild procedure for `OptimaFY_Analytics` | R1, R7 | A `SELECT` from the read login succeeds against a `vw_*` view and fails against every base table; the ODS has exactly one non-engine reader identity, held by ReportingEngine and `OptimaQB` and by nobody else | 5–8 d |
 | **R9** | Reporting: `OptimaFY_Analytics` schema, ETL from the shared database, scheduled definitions, dashboard dataset; the executive view reads only the analytics server | R8 | Every CXO dashboard tile resolves without touching `OptimaFY` | 10–15 d |
 | **R10** | Package Engine: bundle assembly from case + insufficiency documents, validation rules, package status on `fy.package.events`, CSG handover consumes the package id | R7 | A case with evidence produces a validated package that CSG accepts | 8–12 d |
 | **R11** | DR: availability group, MirrorMaker 2, standby VMs from Bicep, replication monitoring, failover and failback runbooks, one rehearsed failover with measured RPO/RTO | R1, R5, R8 | A rehearsed regional failover measured on the clock, with the numbers written into the DR plan | 15–25 d |
 | **R12** | Horizontal scale: leases for sweepers and outbox dispatchers (T16), evidence to object storage with retention and scanning (T17), Redis cache-aside for roster, templates and internal reads | R3, R8 | Two replicas of every host run concurrently with no duplicated attempts and no duplicated publishes | 8–12 d |
-| **R13** | **Client-serving path:** `OptimaCacheDB` schema and grants (`optimacache_writer` for OptimaWH, `optimacache_reader` for OptimaPI), `case.status-changed` enrichment (T23: `ReferenceNumber`, `CustomerId`), OptimaWH consumer group with dedupe on `(CaseId, ChangedAt)`, last-writer-wins ordering, retry topic + DLQ plus a replay runbook, scheduled reconcile off the ODS views (Q12), contract test that fails if OptimaPI is given an `OptimaFY` connection string, and a load test at 10× expected client peak | R1, R5, R8 | A stage change reaches `OptimaCacheDB` inside the agreed freshness SLO (Q13); a duplicated event and an out-of-order event both leave the correct row; client load at 10× peak does not move ODS p95; dropping `OptimaCacheDB` and replaying rebuilds it with no case data lost | 8–12 d |
+| **R13** | **Client-serving store:** `OptimaCacheDB` schema (this repository's DDL, since `OptimaQB` writes it), grants (`optimacache_writer` for `OptimaQB`, `optimacache_reader` for OptimaPI), the cache projection inside `OptimaQB` with dedupe on `(CaseId, ChangedAt)` and last-writer-wins ordering, `LastEventAt` freshness exposed on a health probe, scheduled reconcile against the ODS views (Q12), the client-facing data contract (#16 in §E), a contract test that fails if OptimaPI is given an `OptimaFY` connection string, and a load test at 10× expected client peak | R1, R5, R8, R14 | A stage change reaches `OptimaCacheDB` inside the agreed freshness SLO (Q13); a duplicated event and an out-of-order event both leave the correct row; client load at 10× peak does not move ODS p95; dropping `OptimaCacheDB` and replaying rebuilds it with no case data lost | 5–8 d |
+| **R14** | **`OptimaQB` — Optima Query Broker (`src/OptimaFY.QueryBroker`):** host on the shared libraries, its own consumer group on `fy.case.events` with inbox dedupe, ODS retrieval through `dbo.vw_*` (`optimafy_read`), client payload templates and the field allow-list (Q14), the endpoint routing table, `IWebhookGateway` with timeout/retry/breaker and HMAC signature, `Idempotency-Key`, the `WebhookDeliveries` ledger, failure events on `fy.integration.events` with a replay command, correlation-id and `traceparent` propagation, a stub-`OptimaWH` contract test in CI, and the runbook for a stuck or rejected delivery | R5, R8 | A stage change produces exactly one signed webhook call with a recorded delivery row; a stopped `OptimaWH` converges once restarted with no lost or duplicated client notification; a replayed event reuses its idempotency key and creates no second delivery | 8–12 d |
 
 ### D1. Milestones
 
@@ -585,7 +641,7 @@ time (a SQL availability group or a Redis instance can add calendar weeks).
 | **M1 — Deployable** | R1–R3 | Production can be built, released and audited; schema changes are safe |
 | **M2 — Observable and contract-safe** | R4–R6 | Incidents are diagnosable and internal calls fail predictably |
 | **M3 — Orchestrated** | R7, R10 | The BPM engine is real, and the CSG package is produced by the platform |
-| **M4 — Insight, client serving and resilience** | R8, R9, R11, R12, R13 | Integrated clients read case status from `OptimaCacheDB` with zero ODS contact, reporting and dashboards read the analytics database; the platform survives a region loss and a replica count above one |
+| **M4 — Insight, client serving and resilience** | R8, R9, R11, R12, R13, R14 | Integrated clients read case status from `OptimaCacheDB` with zero ODS contact, receive `OptimaWH` webhooks that are signed, retried and recorded; reporting and dashboards read the analytics database; the platform survives a region loss and a replica count above one |
 
 ### D2. Critical path and sequencing notes
 
@@ -600,11 +656,12 @@ flowchart LR
     R4 --> R6[R6 gRPC]
     R5 --> R7[R7 Elsa runtime]
     R5 --> R11
-    R5 --> R13[R13 client-serving path]
+    R5 --> R14[R14 OptimaQB + webhook egress]
     R7 --> R8[R8 ODS read surface]
     R7 --> R10[R10 package engine]
     R8 --> R9[R9 reporting]
-    R8 --> R13
+    R8 --> R14
+    R14 --> R13[R13 client-serving store]
     R3 --> R12[R12 scale-out]
     R8 --> R12
 :::
@@ -614,16 +671,19 @@ flowchart LR
    "drop the database" risk *and* builds on a topology that is going away.
 2. **R5 before R7.** Elsa's bookmarks and the event contracts both become load-bearing once workflows
    run. Versioning the events afterwards means re-running live instances.
-3. **R8 before R9, R12 and R13.** Reporting needs the views before it has anything to ETL, the cache
-   reconcile needs them to repair drift, and the Redis cache in R12 fronts them. DR (R11) does not wait
-   for R8 — it waits for R1, because the topology is decided there.
+3. **R8 before R9, R12 and R14 (and therefore R13).** Reporting needs the views before it has anything to
+   ETL, `OptimaQB` needs them to enrich an event and to repair drift, and the Redis cache in R12 fronts
+   them. DR (R11) does not wait for R8 — it waits for R1, because the topology is decided there.
 4. **R6 is independent of the business phases.** It can run in parallel with R5/R7 by a second engineer.
 5. **R12 is last on purpose.** Nothing before it needs more than one replica; doing it early means
    inventing leases and cache invalidation for traffic that does not exist yet.
-6. **R13 is the client commitment, and it does not wait for Elsa.** It needs versioned events (R5) and
-   the read surface (R8) — not R7, R9 or R10. If an integrated client's date moves forward, R13 can be
+6. **R14 is the client commitment, and it does not wait for Elsa.** It needs versioned events (R5) and
+   the read surface (R8) — not R7, R9 or R10. If an integrated client's date moves forward, R14 can be
    pulled ahead of R7/R10 without reopening any decision on this page: the event contract it depends on
    is already published today.
+7. **R13 follows R14, not the other way round.** The store is filled by `OptimaQB`, so the engine's
+   consumer and ODS read must exist before the projection has anything to write. Building the store
+   first would mean a second consumer of `fy.case.events` that R14 then has to retire.
 
 ### D3. Risk register
 
@@ -638,8 +698,10 @@ flowchart LR
 | DR rehearsal reveals an RPO/RTO the business will not accept | Medium | High | Measure in R11, publish the numbers, and let the business decide the target — do not promise numbers before the rehearsal |
 | Scope creep from the CXO dashboard picture | High | Medium | Dashboards are R9 and read only `OptimaFY_Analytics`; a tile that needs a new write path is a new phase |
 | Two services start writing the same table group | Low | High (dual writers) | Ownership table in B4 is the contract, and the grants make the second writer fail on its first insert |
-| `OptimaCacheDB` drifts: events missed, a DLQ abandoned, a consumer group reset — and OptimaPI keeps answering with confidence | Medium | High (a client is told the wrong status) | The reconcile job (arrow ⑦) is the detector and is part of R13, not an optional extra; every row carries `LastEventAt` and its age is exposed on a health probe; the store is rebuildable from the log, which is also the acceptance test |
-| The client-serving store quietly becomes a second source of truth — a field only it has, or a writer other than OptimaWH | Medium | High (two truths; the ODS stops being authoritative) | `optimacache_writer` is granted to OptimaWH alone, every column must be derivable from an ODS fact or an event field, and a column that fails that test is rejected in review rather than added |
+| `OptimaCacheDB` drifts: events missed, a DLQ abandoned, a consumer group reset — and OptimaPI keeps answering with confidence | Medium | High (a client is told the wrong status) | The reconcile job (arrow ⑨) is the detector and is part of R13, not an optional extra; every row carries `LastEventAt` and its age is exposed on a health probe; the store is rebuildable from the log, which is also the acceptance test |
+| The client-serving store quietly becomes a second source of truth — a field only it has, or a writer other than `OptimaQB` | Medium | High (two truths; the ODS stops being authoritative) | `optimacache_writer` is granted to `OptimaQB` alone, every column must be derivable from an ODS view or an event field, and a column that fails that test is rejected in review rather than added |
+| `OptimaWH` changes its webhook contract, refuses deliveries, or is down for an hour during a client's audit window (Q17) | Medium | High (a client is not told, and nobody can prove what was sent) | Signed payload with a version field; a stub-`OptimaWH` contract test in CI that fails the build on an unannounced shape change; retry + circuit breaker + `WebhookDeliveries` ledger so an outage becomes a backlog, not a loss; a 4xx-rate alert (a contract error must page, not retry); replay from the ledger and the DLQ |
+| `OptimaQB`'s per-event ODS reads compete with case processing | Medium | Medium (slower transitions) | Point lookups only, through `dbo.vw_*` with `optimafy_read` and the Resource Governor classifier; bounded consumer concurrency; a burst of events for one case coalesces to the latest state; ODS read latency from `OptimaQB` is on the dashboard, and the reconcile runs off-peak |
 | PII leaves the ODS into a second database (Q14) | Medium | High (regulatory) | The cache holds reference, customer, stage and client status — not applicant contact details; it inherits the same encryption, retention and access review as `OptimaFY`, and the reconcile query selects only the agreed columns |
 
 ## E. Documentation coverage
@@ -663,7 +725,8 @@ The programme mandates fifteen documents. This is where each one stands, and whi
 | 13 | Developer guide | [Getting started](02-Getting-Started), `README.md` | **Partial** — no "add a service / add an event" walkthrough, no ADR folder | R2 |
 | 14 | Testing strategy | [Testing](09-Testing) | **Partial** — inventory and gaps, no CI gate, no integration project | R2 |
 | 15 | Operational runbook | [Operations](08-Operations), [Deployment](11-Deployment) | **Partial** — no alert-by-alert runbook, no DLQ replay, no failover procedure | R4, R5, R11 |
-| 16 | Client-serving data contract (`OptimaCacheDB` columns ↔ `OptimaPI` responses) | — | **Missing** — the cache has no published field list, no freshness statement and no rebuild procedure | R13 |
+| 16 | Client-serving data contract (`OptimaCacheDB` columns ↔ `OptimaPI` responses) | — | **Missing** — the cache has no published field list, no freshness statement and no rebuild procedure. Because this repository now owns the writer (Q15), the DDL and the contract are one deliverable | R13 |
+| 17 | Integration contract with `OptimaWH` (endpoint registry, payload versions, idempotency key, retry/DLQ, replay) | — | **Missing** — the push exists as three event constants with no payload, no endpoint and no delivery contract; the external project's expectations live in a conversation, not in the repository | R14 |
 
 Deliberate choices in that table:
 
@@ -687,18 +750,21 @@ in the table** so that a later reader can see what was decided and when, instead
 | Q1 | **D2** — **answered 2026-11-25: one shared database, shared schema, logical ownership, and that database is the ODS.** No separate ODS or read-store host | — (answered) | D2, §B4, R1, R8, R11 |
 | Q2 | **Identity provider:** Microsoft Entra ID for workforce, or keep the in-house `IdentityEngine` issuer with RS256 keys? | Entra ID for workforce; IdentityEngine keeps the roster and stops issuing production tokens | T2, R3 |
 | Q3 | **Token audience for the portals:** do SCE Portal and IMS_UI authenticate against the same tenant and audience (`optima-fy`)? | Yes — one audience, roles as today | R3 |
-| Q4 | **OptimaPI read model ownership** — **superseded by Q11 on 2026-11-25.** The earlier answer ("OptimaPI reads `dbo.vw_*` inside `OptimaFY`") is **withdrawn**: OptimaPI reads only `OptimaCacheDB`, and this repository owns neither that schema nor a client-facing view | — (withdrawn) | §B4, R8, R13 |
-| Q5 | **OptimaWH contract:** does OptimaWH call back into `IntegrationEngine`, or do we only push to its HTTP API? | Push to its existing HTTP API; no Kafka dependency on OptimaWH | §B1, R5 |
+| Q4 | **OptimaPI read model ownership** — **superseded by Q11 on 2026-11-25.** The earlier answer ("OptimaPI reads `dbo.vw_*` inside `OptimaFY`") is **withdrawn**: OptimaPI reads only `OptimaCacheDB`. This repository owns that store's DDL (Q15) but never a client-facing view over `OptimaFY`, and never the client API | — (withdrawn) | §B4, R8, R13 |
+| Q5 | **OptimaWH contract** — **answered 2026-11-29: push-only, and the pusher is `OptimaQB`.** `OptimaWH` calls back into nothing and holds no Kafka client, so the earlier "no Kafka dependency on OptimaWH" holds by construction rather than by agreement. The inbound direction this repository keeps is the signed CSG acknowledgement webhook in `IntegrationEngine` | — (answered) | §B1, R14 |
 | Q6 | **CSG package format:** one bundle per case with a manifest, or per-document upload? | Bundle + manifest, validated against a CSG sample before R10 | R10 |
 | Q7 | **RPO / RTO:** what does the business require per region, and per data set? | No number is claimed; R11 measures and publishes what is actually achieved | D6, R11 |
 | Q8 | **Retention:** how long are evidence files, notifications and audit rows kept per customer/regulator? | No policy configured; R12 requires a per-customer value before go-live | T17, R12 |
 | Q9 | **Tenancy:** one deployment per customer, or one shared deployment discriminated by `CustomerId`? | Shared, discriminated by `CustomerId` — which is what the per-customer SLA profiles already assume | §B4, R8, R9 |
 | Q10 | **Kafka platform:** self-managed brokers on the VMs, or a managed Kafka-compatible service? | Self-managed, three brokers per region, MirrorMaker 2 to the standby | R5, R11 |
-| Q11 | **External client read path** — **answered 2026-11-25: `OptimaPI` reads `OptimaCacheDB` only. `OptimaWH` populates it asynchronously from Kafka case-stage events, and no OptimaPI-to-ODS connection exists** ([ADR-010](#g-decision-log)) | — (answered) | Diagram, §B4, R8, R13 |
-| Q12 | **Reconcile access:** may OptimaWH hold a read-only login on the ODS views, used only by a scheduled reconcile job that repairs cache drift? | Yes — `optimafy_read`, off-peak schedule, `MAXDOP` and Resource Governor capped, never reachable from the client query path | R13, R8 |
+| Q11 | **External client read path** — **answered 2026-11-25: `OptimaPI` reads `OptimaCacheDB` only.** The store is populated asynchronously by `OptimaQB` from Kafka case-stage events — the writer was re-attributed on 2026-11-29 when the `OptimaWH` boundary changed (Q16) — and no OptimaPI-to-ODS connection exists ([ADR-010](#g-decision-log)) | — (answered) | Diagram, §B4, R8, R13 |
+| Q12 | **Reconcile access** — **answered 2026-11-29: the reconcile runs inside `OptimaQB`**, against `dbo.vw_*` as `optimafy_read`. No external party holds an ODS login any more; the job runs off-peak with `MAXDOP` and Resource Governor capped, and it is never reachable from the client query path | — (answered) | R13, R8 |
 | Q13 | **Freshness SLO:** how stale may a client-visible status be before it counts as an incident? | p95 ≤ 30 s from event to visible; alert when consumer lag or `LastEventAt` age passes 5 minutes | R13, R4 |
 | Q14 | **Client-facing field set and PII:** which columns may `OptimaCacheDB` hold, and for how long after a case closes? | Reference, customer, stage and client status only — no applicant contact details; closed cases purged on the same clock as the notification trail (Q8) | R13, §C2 |
-| Q15 | **Who owns the `OptimaCacheDB` schema** — OptimaWH's team with its own DDL process, or this repository's contracts? | OptimaWH owns the DDL; this repository owns the event fields it needs (T23) and the response contract OptimaPI promises the client, agreed through R5's registry | R13, R5 |
+| Q15 | **Who owns the `OptimaCacheDB` schema** — **answered 2026-11-29: this repository does**, because `OptimaQB` is the writer. The `DbContext` and its migrations are the DDL, and the published field list is the client-facing data contract (#16). OptimaPI's owners review that contract; they do not own the schema | — (answered) | R13, §E |
+| Q16 | **`OptimaWH` integration boundary** — **answered 2026-11-29: `OptimaQB` is the only caller.** `OptimaWH` owns no Kafka client, no ODS access and no database login; every update reaches it as an HTTP/HTTPS webhook request from `OptimaQB` ([ADR-011](#g-decision-log)). It is an independently owned, already-built project, so the coupling is one HTTP contract rather than a shared cluster | — (answered) | Diagram, §B4, R14 |
+| Q17 | **Webhook endpoint contract:** one endpoint per client, per stage, or one endpoint with a discriminator? Which authentication — HMAC-SHA256 shared secret, mTLS or bearer? Which payload version header, and what does a "duplicate, already applied" response look like? | Per-client HTTPS base URL + per-stage path from `WebhookEndpoints`; HMAC-SHA256 over the raw body in `X-Optima-Signature`; `Idempotency-Key: <CaseId>:<ChangedAt>`; `2xx` means accepted (duplicates included), `4xx` means contract error — do not retry, page instead | R14, R13 |
+| Q18 | **Confirm the cache writer** — the brief forbids `OptimaWH` from touching `OptimaFY` databases, which leaves `OptimaQB` as the only party able to populate `OptimaCacheDB`. Is `OptimaQB` the writer, and does this repository therefore own the DDL? | **Yes** — `optimacache_writer` goes to `OptimaQB`, the schema is this repository's, `OptimaPI` keeps `optimacache_reader`, and `OptimaWH` holds no login anywhere. Assumed on 2026-11-29 to keep the client path consistent; a one-line confirmation closes it | R13, §B4 |
 
 ## G. Decision log
 
@@ -710,20 +776,22 @@ Recorded here so that a later change is a deliberate edit rather than a drift.
 | ADR-002 | Kafka with a transactional outbox; never a dual write to broker and database | Implemented |
 | ADR-003 | REST/HTTPS on the public edge, gRPC on the internal network | Partially implemented — REST exists, gRPC is R6 |
 | ADR-004 | Elsa is authoritative for workflow state; each engine is authoritative for its business result | Decided, not yet implemented (D5, R7) |
-| ADR-005 | Two derived stores, both rebuildable and neither authoritative: `OptimaFY_Analytics` (ETL from the ODS) and `OptimaCacheDB` (projected by OptimaWH from Kafka events). There is no separate internal ODS or read-store database — the ODS is `OptimaFY`, exposed through views | Decided, not yet implemented (R8, R9, R13) |
+| ADR-005 | Two derived stores, both rebuildable and neither authoritative: `OptimaFY_Analytics` (ETL from the ODS) and `OptimaCacheDB` (projected by `OptimaQB` from Kafka events, enriched from the ODS views). There is no separate internal ODS or read-store database — the ODS is `OptimaFY`, exposed through views | Decided, not yet implemented (R8, R9, R13) |
 | ADR-006 | VMs with systemd in preference to containers/orchestration, until replica counts demand otherwise | Implemented (documented deployment) |
 | ADR-007 | No shared DTOs between services: `.proto` for synchronous contracts, `EventTypes` for asynchronous ones | Decided, enforced from R5/R6 |
 | ADR-008 | The cache is never authoritative and never decides a state transition | Decided, applies from R12 |
 | ADR-009 | Sharing a database does not create a shared transaction: each host writes only its own tables and publishes through its outbox | Decided, enforced from R1 |
-| ADR-010 | **External clients never read the ODS.** `OptimaWH` projects case-stage changes from Kafka into `OptimaCacheDB`; `OptimaPI` reads `OptimaCacheDB` and nothing else. No grant, connection string or cross-database query links `OptimaPI` to `OptimaFY`. Client query volume therefore cannot become operational load | Decided 2026-11-25; implemented in R13. Supersedes the "OptimaPI reads ODS views" reading of D2 recorded earlier the same day (Q4 withdrawn) |
+| ADR-010 | **External clients never read the ODS.** `OptimaQB` projects case-stage changes from Kafka into `OptimaCacheDB`; `OptimaPI` reads `OptimaCacheDB` and nothing else. No grant, connection string or cross-database query links `OptimaPI` to `OptimaFY`. Client query volume therefore cannot become operational load | Decided 2026-11-25; implemented in R13. Supersedes the "OptimaPI reads ODS views" reading of D2 recorded earlier the same day (Q4 withdrawn). Writer re-attributed from `OptimaWH` to `OptimaQB` on 2026-11-29 (ADR-011) |
+| ADR-011 | **`OptimaQB` is the only integration path to `OptimaWH`.** `OptimaWH` is an independently owned, already-built client-facing project that exposes webhook endpoints and nothing else: no Kafka client, no ODS access, no `OptimaFY` connection string, no database login of any kind. `OptimaQB` — the new `OptimaFY.QueryBroker` host — consumes `fy.case.events`, retrieves the case from the ODS views (`optimafy_read`), prepares the client-facing payload, resolves the endpoint, invokes it over HTTP/HTTPS with an idempotency key and a signature, records every attempt in `WebhookDeliveries`, and retries or parks the delivery. It is also the sole writer of `OptimaCacheDB` (`optimacache_writer`), because it is the only party allowed to read the ODS | Decided 2026-11-29; implemented in R14 (engine) and R13 (store) |
 
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-11-25 | Page created: target architecture as Mermaid, current-state assessment against D1–D8, debt register T1–T20, service boundaries, technology recommendations, phased roadmap R1–R12, documentation coverage, open decisions Q1–Q10 and the ADR log |
-| 2026-11-25 | **D2 approved by the business: one shared database, and the ODS is that database.** Diagram, §A3, §A4 (T1 restated, T18 rewritten, T21 added), §B1 (5 → 3 new units), §B4 rewritten as an ownership map with grant-enforced boundaries, §C2 recommendations, R1/R8/R9/R11/R12, risk register, Q1/Q4 answered, ADR-001/ADR-005 rewritten and ADR-009 added |
-| 2026-11-25 | **External client data serving corrected: `OptimaPI` reads only `OptimaCacheDB`, populated asynchronously by `OptimaWH` from Kafka case-stage events (ADR-010, Q11).** The `OptimaPI → ODS` edge and its `optimafy_read` grant are withdrawn. Diagram redrawn with a separate client-serving database, two labelled flows and an arrow legend; §A1, §A3 (D2), §A4 (T18 restated, **T22/T23 added**), §B1 (why the client store *is* separate), §B4 (`OptimaCacheDB` ownership, "one door" rule, no cross-database queries, restore arithmetic), §C2 (client-serving database row, ODS reader list, DR priority), §C3, **R8 re-scoped**, **R13 added**, M4 re-labelled, critical path, sequencing notes and three new risks, Q4 withdrawn, Q11 answered, **Q12–Q15 opened**, ADR-001/ADR-005 amended, ADR-010 added |
+| 2026-11-25 | **D2 approved by the business: one shared database, and the ODS is that database.** Diagram, §A3, §A4 (T1 restated, T18 rewritten, T21 added), §B1 (5 → 3 new units at the time — 4 since 2026-11-29), §B4 rewritten as an ownership map with grant-enforced boundaries, §C2 recommendations, R1/R8/R9/R11/R12, risk register, Q1/Q4 answered, ADR-001/ADR-005 rewritten and ADR-009 added |
+| 2026-11-25 | **External client data serving corrected: `OptimaPI` reads only `OptimaCacheDB`, populated asynchronously from Kafka case-stage events (ADR-010, Q11).** The `OptimaPI → ODS` edge and its `optimafy_read` grant are withdrawn. Diagram redrawn with a separate client-serving database, two labelled flows and an arrow legend; §A1, §A3 (D2), §A4 (T18 restated, **T22/T23 added**), §B1, §B4 (`OptimaCacheDB` ownership, "one door" rule, no cross-database queries, restore arithmetic), §C2 (client-serving database row, ODS reader list, DR priority), §C3, **R8 re-scoped**, **R13 added**, M4 re-labelled, critical path, sequencing notes and three new risks, Q4 withdrawn, Q11 answered, **Q12–Q15 opened**, ADR-001/ADR-005 amended, ADR-010 added |
+| 2026-11-29 | **`OptimaQB` (Optima Query Broker) introduced as the integration engine; `OptimaWH` reduced to a webhook-only external project (ADR-011, Q16).** The `Kafka → OptimaWH` and `OptimaWH → OptimaCacheDB` edges are withdrawn and replaced by `Kafka → OptimaQB`, `OptimaQB → ODS (read)`, `OptimaQB → OptimaWH (HTTP/HTTPS)` and `OptimaQB → OptimaCacheDB`. Diagram redrawn with `OptimaQB` as a sixth business engine (`OptimaFY.QueryBroker`) and `OptimaWH` carrying no broker, ODS or database access; **Flow A rewritten as nine steps** (consume, ODS retrieval, payload preparation, cache upsert, webhook, retry/DLQ) and Flow B unchanged; §A1 absent-list, §A3 (D2), §A4 (**T22 re-scoped, T23 withdrawn, T24 added**), §B1 (**four** new units), §B2 layout, §B4 (ownership map, grants, one-door rule), §C2 (ODS readers, client store, new webhook-egress row), §C3, **R8 re-scoped, R13 re-scoped, R14 added**, M4, critical path, sequencing notes, two new risks, §E (#17 added), Q5/Q12/Q15 answered, Q11 rewritten, **Q16 answered, Q17–Q18 opened**, ADR-005/ADR-010 amended and ADR-011 added |
 
 
 
