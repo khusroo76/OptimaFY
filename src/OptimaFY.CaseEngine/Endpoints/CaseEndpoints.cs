@@ -47,7 +47,7 @@ public static class CaseEndpoints
             .RequireAuthorization(Policies.BusinessUser)
             .WithName("TransitionCase");
 
-        // Machine-to-machine: a spoke or the integration engine reporting a terminal result.
+        // Machine-to-machine: a spoke reporting a terminal result.
         endpoints.MapPost("/internal/cases/{caseId:guid}/spokes/{spoke}/result", RecordSpokeResultAsync)
             .RequireAuthorization(Policies.InternalService)
             .WithTags("Internal")

@@ -5,13 +5,13 @@
 #   CASE=http://localhost:5081 ./scripts/smoke.sh
 #
 # Flow: applicant token -> submit case -> validation agent activates it ->
-#       three spoke results -> case aggregates -> send to CSG.
+#       three spoke results -> case aggregates -> case finalised (SLA clock closes).
 set -uo pipefail
 
 IDENTITY="${IDENTITY:-http://localhost:5087}"
 CASE="${CASE:-http://localhost:5081}"
 SPOKE="${SPOKE:-http://localhost:5082}"
-INTEGRATION="${INTEGRATION:-http://localhost:5086}"
+SLA="${SLA:-http://localhost:5084}"
 INTERNAL_KEY="${INTERNAL_KEY:-optimafy-development-internal-key}"
 BOOTSTRAP_CODE="${BOOTSTRAP_CODE:-EMP-1001}"
 
@@ -72,22 +72,24 @@ echo "$SUMMARY" | jqget \
   'str(d["value"]["status"]) + " / report=" + str(d["value"]["reportOutcome"]) + " / checks=" + str(len(d["value"]["spokeChecks"]))' \
   || fail "read case"
 
-say "case: sufficient -> CSG"
+say "case: sufficient -> finalised"
 curl -sS -o /tmp/t1.json -w 'MarkSufficient=%{http_code}\n' -X POST \
   "$CASE/api/cases/$CASE_ID/transitions/MarkSufficient" "${staff_header[@]}"
-curl -sS -o /tmp/t2.json -w 'SendToCsg=%{http_code}\n' -X POST \
-  "$CASE/api/cases/$CASE_ID/transitions/SendToCsg" "${staff_header[@]}"
+curl -sS -o /tmp/t2.json -w 'Finalise=%{http_code}\n' -X POST \
+  "$CASE/api/cases/$CASE_ID/transitions/Finalise" "${staff_header[@]}"
 curl -sS "$CASE/api/cases/$CASE_ID" "${staff_header[@]}" \
   | jqget 'str(d["value"]["stage"]) + " / " + str(d["value"]["status"])' || true
 
-say "integration: CSG handover projection"
-code=$(curl -sS -o /tmp/handover.json -w '%{http_code}' \
-  "$INTEGRATION/api/integration/csg/$CASE_ID" "${staff_header[@]}")
-echo "GET /api/integration/csg/$CASE_ID -> $code"
+say "sla: validation clock closed by case.finalised"
+code=$(curl -sS -o /tmp/sla.json -w '%{http_code}' \
+  "$SLA/api/sla/$CASE_ID" "${staff_header[@]}")
+echo "GET /api/sla/$CASE_ID -> $code"
 if [[ "$code" == "200" ]]; then
-  cat /tmp/handover.json | jqget 'str(d["value"])' || cat /tmp/handover.json
+  cat /tmp/sla.json \
+    | jqget '", ".join(str(c.get("kind")) + "=" + str(c.get("state")) for c in d["value"])' \
+    || cat /tmp/sla.json
 else
-  echo "(no handover row: the integration engine is not running, or Kafka is disabled and the"
+  echo "(no clocks: the SLA engine is not running, or Kafka is disabled and the"
   echo " in-process bus cannot cross service boundaries — start the stack with Kafka:Enabled=true)"
 fi
 
