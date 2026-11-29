@@ -28,7 +28,6 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Sla` | `SweepInterval` | CaseSlaEngine background sweep, default `00:05:00` |
 | `Assignment` | `AutoAssign`, `DefaultAgentId` | Fallback owner when Identity has no candidate |
 | `Identity` | `BaseUrl`, `InternalApiKey`, `Bootstrap:*` | Roster client and first administrator |
-| `Csg` | `BaseUrl`, `WebhookSecret` | Empty `BaseUrl` keeps the simulated gateway |
 | `Workflows` | `Enabled`, `WorkflowDb`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa) |
 | `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient`, `DefaultPageSize`, `MaxPageSize`, `MaxWorklistRows`, `DefaultAuditPageSize` | House default agreement, follow-up plan, evidence store, escalation and the worklist/audit paging caps (InsuffEngine) |
 
@@ -118,7 +117,6 @@ A shared environment is deployed from published output and a process supervisor;
 | InsuffEngine | 5083 |
 | CaseSlaEngine | 5084 |
 | NotificationEngine | 5085 |
-| IntegrationEngine | 5086 |
 | IdentityEngine | 5087 |
 
 ## Logging and correlation

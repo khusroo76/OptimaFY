@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 184 tests, all green
+dotnet test tests/OptimaFY.Tests          # 185 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -41,7 +41,7 @@ are all exercised, not mocked away.
 | Kafka round trips | Needs a broker | `InMemoryEventBus` exercises the same `IEventBus` contract |
 | HTTP endpoints end to end | Needs hosts and a database | `scripts/smoke.sh` covers the happy path against real SQL Server |
 | SQL Server specific behaviour | Tests use the in-memory provider | Migrations and indexes are verified when the schema is created |
-| Email / CSG delivery | Both are seams (`IEmailSender`, CSG gateway) | Replaced by fakes in tests; live providers are a deployment step |
+| Email delivery | A seam (`IEmailSender`) | Replaced by a fake in tests; a live provider is a deployment step |
 
 ## Conventions
 

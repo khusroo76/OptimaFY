@@ -36,7 +36,7 @@ InsuffEngine uses it to pick that customer's response window. Without it the hou
 days) applies.
 
 `trigger` is one of `Activate`, `MarkInsufficient`, `SubmitCorrections`, `RejectCorrections`,
-`AcceptCorrections`, `MarkSufficient`, `SendToCsg`, `HandToQa`; the optional body is
+`AcceptCorrections`, `MarkSufficient`, `Finalise`, `HandToQa`; the optional body is
 `{ "reason": "..." }` and is mandatory for the transitions listed in
 [Case lifecycle](03-Case-Lifecycle#transitions).
 
@@ -422,26 +422,16 @@ Retries are capped at `Notifications:MaxAttempts` (default 3), after which the n
 `Abandoned` and no further retry is accepted — the cap lives on the aggregate (`CanRetry`), not in
 the endpoint.
 
-## IntegrationEngine — `:5086`
+## The retired integration engine (`:5086`)
 
-| Method | Path | Policy | Purpose |
-|---|---|---|---|
-| GET | `/api/integration/csg/` | ValidationAgent | List handovers (`?status=`) |
-| GET | `/api/integration/csg/{caseId}` | BusinessUser | Handover for a case |
-| POST | `/api/integration/csg/{caseId}/retry` | ValidationAgent | Retry a failed handover |
-| POST | `/api/integration/csg/webhook` | Anonymous + HMAC | CSG acknowledgement |
+`OptimaFY.IntegrationEngine` was deleted in C0. It served the CSG handover (`GET /api/integration/csg/`,
+`GET /api/integration/csg/{caseId}`, `POST /api/integration/csg/{caseId}/retry`) and an anonymous,
+HMAC-signed acknowledgement webhook (`POST /api/integration/csg/webhook`). Nothing published a handover
+command and `Csg:BaseUrl` was never set, so the endpoints only ever served a table nobody wrote.
 
-The webhook is anonymous by design (CSG cannot hold an OptimaFY token); the credential is the
-signature:
-
-```
-X-Csg-Signature: <lowercase hex HMAC-SHA256 of the raw body, key = Csg:WebhookSecret>
-```
-
-Comparison uses `CryptographicOperations.FixedTimeEquals`. A missing `Csg:WebhookSecret` makes the
-endpoint answer `dependency_unavailable` instead of accepting unsigned traffic, so the endpoint fails
-closed. Handover creation is idempotent through a unique index on `CsgHandover.CaseId`: a redelivered
-command is a no-op, never a second handover.
+The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, the
+`fy.integration.commands` topic and the `policy.integration` policy are retired with it;
+`fy.integration.events` stays reserved for the client-facing egress (R14, `OptimaQB`).
 
 ## IdentityEngine — `:5087`
 

@@ -14,8 +14,8 @@ development convenience, and which step fails if you skip it.
 | Packaging | `.dockerignore` exists, **no `Dockerfile`** | Ship `dotnet publish` output and supervise the process (systemd/NSSM). Container images are roadmap item 5, so do not plan a Kubernetes/Helm rollout for this release |
 | Schema | `Database:EnsureCreated=true` everywhere, **no EF migrations committed** | Step 4 is a real decision, not a formality. Either generate migrations first, or accept that an upgrade is drop-and-recreate with no data migration |
 | Messaging | `Kafka:Enabled=false` and `Messaging:UseInMemory=true` in every `appsettings.json` | The in-process bus cannot cross a process boundary: every cross-service flow stops after one hop. Set both for a shared environment |
-| Topics | `AllowAutoCreateTopics = false` in the consumer, `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` in compose | Nothing creates topics for you. The 10 topics and their 10 `.dlq` twins must exist before the first start |
-| Secrets | Development keys are committed in `appsettings.json` | `Jwt:SigningKey`, `InternalAuth:ApiKey` and `Csg:WebhookSecret` must be replaced. `JwtOptions.Validate` refuses to start below 32 characters, and the dev key is public |
+| Topics | `AllowAutoCreateTopics = false` in the consumer, `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` in compose | Nothing creates topics for you. The 9 topics and their 9 `.dlq` twins must exist before the first start |
+| Secrets | Development keys are committed in `appsettings.json` | `Jwt:SigningKey` and `InternalAuth:ApiKey` must be replaced. `JwtOptions.Validate` refuses to start below 32 characters, and the dev key is public |
 | Identity | `Identity:Bootstrap` seeds `EMP-1001` as administrator while the roster is empty | Anyone who knows that employee code can mint an admin token. Step 10 closes it |
 | Evidence | Uploads are written to `Insufficiency:EvidencePath` on local disk | Needs a persistent volume that survives a redeploy; shared storage before a second InsuffEngine replica |
 | Background loops | `InsufficiencySweeper`, `SlaSweeper`, `OutboxDispatcher<TContext>` are plain `BackgroundService` loops with **no lease** | One replica per owning host (see [Scaling](#scaling-and-restart-rules)) |
@@ -40,7 +40,7 @@ Fill this in as part of the change ticket and keep it with the release.
 | Environment (UAT / Production) | |
 | Hosts and ports deployed | |
 | Schema approach (migrations / `EnsureCreated`) | |
-| Secret versions (`Jwt:SigningKey`, `InternalAuth:ApiKey`, `Csg:WebhookSecret`) | |
+| Secret versions (`Jwt:SigningKey`, `InternalAuth:ApiKey`) | |
 | Deployed by / date | |
 | Verified by / date | |
 
@@ -60,7 +60,6 @@ Kafka client ids are the identity a broker operator sees in `kafka-consumer-grou
 | InsuffEngine | `src/OptimaFY.InsuffEngine` | 5083 | `OptimaFY_InsuffEngine` | `optima-fy-insuff-engine` |
 | CaseSlaEngine | `src/OptimaFY.CaseSlaEngine` | 5084 | `OptimaFY_CaseSlaEngine` | `optima-fy-casesla-engine` |
 | NotificationEngine | `src/OptimaFY.NotificationEngine` | 5085 | `OptimaFY_NotificationEngine` | `optima-fy-notification-engine` |
-| IntegrationEngine | `src/OptimaFY.IntegrationEngine` | 5086 | `OptimaFY_IntegrationEngine` | `optima-fy-integration-engine` |
 | Gateway | `src/OptimaFY.Gateway` | 5080 | — (stateless) | `optima-fy-gateway` |
 
 Ports are not in `Program.cs` and there is no `launchSettings.json`: a host listens on Kestrel's default
@@ -99,7 +98,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 184, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 185, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -111,7 +110,7 @@ server.
 RELEASE=/srv/optimafy/releases/$(git rev-parse --short HEAD)
 
 for host in IdentityEngine CaseEngine SpokeEngine InsuffEngine CaseSlaEngine \
-            NotificationEngine IntegrationEngine Gateway; do
+            NotificationEngine Gateway; do
   dotnet publish "src/OptimaFY.$host" -c Release -o "$RELEASE/$host"
 done
 ```
@@ -131,7 +130,7 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > **Target change (R1).** The approved architecture is **one `OptimaFY` database** (shared schema,
 > logical ownership) and that database **is the ODS**. The database count below collapses to one and the
 > isolation moves from "separate databases" to "separate logins with grants": `optimafy_case`,
-> `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`, `optimafy_integration`,
+> `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`,
 > `optimafy_identity`, `optimafy_workflow` — each granted DML on its own tables only, no
 > `db_datareader` for anyone, a separate DDL login for migrations, plus `optimafy_read` with `SELECT` on
 > the ODS views for the reporting ETL and the new **`OptimaQB`** (`OptimaFY.QueryBroker`), which also
@@ -146,7 +145,7 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > ships, use the per-service procedure below — it is what the current code expects.
 
 ```sql
-CREATE DATABASE OptimaFY_IdentityEngine;   -- repeat for the other six
+CREATE DATABASE OptimaFY_IdentityEngine;   -- repeat for the other five
 GO
 CREATE LOGIN optimafy_identity WITH PASSWORD = '<generated>';
 GO
@@ -157,7 +156,7 @@ GO
 ```
 
 Repeat for `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`, `OptimaFY_InsuffEngine`,
-`OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine`, `OptimaFY_IntegrationEngine`.
+`OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine`.
 
 Notes that bite in practice:
 
@@ -190,7 +189,6 @@ write the choice into the deployment record.
 for ctx in "src/OptimaFY.CaseEngine CaseDbContext" "src/OptimaFY.SpokeEngine SpokeDbContext" \
            "src/OptimaFY.InsuffEngine InsuffDbContext" "src/OptimaFY.CaseSlaEngine SlaDbContext" \
            "src/OptimaFY.NotificationEngine NotificationDbContext" \
-           "src/OptimaFY.IntegrationEngine IntegrationDbContext" \
            "src/OptimaFY.IdentityEngine IdentityDbContext"; do
   set -- $ctx
   dotnet ef migrations add InitialCreate --project "$1" --context "$2" --output-dir Persistence/Migrations
@@ -222,13 +220,13 @@ context. For option B, the count is confirmed only after the first start in Step
 
 ### Step 5 — Provision Kafka
 
-Ten topics plus ten dead-letter twins. Auto-creation is off on both sides, so a missing topic is a
+Nine topics plus nine dead-letter twins. Auto-creation is off on both sides, so a missing topic is a
 producer error at runtime, not a convenience.
 
 ```bash
 BROKER=kafka-1.prod:9093
 for t in fy.case.events fy.spoke.events fy.spoke.commands fy.insuff.events fy.sla.events \
-         fy.notification.commands fy.notification.events fy.integration.commands \
+         fy.notification.commands fy.notification.events \
          fy.integration.events fy.identity.events; do
   kafka-topics.sh --bootstrap-server "$BROKER" --create --if-not-exists \
     --topic "$t" --partitions 6 --replication-factor 3 \
@@ -247,22 +245,21 @@ done
 - `Messaging:TopicPrefix` exists in configuration but `KafkaEventBus` never applies it. Do not use it
   to isolate environments — use a separate cluster.
 - Consumer groups to expect in `kafka-consumer-groups.sh --list`: `fy-case`, `fy-spoke`, `fy-insuff`,
-  `fy-insuff-notifications`, `fy-sla`, `fy-notification`, `fy-integration`, `fy-identity`.
+  `fy-insuff-notifications`, `fy-sla`, `fy-notification`, `fy-identity`.
 
 **Exit criterion:** `kafka-topics.sh --describe --topic fy.case.events` shows RF 3 and
-`min.insync.replicas=2`; the topic list contains all 20 names.
+`min.insync.replicas=2`; the topic list contains all 18 names.
 
 ### Step 6 — Generate the secrets
 
 ```bash
 openssl rand -base64 48     # Jwt:SigningKey      (must be >= 32 characters)
 openssl rand -hex 32        # InternalAuth:ApiKey
-openssl rand -hex 32        # Csg:WebhookSecret   (agree the same value with CSG)
 ```
 
 Rules, all enforced by code or by consequence:
 
-- The **same** `Jwt:SigningKey`, `Jwt:Issuer` and `Jwt:Audience` on all eight processes. Every host
+- The **same** `Jwt:SigningKey`, `Jwt:Issuer` and `Jwt:Audience` on all seven processes. Every host
   validates tokens locally with the symmetric key; one different value means `401` on that host only,
   which is easy to misread as a routing problem.
 - One `InternalAuth:ApiKey` shared by all hosts, and the same value again in `Identity:InternalApiKey`
@@ -323,7 +320,6 @@ setting people forget, because they default to `localhost`:
       "insuff-engine":       { "Destinations": { "primary": { "Address": "http://10.0.4.13:5083/" } } },
       "sla-engine":          { "Destinations": { "primary": { "Address": "http://10.0.4.14:5084/" } } },
       "notification-engine": { "Destinations": { "primary": { "Address": "http://10.0.4.15:5085/" } } },
-      "integration-engine":  { "Destinations": { "primary": { "Address": "http://10.0.4.16:5086/" } } },
       "identity-engine":     { "Destinations": { "primary": { "Address": "http://10.0.4.17:5087/" } } }
     }
   }
@@ -345,8 +341,6 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `Messaging__UseInMemory` | `true` | `false` (either flag alone forces the in-process bus) |
 | `Jwt__SigningKey` | `optimafy-development-signing-key-…` | Step 6 value, identical everywhere |
 | `InternalAuth__ApiKey` | `optimafy-development-internal-key` | Step 6 value |
-| `Csg__WebhookSecret` | empty | Step 6 value; empty makes the webhook fail closed with `503 dependency_unavailable` |
-| `Csg__BaseUrl` | empty | The real CSG endpoint, or empty to keep the simulated gateway |
 | `Identity__BaseUrl` | `http://localhost:5087` | IdentityEngine's address |
 | `Identity__Bootstrap__Enabled` | `true` | `false` after Step 10 |
 | `Insufficiency__EvidencePath` | `evidence/insufficiencies` (relative) | Absolute path on the persistent volume |
@@ -373,8 +367,7 @@ until every host it routes to is ready.
 | 4 | InsuffEngine | 5083 | Healthy (evidence volume writable) |
 | 5 | CaseSlaEngine | 5084 | Healthy |
 | 6 | NotificationEngine | 5085 | Healthy (templates seeded) |
-| 7 | IntegrationEngine | 5086 | Healthy |
-| 8 | Gateway | 5080 | Healthy, `/gateway/routes` lists 8 routes |
+| 7 | Gateway | 5080 | Healthy, `/gateway/routes` lists 7 routes |
 
 A systemd unit per host (repeat with the right name, port and environment file):
 
@@ -467,15 +460,8 @@ Clean up the verification item so it never reaches the operator worklist:
 curl -fsS -X POST "$GW/api/insufficiencies/$INS/resolve" -H "Authorization: Bearer $AGENT"
 ```
 
-If `Csg:WebhookSecret` is set, an unsigned callback must be rejected (`403 invalid_signature`):
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$GW/api/integration/csg/webhook" \
-  -H 'Content-Type: application/json' -d '{}'        # expect 403
-```
-
-**Exit criterion:** the 200s above, `403` for the unsigned webhook, and every `fy-*` consumer group
-`stable` in `kafka-consumer-groups.sh --describe --all-groups`.
+**Exit criterion:** the 200s above, and every `fy-*` consumer group `stable` in
+`kafka-consumer-groups.sh --describe --all-groups`.
 
 ### Step 10 — Hand over the first administrator
 
@@ -524,7 +510,7 @@ versions. Everything a rollback needs is in that table.
 | InsuffEngine | 1 | `InsufficiencySweeper` publishes `insuff.attempt-due`; two sweepers double the reminders. Also owns the evidence volume |
 | CaseSlaEngine | 1 | `SlaSweeper` has no lease: two replicas emit duplicate `sla.breached` events |
 | NotificationEngine | 1 | `NotificationTemplateSeeder` plus the dispatch loop |
-| SpokeEngine / IntegrationEngine | 1 | Consumer loops over the same partitions |
+| SpokeEngine | 1 | Consumer loops over the same partitions |
 
 The pattern is the same everywhere: **the HTTP endpoints are replica-safe, the background loops are
 not.** Read-side scale-out belongs in front of the gateway, or waits for a lease (see the
@@ -583,7 +569,7 @@ that are specific to a first deployment:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Host exits at startup: `Jwt configuration is invalid` | `Jwt:SigningKey` shorter than 32 characters or missing on that host | Use the Step 6 value on all eight hosts |
+| Host exits at startup: `Jwt configuration is invalid` | `Jwt:SigningKey` shorter than 32 characters or missing on that host | Use the Step 6 value on all seven hosts |
 | `401` from one host only | Different `Jwt:SigningKey`/`Issuer`/`Audience`, or an `InternalAuth:ApiKey` mismatch on an internal call | Compare the env files key by key |
 | Everything returns `502` through the gateway | `ReverseProxy:Clusters:*:Destinations:*:Address` still `localhost` | Step 7 overlay |
 | Events published, nothing consumes them | `Kafka:Enabled=false` or `Messaging:UseInMemory=true` on the consumer side | Both flags on every host |
@@ -597,17 +583,17 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `184` tests passed.
-- [ ] Seven databases created, one least-privilege login each; connection strings verified from the app tier.
+- [ ] Release commit recorded; build clean; `185` tests passed.
+- [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
-- [ ] 20 Kafka topics exist with RF 3 and `min.insync.replicas=2`.
-- [ ] `Jwt:SigningKey`, `InternalAuth:ApiKey`, `Csg:WebhookSecret` generated, stored, identical where required.
+- [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.
+- [ ] `Jwt:SigningKey` and `InternalAuth:ApiKey` generated, stored, identical where required.
 - [ ] No `optimafy-development-*` value reachable in the deployed configuration.
 - [ ] `Kafka:Enabled=true` and `Messaging:UseInMemory=false` on every host.
 - [ ] `ReverseProxy` cluster addresses point at real hosts, each ending with `/`.
 - [ ] Evidence volume mounted, writable by the service account, included in the backup job.
 - [ ] `WorkingDay` holidays for this year and next loaded; `TimeZoneId` resolves on the host.
-- [ ] All eight `/health/ready` Healthy; `/gateway/routes` lists 8 routes.
+- [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 7 routes.
 - [ ] Step 9 verification passed and its output attached to the change ticket.
 - [ ] Real administrators registered; seeded `EMP-1001` deactivated; `Identity:Bootstrap:Enabled=false`.
 - [ ] Monitoring covers readiness, DLQ offsets, outbox backlog and evidence volume free space.

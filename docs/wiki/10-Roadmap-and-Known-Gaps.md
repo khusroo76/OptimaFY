@@ -28,7 +28,7 @@ development. Elsa's persistence context needs its own migrations when
 **Why:** booting Elsa requires its persistence schema (`Elsa.*` inside the shared database) to exist.
 
 **Done when:** `Workflows:Enabled=true` runs one `optimafy-case-lifecycle` instance from
-`case.activated` to CSG handover, with the HTTP activities calling the services back over the
+`case.activated` to finalisation, with the HTTP activities calling the services back over the
 internal key, and the timeline delays proven against the working-day calendar.
 
 ## 3. Channel adapters are seams
@@ -36,13 +36,11 @@ internal key, and the timeline delays proven against the working-day calendar.
 | Seam | Current behaviour | Needed |
 |---|---|---|
 | `INotificationSender` (one per channel) | `SimulatedNotificationSender` logs the message and returns a `sim-…` id. Email, SMS and WhatsApp (`NotificationChannel.WhatsApp`) all have templates and are exercised by the follow-up plan | SMTP or Microsoft Graph for email, a gateway for SMS and WhatsApp |
-| CSG gateway | Simulated when `Csg:BaseUrl` is empty | Real endpoint + shared `Csg:WebhookSecret` |
 | OptimaWH push | Three event constants (`integration.optimawh-push-requested` / `-pushed` / `-failed`), no publisher, no adapter, no retry, no delivery ledger | `OptimaQB`'s webhook egress (R14): endpoint contract and authentication (Q17), idempotency key, retry/DLQ, `WebhookDeliveries` ledger and replay |
 | `IFollowUpEvidenceStore` | Files written under `Insufficiency:EvidencePath` on the local disk | Object storage shared by every replica, with retention and malware scanning |
 
-**Done when:** a notification is delivered by a real provider, a handover reaches CSG and is
-acknowledged through the signed webhook, and a client-facing status change reaches `OptimaWH` as a
-signed webhook with a recorded delivery row (R14).
+**Done when:** a notification is delivered by a real provider, and a client-facing status change
+reaches `OptimaWH` as a signed webhook with a recorded delivery row (R14).
 
 ## 3a. The QA handover has no case-side consumer yet
 
@@ -69,7 +67,8 @@ job, and uploads are scanned before they become downloadable.
 Kafka running.
 
 **Done when:** a compose profile starts the hosts with Kafka enabled, the smoke script asserts the
-CSG handover row, notification rows and published outbox events, and the same scenario runs in CI.
+finalised case, its closed SLA clock, the notification rows and the published outbox events, and the
+same scenario runs in CI.
 
 ## 5. Container images
 
@@ -132,7 +131,7 @@ customer-facing reason to exist, and it is scoped to exactly the fields a client
 **Done when:** `OptimaPI` answers client status queries from `OptimaCacheDB` while holding no
 `OptimaFY` connection string, `OptimaQB` delivers a signed webhook to `OptimaWH` for every client-facing
 stage change with a delivery row to prove it, the Reporting Engine ETLs the shared database into
-`OptimaFY_Analytics` on a schedule, and the Package Engine assembles the document bundle CSG expects —
+`OptimaFY_Analytics` on a schedule, and the Package Engine assembles the document bundle a finalised case hands over —
 all without a second write path.
 
 ## 10. Per-customer service levels reach the insufficiency clock only
@@ -163,7 +162,7 @@ this list only maps today's items onto it:
 | 4. End-to-end automation | **R2** — the pipeline and the integration test project |
 | 7. First-run credentials, 8. Gateway hardening | **R3** |
 | 6. Observability | **R4** |
-| 3. Channel adapters (CSG, email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |
+| 3. Channel adapters (email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |
 | 2. Elsa runtime, 3a. QA handover consumer | **R7** |
 | 9. Read model, reporting and packaging | **R8**, **R9**, **R10** |
 | 10. Per-customer service levels | after **R5**, when the profile can be published as an event |

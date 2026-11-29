@@ -46,7 +46,6 @@ dotnet run --project src/OptimaFY.SpokeEngine      --urls http://localhost:5082
 dotnet run --project src/OptimaFY.InsuffEngine     --urls http://localhost:5083
 dotnet run --project src/OptimaFY.CaseSlaEngine    --urls http://localhost:5084
 dotnet run --project src/OptimaFY.NotificationEngine --urls http://localhost:5085
-dotnet run --project src/OptimaFY.IntegrationEngine  --urls http://localhost:5086
 dotnet run --project src/OptimaFY.Gateway          --urls http://localhost:5080
 ```
 
@@ -61,7 +60,6 @@ app listening on 5081). Every host also honours `ASPNETCORE_URLS`.
 | InsuffEngine | 5083 | `/swagger` |
 | CaseSlaEngine | 5084 | `/swagger` |
 | NotificationEngine | 5085 | `/swagger` |
-| IntegrationEngine | 5086 | `/swagger` |
 | IdentityEngine | 5087 | `/swagger` |
 
 ## 3. Database schemas
@@ -111,11 +109,11 @@ CASE=http://localhost:5099 ./scripts/smoke.sh   # alternate port
 ```
 
 The script walks the whole lifecycle: applicant token → submit → activate → three spoke results →
-aggregate → `MarkSufficient` → `SendToCsg`.
+aggregate → `MarkSufficient` → `Finalise` (and the SLA engine closes the validation clock).
 
 > **In-memory bus caveat.** With `Kafka:Enabled=false` (or `Messaging:UseInMemory=true`) the bus is
-> process-local, so commands addressed to another service (for example the CSG handover command that
-> CaseEngine publishes for IntegrationEngine) never arrive. Every host logs a warning at startup.
+> process-local, so commands addressed to another service (for example the spoke check command that
+> CaseEngine publishes for SpokeEngine) never arrive. Every host logs a warning at startup.
 > Run Kafka and set `Kafka:Enabled=true` to exercise cross-service flows end to end.
 
 ## 6. Tests
@@ -124,4 +122,4 @@ aggregate → `MarkSufficient` → `SendToCsg`.
 dotnet test tests/OptimaFY.Tests
 ```
 
-Expected today: **184 passed**. See [Testing](09-Testing).
+Expected today: **185 passed**. See [Testing](09-Testing).

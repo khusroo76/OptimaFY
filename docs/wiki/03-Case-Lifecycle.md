@@ -12,8 +12,8 @@ mutates a case goes through `CaseStateMachine.Validate`; endpoints never branch 
 | `InProgress` | 2 | In Progress – Agent Review | Auto-assigned to a validation agent |
 | `Pending` | 3 | Pending (Action Required) | Insufficiency raised, waiting for the applicant |
 | `UnderReview` | 4 | Under Review | Applicant submitted corrections |
-| `Sufficient` | 5 | Sufficient | No open insufficiency; awaiting CSG handover |
-| `SentToCsg` | 6 | Sent to CSG | Handed over; read-only, terminal |
+| `Sufficient` | 5 | Sufficient | No open insufficiency; awaiting finalisation |
+| `Finalised` | 6 | Finalised | Report finalised; read-only, terminal |
 | `HandedToQa` | 7 | Handed to QA | Fulfilment unsuccessful / window elapsed, terminal |
 
 Stage values are persisted as `TINYINT` and **must never be renumbered**.
@@ -28,7 +28,7 @@ Stage values are persisted as `TINYINT` and **must never be renumbered**.
 | `UnderReview` | `RejectCorrections` | `Pending` | ValidationAgent | required | required |
 | `UnderReview` | `AcceptCorrections` | `Sufficient` | ValidationAgent | — | required |
 | `InProgress` | `MarkSufficient` | `Sufficient` | ValidationAgent | — | required |
-| `Sufficient` | `SendToCsg` | `SentToCsg` | Integration, System | — | required |
+| `Sufficient` | `Finalise` | `Finalised` | System, ValidationAgent, TeamLeader | — | required |
 | `Pending` | `HandToQa` | `HandedToQa` | System, ImtAgent, TeamLeader | required | required |
 
 `admin` bypasses the actor check; it never bypasses the stage, the reason or the ownership rules.
@@ -44,9 +44,9 @@ stateDiagram-v2
     UnderReview --> Pending: RejectCorrections
     UnderReview --> Sufficient: AcceptCorrections
     InProgress --> Sufficient: MarkSufficient
-    Sufficient --> SentToCsg: SendToCsg
+    Sufficient --> Finalised: Finalise
     Pending --> HandedToQa: HandToQa
-    SentToCsg --> [*]
+    Finalised --> [*]
     HandedToQa --> [*]
 :::
 

@@ -10,7 +10,6 @@
 | `OptimaFY.InsuffEngine` | web host | Insufficient-information loop: per-customer response window, live clock, seven follow-up attempts (email/SMS/WhatsApp delegated to NotificationEngine, calls made by IMT agents), evidence, QA handover |
 | `OptimaFY.CaseSlaEngine` | web host | SLA clocks per case and per stage, breach sweep |
 | `OptimaFY.NotificationEngine` | web host | Template-driven notifications: resolve the type, render, persist, dispatch, retry |
-| `OptimaFY.IntegrationEngine` | web host | CSG handover and the signed inbound acknowledgement webhook. The outbound `OptimaWH` push moves to the new `OptimaFY.QueryBroker` (**OptimaQB**, R14). It does **not** write `OptimaCacheDB` and it is not the client API — OptimaPI is an external service that reads `OptimaCacheDB` only (ADR-010) |
 | `OptimaFY.IdentityEngine` | web host | Agent/applicant roster, token issuance, assignment lookup |
 | `OptimaFY.Gateway` | web host | YARP reverse proxy and route introspection |
 | `OptimaFY.Tests` | xUnit | Unit and integration tests for Core, CaseEngine and Workflow |
@@ -123,8 +122,7 @@ the domain change and the outbox rows are committed together.
 ## Why microservices here
 
 The BRD describes four independent responsibility areas that change at different speeds: the case
-lifecycle, three external checks, the interaction with CSG, and notifications. Splitting them
-means:
+lifecycle, the three external checks, the SLA clocks, and notifications. Splitting them means:
 
 - a failing spoke or notification provider cannot block case transitions,
 - each service scales on its own signal (spoke checks are chatty, case transitions are not),

@@ -25,8 +25,7 @@ process boundary, so when it is selected the host logs a warning at startup
 | `fy.sla.events` | CaseSlaEngine | NotificationEngine |
 | `fy.notification.commands` | CaseEngine, SpokeEngine, InsuffEngine, anyone | NotificationEngine |
 | `fy.notification.events` | NotificationEngine | InsuffEngine (follow-up outcomes), audit / reporting |
-| `fy.integration.commands` | CaseEngine | IntegrationEngine |
-| `fy.integration.events` | IntegrationEngine | CaseEngine, NotificationEngine |
+| `fy.integration.events` | none today — reserved for the client-facing egress (R14, `OptimaQB`) | — |
 | `fy.identity.events` | IdentityEngine | CaseEngine (agent caseload projection) |
 
 Every topic has a dead-letter twin, `Topics.Dlq(topic)` → `<topic>.dlq`. Consumer groups are declared

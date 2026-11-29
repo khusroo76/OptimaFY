@@ -2,7 +2,7 @@
 
 OptimaFY is the case-management platform behind the IMS portal: an applicant submits a case, three
 external "spoke" checks verify education, employment and certification, and the file walks a fixed
-lifecycle through validation, sufficiency, CSG handover and QA.
+lifecycle through validation, sufficiency, finalisation and QA.
 
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
@@ -31,13 +31,13 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 
 | Box in the picture | In this repository |
 |---|---|
-| API Gateway / reverse proxy | `OptimaFY.Gateway` (YARP, 8 routes) |
+| API Gateway / reverse proxy | `OptimaFY.Gateway` (YARP, 7 routes) |
 | OptimaFY Core + Elsa BPM | `OptimaFY.CaseEngine` with the shared `OptimaFY.Core` state machine; Elsa is registered but disabled by default |
 | Notification Module | `OptimaFY.NotificationEngine` |
 | Insuff Engine | `OptimaFY.InsuffEngine` |
 | CASE SLA Engine | `OptimaFY.CaseSlaEngine` |
 | `OptimaFY.QueryBroker` (**OptimaQB**) | **Target state only** — the new integration engine. Consumes `fy.case.events`, reads the ODS views, prepares the client-facing payload, writes `OptimaCacheDB`, and delivers signed webhooks to `OptimaWH` with retries and a delivery ledger (R13/R14) |
-| OptimaWH | External system in an **independently owned, already-built** client-facing project. **Webhook endpoints only**: no Kafka client, no ODS access, no database login. This repository holds the inbound half of the relationship — CSG handover and the signed acknowledgement webhook — in `OptimaFY.IntegrationEngine` |
+| OptimaWH | External system in an **independently owned, already-built** client-facing project. **Webhook endpoints only**: no Kafka client, no ODS access, no database login. This repository holds no part of the relationship: the CSG handover and its signed acknowledgement webhook were decommissioned in C0 (the handover never had a live endpoint), and the outbound push towards the client side is `OptimaQB`'s job (R14) |
 | OptimaPI | External system. The client-facing API: reads `OptimaCacheDB` only, with **no connection string to `OptimaFY`** |
 | ODS | **The shared `OptimaFY` database itself** — approved, no separate store to build. The read views and the read-only login serve the reporting ETL and `OptimaQB` (R8) and are **not** available to OptimaPI or OptimaWH |
 | `OptimaCacheDB` | **Target state only** — the separate client-serving database `OptimaQB` writes and OptimaPI reads (R13) |
@@ -55,7 +55,7 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 | [API reference](04-API-Reference) | Every endpoint, its policy and its payload |
 | [Messaging and outbox](05-Messaging-and-Outbox) | Topics, event types, inbox/outbox, exactly-once delivery |
 | [Workflows (Elsa)](06-Workflows-Elsa) | Optional BPM orchestration, timeline rules, custom activities |
-| [Security model](07-Security-Model) | Roles, policies, JWT, internal API key, CSG webhook HMAC |
+| [Security model](07-Security-Model) | Roles, policies, JWT, internal API key |
 | [Operations](08-Operations) | Health checks, configuration reference, schema creation, deployment |
 | [Testing](09-Testing) | Test inventory, how to run, what is and is not covered |
 | [Roadmap and known gaps](10-Roadmap-and-Known-Gaps) | Deliberate shortcuts and the next steps |
@@ -67,7 +67,7 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 184 xUnit tests, all passing |
+| Tests | 185 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |
@@ -84,7 +84,7 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
    consolidation — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation).)
 2. **Effects are written once.** A domain change, its inbox row and its outbox rows are committed in
    a single `SaveChanges`, then published by `OutboxDispatcher<TContext>`.
-3. **Idempotency lives in the schema.** Unique indexes (`CsgHandover.CaseId`, inbox message ids)
+3. **Idempotency lives in the schema.** Unique indexes (inbox message ids, case reference numbers)
    make duplicate delivery a no-op instead of a code path.
 4. **The pipeline is shared.** Validation, ProblemDetails, correlation ids and Swagger come from
    `OptimaFY.Core.Web`, so every host behaves identically.

@@ -19,10 +19,10 @@ vice versa.
 | Role slug | BRD actor | Can |
 |---|---|---|
 | `applicant` | IMS portal user | Submit cases, submit corrections, view own case |
-| `validation_agent` | Validation Agent | Own cases, assign, activate, decide sufficiency, request handover |
+| `validation_agent` | Validation Agent | Own cases, assign, activate, decide sufficiency, finalise the report |
 | `imt_agent` | IMT Agent | QA desk |
 | `team_leader` | Team Leader | QA desk, escalation |
-| `integration` | Integration engine | CSG handover transitions |
+| `integration` | Client-facing egress (`OptimaQB`) | No case transition — the machine credential for the outbound side |
 | `admin` | Administrator | Everything, including catalogue and roster |
 | `internal` | Machine | Internal endpoints only |
 
@@ -38,7 +38,6 @@ first, so a multi-role token behaves predictably.
 | `policy.applicant` | `applicant` or `admin` |
 | `policy.validation-agent` | `validation_agent` or `admin` |
 | `policy.quality-assurance` | `imt_agent`, `team_leader` or `admin` |
-| `policy.integration` | `integration`, `internal` or `admin` (either scheme) |
 | `policy.administrator` | `admin` |
 
 Policies do not replace the state machine: a valid `validation_agent` token can still be refused by
@@ -68,28 +67,18 @@ symmetric key rather than fetching a discovery document. Leaving `Authority` emp
 `RequireHttpsMetadata: false` is what allows the suite to run on a laptop; a deployment that
 delegates to Entra ID sets `Authority` and drops `SigningKey`.
 
-## The CSG webhook
+## The retired inbound webhook
 
-`POST /api/integration/csg/webhook` is `AllowAnonymous` because CSG cannot present an OptimaFY token.
-Its credential is an HMAC over the raw request body:
+There is no anonymous endpoint left. `OptimaFY.IntegrationEngine` used to accept a signed CSG
+acknowledgement at `POST /api/integration/csg/webhook`: HMAC-SHA256 over the raw body, compared with
+`CryptographicOperations.FixedTimeEquals`, failing **closed** with `503 dependency_unavailable` when
+the secret was unset. The CSG integration was decommissioned in C0 and the host deleted — nothing ever
+published a handover, so the endpoint could only ever acknowledge a table nobody wrote.
 
-::: mermaid
-sequenceDiagram
-    participant CSG
-    participant IE as IntegrationEngine
-    CSG->>IE: POST /webhook + X-Csg-Signature
-    IE->>IE: HMACSHA256(Csg:WebhookSecret, raw body)
-    IE->>IE: FixedTimeEquals(expected, header)
-    alt match
-        IE->>IE: acknowledge handover (idempotent by caseId)
-        IE-->>CSG: 200
-    else missing / mismatched
-        IE-->>CSG: 403 invalid_signature
-    end
-:::
-
-If `Csg:WebhookSecret` is empty the endpoint returns `503 dependency_unavailable` — it fails **closed**
-rather than accepting unsigned acknowledgements.
+The `integration` role and its credential stay: they are the machine identity for the client-facing
+egress (R14), where the equivalent signing and replay protection is `OptimaQB`'s responsibility. Any
+future inbound callback should be reintroduced as a signed, idempotent endpoint with a delivery
+ledger, not as a bare HMAC check.
 
 ## Development credentials
 
@@ -97,7 +86,6 @@ rather than accepting unsigned acknowledgements.
 |---|---|---|
 | `Jwt:SigningKey` | `optimafy-development-signing-key-…` | A secret of ≥ 32 random bytes |
 | `InternalAuth:ApiKey` | `optimafy-development-internal-key` | A secret rotated with deployment |
-| `Csg:WebhookSecret` | empty | The secret agreed with CSG |
 | `Identity:Bootstrap` | seeds `EMP-1001` as admin | Disable once real admins exist |
 | `ConnectionStrings:*` | `sa` / `OptimaFY!2026` | A least-privilege login per database |
 

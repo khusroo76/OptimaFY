@@ -48,9 +48,8 @@ only difference.
 
 | Id | Constant | Purpose |
 |---|---|---|
-| `optimafy-case-lifecycle` | `OptimaFyDefinitions.CaseLifecycle` | Prefetch, parallel detection, insufficiency and CSG handover |
+| `optimafy-case-lifecycle` | `OptimaFyDefinitions.CaseLifecycle` | Prefetch, parallel detection, insufficiency and finalisation |
 | `optimafy-insufficiency-escalation` | `OptimaFyDefinitions.InsufficiencyEscalation` | Attempt, wait, follow up, escalate |
-| `optimafy-csg-handover` | `OptimaFyDefinitions.CsgHandover` | Handover retries and acknowledgement |
 | `optimafy-qa-handover` | `OptimaFyDefinitions.QaHandover` | Escalation to the QA desk |
 
 ## Case lifecycle shape
@@ -59,7 +58,7 @@ only difference.
 graph LR
     S([case.activated]) --> P[prefetch spokes]
     P --> D[parallel detection]
-    D -->|meter met| H[CSG handover]
+    D -->|meter met| H[finalise case]
     D -->|meter not met| I[raise insufficiency]
     I --> A1[attempt 1 · notify]
     A1 --> W1{wait}
