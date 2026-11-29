@@ -52,7 +52,7 @@ redraws it as Mermaid and maps every box onto a project, or marks it missing.
 | [Solution architecture](01-Solution-Architecture) | Project layout, layering rules, what `OptimaFY.Core` owns |
 | [Getting started](02-Getting-Started) | Prerequisites, docker compose, run order, first smoke test |
 | [Case lifecycle](03-Case-Lifecycle) | States, transitions, aggregation rules, insufficiencies, SLA bands |
-| [API reference](04-API-Reference) | Every endpoint, its policy and its payload |
+| [API reference](04-API-Reference) | The complete HTTP contract: every route with its policy, payload and per-failure error code and message, plus the wire conventions, enum spellings and the error catalogue |
 | [Messaging and outbox](05-Messaging-and-Outbox) | Topics, event types, inbox/outbox, exactly-once delivery |
 | [Workflows (Elsa)](06-Workflows-Elsa) | Optional BPM orchestration, timeline rules, custom activities |
 | [Security model](07-Security-Model) | Roles, policies, JWT, internal API key |

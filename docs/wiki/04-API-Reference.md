@@ -3,12 +3,21 @@
 Every host exposes the same envelope, so clients only parse one shape:
 
 ```json
-{ "success": true, "status": { "code": 200, "message": "OK" }, "validationErrors": null, "value": { } }
+{ "success": true, "status": { "code": 200, "description": "OK" }, "value": { } }
 ```
 
-Failures use the same envelope with `success: false` and a domain error code; the HTTP status comes
-from `ErrorCodes.ToStatusCode` (`validation_failed` → 400, `forbidden` → 403, `not_found` → 404,
-`invalid_transition` → 409, …). Swagger UI is available at `/swagger` on every host.
+Failures use the same envelope with `success: false`, a `validationErrors` array when the rejection is
+field-level, and `status.description` set to `"{code}: {message}"`. The HTTP status comes from
+`ErrorCodes.ToStatusCode` (`validation_failed` → 400, `forbidden` → 403, `not_found` → 404,
+`owner_unchanged` → 409, `insufficiency_closed` → 422, `no_agent_available` → 503, …). Swagger UI is
+available at `/swagger` on every host.
+
+A few endpoints answer the bare payload instead of the envelope (the paged case list, the per-case spoke
+and SLA arrays, the InsuffEngine reads and the sweep counter).
+
+**[Contract detail](#contract-detail)** below is the enumerable half of this page: the wire conventions,
+every enum's wire spelling, the catalogue of error codes with the message the server sends, and per
+interface the request shape, the success payload and every failure path.
 
 ## CaseEngine — `:5081`
 
@@ -48,9 +57,8 @@ days) applies.
 | POST | `/api/spokes/{caseId}/{spoke}/mlr-gap` | ValidationAgent | Record an MRL gap reason |
 | POST | `/api/spokes/{caseId}/{spoke}/mlr-met` | ValidationAgent | Record that the MRL was met |
 | POST | `/api/spokes/{caseId}/{spoke}/corrections` | ValidationAgent | Attach corrections |
-| POST | `/api/spokes/{caseId}/{spoke}/verify` | ValidationAgent | Mark verified |
+| POST | `/api/spokes/{caseId}/{spoke}/verify` | InternalService | Mark verified |
 | POST | `/api/spokes/{caseId}/{spoke}/complete` | InternalService | Complete the check and report the result |
-| POST | `/api/spokes/commands/{messageId}/complete` | InternalService | Acknowledge a command |
 
 ## InsuffEngine — `:5083`
 
@@ -130,7 +138,7 @@ the operator mark, plus totals for the dashboard chips.
 | `customerId` | agreement key | normalized like `PUT /api/insufficiency-sla-profiles/{customerId}` |
 | `referenceNumber` | text | substring match on `FY-YYMMDD-NNNNN` |
 | `status` | repeated or comma list | `Identified`, `RaisedToApplicant`, `FollowUp1Issued`, `FollowUp2Issued`, `ResponseReceived`, `Resolved`, `Returned`, `FulfilmentUnsuccessful`, `HandedToQa` |
-| `band` | `Green`, `Amber`, `Red`, `Purple` | computed from the clock, not stored |
+| `band` | `Green`, `Amber`, `Red`, `Purple`, `Black` | computed from the clock, not stored; `Black` is past the purple threshold — the breach band |
 | `type` | `MissingDocuments`, `MissingData`, `MissingDocumentAndData` | |
 | `mark` | `None`, `Acknowledged`, `UnderReview`, `Flagged` | |
 | `channel` | `Email`, `Sms`, `Call`, `WhatsApp` | the **next** planned attempt, i.e. what has to happen next |
@@ -375,8 +383,8 @@ serialized as names):
 | POST | `/api/sla/{caseId}` | InternalService | Start the clocks for a case |
 | POST | `/api/sla/{caseId}/pause/{kind}` | InternalService | Pause a clock (waiting on the applicant) |
 | POST | `/api/sla/{caseId}/resume/{kind}` | InternalService | Resume a clock |
-| POST | `/api/sla/{caseId}/evaluate/{kind}` | InternalService | Evaluate now, raise a breach event if due |
-| POST | `/api/sla/{caseId}/close` | BusinessUser | Close all clocks |
+| POST | `/api/sla/{caseId}/evaluate/{kind}` | BusinessUser | Evaluate now, raise a breach event if due |
+| POST | `/api/sla/{caseId}/close` | InternalService | Close all clocks |
 
 A background sweeper (`Sla:SweepInterval`, default 5 minutes) evaluates every open clock, so a
 breach is raised even when nobody calls the service.
@@ -450,11 +458,793 @@ so there is no introspection round trip on the hot path.
 
 ## Gateway — `:5080`
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/gateway/routes` | Runtime route table (`path → cluster → address`) |
+| Method | Path | Policy | Purpose |
+|---|---|---|---|
+| GET | `/gateway/routes` | Anonymous | Runtime route table (`name → path → cluster`) |
 
-Routes are plain YARP configuration in `appsettings.json` (`/api/cases/**` → `case-engine`,
-`/api/spokes/**` → `spoke-engine`, …). The gateway forwards headers untouched — including
-`Authorization` and `X-Internal-Api-Key` — so authorisation stays with the owning service.
+Only seven path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
+`/api/insufficiencies/**` → `insuff-engine`, `/api/sla/**` → `sla-engine`, `/api/notifications/**` →
+`notification-engine`, `/api/auth/**` and `/api/agents/**` → `identity-engine`.
+`/api/notification-templates/**`, `/api/insufficiency-sla-profiles/**` and `/internal/cases/**` have **no**
+route, so they only work on the owning service's port (see the *Gateway* section of the contract detail below).
+The gateway forwards headers untouched — including `Authorization` and `X-Internal-Api-Key` — and enforces
+no policy of its own, so authorisation stays with the owning service. `GET /gateway/routes` is generated
+from `ReverseProxy:Routes`, so it lists exactly the seven above.
+
+---
+
+# Contract detail
+
+The exact contract of all 65 HTTP interfaces: wire conventions, enum spellings, the error catalogue, and
+per interface the request, the success payload and every failure path with its code, message and status.
+Nothing here is aspirational — each row is read from `src/OptimaFY.*Engine/Endpoints/*.cs`, the DTOs they
+bind and the `ErrorCodes` constants they return.
+
+## Wire conventions
+
+| Aspect | Contract |
+|---|---|
+| Transport | HTTP/1.1; JSON (`application/json; charset=utf-8`) except the two multipart endpoints and the evidence download |
+| JSON naming | camelCase (`JsonNamingPolicy.CamelCase`) |
+| Nulls | `JsonIgnoreCondition.WhenWritingNull` — a null property is **omitted**, never sent as `null`. Treat absent as null |
+| Enums out | names: `"stage": "Pending"` (`JsonStringEnumConverter`) |
+| Enums in | names, case-insensitive; numeric values bind too. **Exception:** `POST /api/notifications/` binds `channel` as a `byte`, so it accepts only a number (`1` = Email) |
+| Correlation | `X-Correlation-Id` echoed back, else the trace identifier |
+| Auth | `Authorization: Bearer <jwt>` for the user policies, `X-Internal-Api-Key` for `InternalService` (`InternalAuth:ApiKey`) |
+| Time | ISO-8601 with offset; query dates are `yyyy-MM-dd` (`DateOnly`) |
+| Ports | Case 5081, Spoke 5082, Insuff 5083, Sla 5084, Notification 5085, Identity 5087, Gateway 5080 |
+
+Success is **200** everywhere except six creates that answer **201**: `POST /api/cases/`,
+`POST /api/insufficiencies/`, `POST /api/sla/{caseId}`, `POST /api/notifications/`,
+`POST /api/notification-templates/`, `POST /api/agents/`.
+
+### Envelope
+
+```json
+{ "success": true, "status": { "code": 200, "description": "OK" }, "value": { } }
+```
+
+```json
+{
+  "success": false,
+  "status": { "code": 400, "description": "validation_failed: One or more validation errors occurred." },
+  "validationErrors": [ { "field": "ApplicantId", "message": "Applicant id is required." } ]
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `success` | bool | `true` only on 2xx |
+| `status.code` | int | same as the HTTP status |
+| `status.description` | string | `OK`, else **`"{code}: {message}"`** — split on the first `": "` for the machine code |
+| `validationErrors` | `{field, message}[]` | omitted unless field-level |
+| `value` | object | the payload; omitted on failure |
+
+`validationErrors[].field` is the key the server used and is **not** re-cased: request validators send the
+C# property name (`ApplicantId`, `CustomerId`), query parsers send the parameter name (`status`,
+`pageSize`), the multipart endpoints send the form field (`attemptNumber`, `outcome`, `form`). Compare
+case-insensitively.
+
+### Endpoints without the envelope
+
+Those return the bare payload on success (failures still use the envelope):
+
+| Endpoint | Bare payload |
+|---|---|
+| `GET /api/cases/` | `{ items, page, pageSize, totalCount, totalPages }` |
+| `GET /api/spokes/case/{caseId}` | `SpokeCheckResponse[]` |
+| `GET /api/sla/{caseId}` | `SlaTimerResponse[]` |
+| `GET /api/insufficiencies/case/{caseId}`, `/clocks`, `/` | array / `InsufficiencyListResponse` |
+| `GET /api/insufficiencies/{id}/attempts/{n}/evidence/{evidenceId}` | the file itself (`Content-Type` of the stored file) |
+| `GET /api/insufficiency-sla-profiles/` | `InsufficiencySlaProfileResponse[]` |
+| `GET /api/notifications/case/{caseId}`, `GET /api/notification-templates/`, `GET /api/agents/` | array of the corresponding response |
+| `POST /api/insufficiencies/sweep` | integer (clock changes in that pass) |
+
+## Enum spellings on the wire
+
+| Enum | Wire values |
+|---|---|
+| `CaseStage` | `Submitted`, `InProgress`, `Pending`, `UnderReview`, `Sufficient`, `Finalised`, `HandedToQa` |
+| `CaseStatusId` | `None`, `AgentReview`, `ParallelChecksRunning`, `AggregationPending`, `Aggregated`, `InsufficiencyIdentified`, `RaisedToApplicant`, `FollowUp1Issued`, `FollowUp2Issued`, `ResponseReceived`, `Resolved`, `Returned`, `FulfilmentUnsuccessful`, `CorrectionsReceived`, `AwaitingFinalisation` |
+| `PortalStatus` | `ApplicationInProgress`, `PendingActionRequired`, `Closed` |
+| `ValidationOutcome` | `Unset`, `Sufficient`, `Insufficient` |
+| `CaseReportOutcome` | `Pending`, `Positive`, `Negative`, `Utv` |
+| `CaseTransitionTrigger` | `Activate`, `MarkInsufficient`, `SubmitCorrections`, `RejectCorrections`, `AcceptCorrections`, `MarkSufficient`, `Finalise`, `HandToQa` |
+| `SpokeType` | `Education`, `Employment`, `Certification` |
+| `SpokeStage` | `DataValidation`, `Insufficiency`, `Verification`, `Completed` |
+| `SpokeStatusId` | `None`, `MlrGap`, `MlrMet`, `AwaitingRevalidation`, `ApplicantFixes`, `VerificationInProgress`, `VerificationComplete` |
+| `CheckResult` | `None`, `Positive`, `Negative`, `Utv` |
+| `SlaKind` | `Validation`, `Insufficiency` |
+| `SlaBand` | `Green`, `Amber`, `Red`, `Purple`, `Black` |
+| `SlaClockState` | `Running`, `Paused`, `Expired`, `Closed` |
+| `InsufficiencyType` | `MissingDocuments`, `MissingData`, `MissingDocumentAndData` |
+| `InsufficiencyStatusId` | `Identified`, `RaisedToApplicant`, `FollowUp1Issued`, `FollowUp2Issued`, `ResponseReceived`, `Resolved`, `Returned`, `FulfilmentUnsuccessful`, `HandedToQa` |
+| `InsufficiencyMark` | `None`, `Acknowledged`, `UnderReview`, `Flagged` |
+| `AttemptChannel` | `Email`, `Sms`, `Call`, `WhatsApp` |
+| `AttemptStatus` | `Scheduled`, `Performed`, `Suspended`, `Cancelled` |
+| `AttemptOutcome` | `Answered`, `NoAnswer`, `WrongNumber`, `PromisedToSubmit`, `EmailBounced`, `SmsUndelivered`, `Sent`, `DeliveryFailed` |
+| `NotificationChannel` | `Email` (1), `Sms` (2), `InApp` (3), `WhatsApp` (4) — on `POST /api/notifications/` only the number binds |
+| `NotificationStatus` | `Pending`, `Sent`, `Failed`, `Abandoned` |
+
+## Error catalogue
+
+`ErrorCodes.ToStatusCode` is the single mapping. `{…}` marks a value the server interpolates.
+
+| Code | HTTP | Message the API sends | Raised by |
+|---|---|---|---|
+| `validation_failed` | 400 | `One or more validation errors occurred.` (plus `validationErrors[]`, from a request validator or the evidence reader) · or the framework binder's text with no `validationErrors` — see the note under this table | every request validator; the framework's parameter binder |
+| `not_found` | 404 | endpoint-specific, see the tables below | aggregate lookups (case, spoke, agent, notification, template, SLA clock) |
+| `conflict` | 409 | `The record was modified by another user. Reload and retry.` | a `rowversion` clash; also *nothing to clear* on a triage call, and `Spoke status '{status}' is not a progress update.` |
+| `forbidden` | 403 | `The caller is not allowed to perform this operation.` | an `UnauthorizedAccessException` inside a handler |
+| `unauthorized` | 401 | — | reserved: a rejected token is answered by the JWT handler |
+| `unexpected_error` | 500 | `An unexpected error occurred.` Production appends *Quote the correlation id when contacting support.*, Development appends `({Exception}: {message})` | any unhandled exception, via `ApiExceptionMiddleware` (the 500 wins over the 422 the mapping would give) |
+| `dependency_unavailable` | 503 | `{dependency}: {message}` | an infrastructure probe failing |
+| `invalid_case_transition` | 422 | `Stage '{from}' is terminal; no transition is allowed.` · `Transition '{trigger}' is not allowed from stage '{from}'. Allowed: {allowed}.` · `Unknown trigger '{trigger}'.` · `Transition '{trigger}' is not allowed from spoke status '{from}'.` | the case and spoke state machines |
+| `reason_required` | 400 | `Transition '{trigger}' requires a reason.` · `An insufficiency needs a reason.` | transitions flagged as reason-mandatory; `POST /api/insufficiencies/` |
+| `owner_required` | 422 | `The case must have an owner agent before this transition.` | the state machine |
+| `case_read_only` | 422 | `A closed case cannot be reassigned.` | `POST /api/cases/{id}/assign` on a closed case |
+| `checks_not_started` | 422 | `The three parallel checks must be dispatched before the case can be closed.` | `MarkSufficient` before `Activate` |
+| `checks_not_terminal` | 422 | `Every check must reach a terminal result before the case can be marked sufficient.` | a spoke still running |
+| `case_report_not_composed` | 422 | — | reserved, no handler returns it today |
+| `owner_unchanged` | 409 | `Case is already owned by agent '{agentId}'.` · `The insufficiency is already assigned to '{agentId}'.` · `The insufficiency is already marked '{mark}'.` | a no-op assign or mark |
+| `no_agent_available` | 503 | `No active '{role}' agent is available for assignment.` | `GET /api/agents/next?role=` |
+| `document_too_large` | 422 | `Evidence is limited to {limit} MB per file.` (`Insufficiency:MaxEvidenceBytes`, default 10 MB) | evidence upload over the cap |
+| `document_type_not_allowed` | 422 | `'{type}' is not an accepted evidence type; use {allowed}.` · `A telephone follow-up is evidenced by an image (JPEG, PNG or WebP).` | evidence upload with a rejected content type |
+| `document_limit_exceeded` | 422 | `Attempt {n} already holds {limit} pieces of evidence.` (`Insufficiency:MaxEvidencePerAttempt`, default 10) | the per-attempt evidence cap |
+| `insufficiency_not_found` | 404 | `Insufficiency {id} does not exist.` | every `/api/insufficiencies/{id}/…` route |
+| `insufficiency_already_open` | 409 | — | reserved, no handler returns it today |
+| `insufficiency_closed` | 422 | `A closed insufficiency cannot receive attempts.` | an attempt on a resolved, returned or handed-over item |
+| `insufficiency_not_due` | 400 | `The response window is still open.` | `POST /api/insufficiencies/{id}/expire` before the deadline |
+| `attempt_out_of_sequence` | 409 | `Attempt {expected} is the next one in the plan, not {n}.` | a skipped attempt number |
+| `attempt_already_performed` | 409 | `Attempt {n} has already been recorded.` · `Attempt {n} is not waiting for a notification outcome.` | recording the same attempt twice |
+| `back_dating_not_allowed` | 400 | — | reserved: timestamps are always the server's |
+| `sla_expired` | 422 | — | reserved, no handler returns it today |
+| `insufficiency_status_not_allowed` | 422 | `Insufficiency cannot move from '{from}' to '{to}'.` · `A follow-up cannot be issued while the insufficiency is '{status}'.` | the insufficiency state machine |
+| `sla_profile_not_found` | 404 | `No service level agreement exists for customer '{key}'.` | a clock read or a raise for a customer with no profile |
+| `sla_profile_invalid` | 400 | the first rule `InsufficiencySlaPolicy.Validate()` breaks — `Response window must be between 1 and 60 working days.` · `A service level agreement needs a name.` · `The green threshold must be greater than zero.` · `Band thresholds must ascend: green <= amber <= red <= purple.` · `The purple threshold cannot exceed the response window.` · `The follow-up plan must name 7 channels, e.g. 'email,email,call,call,call,sms,whatsapp'.` | `PUT /api/insufficiency-sla-profiles/{customerId}` |
+| `spoke_already_started` | 404 | — | reserved (note its mapping is 404, not 409) |
+| `spoke_not_terminal` | 409 | — | reserved, no handler returns it today |
+| `spoke_result_immutable` | 409 | `The '{spoke}' check is already complete; its result cannot change.` · `The '{type}' check is already terminal; its result cannot change.` · `The '{type}' check is terminal and cannot report an MRL gap.` · `The check is completed; its result can no longer change.` | a late command on a completed check |
+| `spoke_result_required` | 400 | `A terminal result (Positive, Negative or UTV) is required.` | `POST /api/spokes/{caseId}/{spoke}/complete` with no `result` |
+| `delivery_not_found` | 404 | — | reserved by the retired integration engine |
+| `invalid_signature` | 403 | — | reserved by the retired webhook |
+| `notification_not_found` | 404 | `Notification {id} does not exist.` | notification read or retry |
+| `notification_not_retryable` | 409 | `Notification {id} is '{status}' and cannot be retried.` | retry after `Sent`, or once `Notifications:MaxAttempts` is spent |
+| `notification_template_not_found` | 404 | `Notification template {id} does not exist.` · `No {channel} template '{key}' ({locale}) exists.` | template read, update, activate or preview |
+| `notification_template_exists` | 409 | `A {channel} template for '{key}' ({locale}) already exists; update it instead of creating another.` | duplicate key + channel + locale |
+| `notification_template_missing` | 422 | `No active {channel} template '{key}' exists yet; create it and retry.` · `{reason} Create the template (or send a pre-rendered body) and retry notification {id}.` | a send with no active template and no pre-rendered body |
+
+Two statuses are produced **before** the endpoint runs and carry no envelope, because the pipeline
+registers no `OnChallenge`/`OnForbidden` handler and no status-code pages: a missing or invalid bearer
+token answers **401** and a policy the caller fails answers **403**, both with an empty body plus the
+framework's `WWW-Authenticate` header. An unknown route answers **404** empty for the same reason.
+Everything a handler decides comes back in the envelope.
+
+### Parameter binding
+
+One more pre-endpoint failure is worth pinning down. `RouteHandlerOptions.ThrowOnBadRequest` is left at its
+default, so it is `true` only under `ASPNETCORE_ENVIRONMENT=Development` (no host ships a
+`launchSettings.json`, and neither compose file sets the variable):
+
+| Environment | A parameter that will not bind — `?page=abc`, `?stage=NotAStage`, a `{spoke}`/`{trigger}` token that is not a member, a body that is not JSON |
+|---|---|
+| `Development` | the binder throws and `ApiExceptionMiddleware` catches it: **400** `validation_failed` whose message is the binder's own text (`Failed to bind parameter "int page" from "abc".`, `Failed to read parameter "SubmitCaseRequest request" from the request body as JSON.`), with no `validationErrors`. The middleware's `Malformed JSON body: {parser detail}` branch belongs to messaging deserialisation and is not reachable from an HTTP body |
+| anything else — the shipped default | the framework logs the failure and answers **400** with an **empty body** and no `Content-Type`; nothing is enveloped |
+
+Neither variant is a 422 and neither carries a machine code a client can branch on, so validate enums,
+numbers and dates before sending. Everything else below assumes the payload itself binds.
+
+Reserved codes are part of the contract: a client may branch on them today, and a handler that starts
+returning one is not a breaking change.
+
+## CaseEngine — `:5081` · every interface
+
+`SubmitCaseRequest`
+
+```json
+{ "applicantId": "APP-1001", "applicantName": "Katherine Johnson",
+  "applicantEmail": "katherine@example.com", "subjectName": "Katherine Johnson",
+  "customerId": "ACME", "applicantPhone": "+966500000001" }
+```
+
+`applicantId`, `applicantName` and `applicantEmail` are required (`string`, no length cap);
+`subjectName`, `customerId` (≤ 64 chars) and `applicantPhone` (≤ 32 chars) are optional. The body is
+trimmed before it is stored.
+
+| Interface | Request | Success | Failures |
+|---|---|---|---|
+| `POST /api/cases/` · Applicant | `SubmitCaseRequest` | **201** `CaseResponse` | `400 validation_failed` (see below) — auto-assignment can leave the case unowned, but it never fails the submission |
+| `GET /api/cases/{caseId}` · BusinessUser | — | 200 `CaseResponse` | `404 not_found` |
+| `GET /api/cases/by-reference/{reference}` · BusinessUser | `FY-YYMMDD-NNNNN` | 200 `CaseResponse` | `404 not_found` |
+| `GET /api/cases/` · ValidationAgent | `?stage=&ownerAgentId=&applicantId=&open=&page=1&pageSize=25` | 200 bare `{items, page, pageSize, totalCount, totalPages}` | none from the handler — values are normalised (`page < 1` → `1`, `pageSize` outside `1…200` → `25`); an unparseable `stage`/`open`/`page`/`pageSize` is the binder's 400 (see [Parameter binding](#parameter-binding)) |
+| `POST /api/cases/{caseId}/assign` · ValidationAgent | `{ "agentId": "EMP-1001" }` | 200 `CaseResponse` | `404` · `422 case_read_only` · `409 owner_unchanged` · `400 validation_failed` |
+| `POST /api/cases/{caseId}/activate` · ValidationAgent | — | 200 `CaseResponse` | `404` · `422 invalid_case_transition` · `422 reason_required` · `422 owner_required` |
+| `POST /api/cases/{caseId}/transitions/{trigger}` · BusinessUser | `{ "reason": "…" }` (optional, may be omitted) | 200 `CaseResponse` | `404` · `400 validation_failed` (unknown trigger token) · `422` state-machine codes |
+| `POST /internal/cases/{caseId}/spokes/{spoke}/result` · InternalService | `{ "result": "Positive" }` | 200 `CaseResponse` | `404` · `409 spoke_result_immutable` |
+
+Submission validation, all four as `validationErrors` on one `400`:
+
+| Field | Message |
+|---|---|
+| `ApplicantId` | `Applicant id is required.` |
+| `ApplicantName` | `Applicant name is required.` |
+| `ApplicantEmail` | `A valid applicant email is required.` (empty, or no `@`) |
+| `CustomerId` | `A customer key cannot be longer than 64 characters.` |
+| `ApplicantPhone` | `An applicant phone number cannot be longer than 32 characters.` |
+
+Failure messages the rest of the engine produces:
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| unknown id (all routes) | `not_found` · 404 | `Case {caseId} does not exist.` |
+| unknown reference | `not_found` · 404 | `Case '{referenceNumber}' does not exist.` |
+| assign a closed case | `case_read_only` · 422 | `A closed case cannot be reassigned.` |
+| (`agentId`) empty | `validation_failed` · 400 | `An agent id is required.` |
+| same owner again | `owner_unchanged` · 409 | `Case is already owned by agent '{agentId}'.` |
+| illegal transition | `invalid_case_transition` · 422 | `Transition '{trigger}' is not allowed from stage '{from}'. Allowed: {allowed}.` |
+| terminal stage | `invalid_case_transition` · 422 | `Stage '{from}' is terminal; no transition is allowed.` |
+| `{trigger}` is not a member | binder 400 | in `Development`: `validation_failed` with `Failed to bind parameter "CaseTransitionTrigger trigger" from "{value}".`; elsewhere the 400 body is empty |
+| transition needs a reason | `reason_required` · 400 | `Transition '{trigger}' requires a reason.` |
+| transition needs an owner | `owner_required` · 422 | `The case must have an owner agent before this transition.` |
+| sufficiency before dispatch | `checks_not_started` · 422 | `The three parallel checks must be dispatched before the case can be closed.` |
+| sufficiency with a live spoke | `checks_not_terminal` · 422 | `Every check must reach a terminal result before the case can be marked sufficient.` |
+| spoke result on a finished check | `spoke_result_immutable` · 409 | `The '{type}' check is already terminal; its result cannot change.` |
+| spoke never started | `not_found` · 404 | `No '{type}' check has been started for case {id}.` |
+| any write that races another | `conflict` · 409 | `The record was modified by another user. Reload and retry.` |
+
+`CaseResponse` (200 / 201 `value`; the same shape the other engines read):
+
+```json
+{
+  "id": "…", "referenceNumber": "FY-260302-00001", "applicantId": "APP-1001",
+  "applicantName": "Katherine Johnson", "applicantEmail": "katherine@example.com",
+  "subjectName": "Katherine Johnson", "applicantPhone": "+966500000001",
+  "stage": "InProgress", "status": "ParallelChecksRunning", "portalStatus": "ApplicationInProgress",
+  "outcome": "Unset", "reportOutcome": "Pending", "ownerAgentId": "EMP-1001",
+  "submittedAt": "…", "activatedAt": "…", "checksStartedAt": "…", "lastTransitionAt": "…",
+  "customerId": "ACME",
+  "spokeChecks": [
+    { "spoke": "Education", "stage": "Verification", "status": "VerificationInProgress",
+      "result": "None", "startedAt": "…" }
+  ]
+}
+```
+
+Null members (`subjectName`, `closedAt`, `insufficiencyReason`, `mlrGapReason`, `completedAt`) are absent
+in a real response.
+
+`spokeChecks` is ordered by `SpokeType` and always holds at most one row per type; a type the case has not
+dispatched yet is simply absent. `PagedResult<T>` for the list route adds `totalPages`
+(`pageSize <= 0` → `0`); `page < 1` reads as `1` and a `pageSize` outside `1…200` reads as `25`.
+
+## SpokeEngine — `:5082` · every interface
+
+`SpokeCheckResponse` is the payload of every mutating route below:
+
+```json
+{ "caseId": "…", "referenceNumber": "FY-260302-00001", "spoke": "Education",
+  "stage": "Verification", "status": "CorrectionsApplied", "result": "UTV",
+  "attempt": 1, "startedAt": "…", "lastUpdatedAt": "…" }
+```
+
+`mlrGapReason` and `completedAt` appear once they have a value.
+
+| Interface | Request | Success | Failures |
+|---|---|---|---|
+| `GET /api/spokes/case/{caseId}` · BusinessUser | — | 200 bare `SpokeCheckResponse[]` ordered by `spoke` — empty array for an unknown case, never a 404 | none |
+| `POST /api/spokes/{caseId}/{spoke}/mlr-gap` · ValidationAgent | `{ "reason": "Bank statement unreadable" }` | 200 `SpokeCheckResponse` | `400 validation_failed` · `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/mlr-met` · ValidationAgent | — (send no body) | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/corrections` · ValidationAgent | — | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/verify` · InternalService | — | 200 `SpokeCheckResponse` carrying the gateway's result | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/complete` · InternalService | `{ "result": "Positive" }` | 200 `SpokeCheckResponse` | `400 spoke_result_required` · `404` · `409 spoke_result_immutable` |
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| no reason on `mlr-gap` | `validation_failed` · 400 | `validationErrors: [{ "field": "reason", "message": "An MRL gap reason is required." }]` |
+| `{spoke}` check not started | `not_found` · 404 | `The '{spoke}' check for case {caseId} has not been started.` |
+| `{spoke}` token is not a member | binder 400 | in `Development`: `validation_failed` with `Failed to bind parameter "SpokeType spoke" from "{value}".`; elsewhere the 400 body is empty |
+| check already terminal | `spoke_result_immutable` · 409 | `The '{spoke}' check is already complete; its result cannot change.` |
+| `complete` without a result | `spoke_result_required` · 400 | `A terminal result (Positive, Negative or UTV) is required.` (also what `"result": "None"` produces) |
+
+## Case SLA engine — `:5084` · every interface
+
+```json
+{ "id": "…", "caseId": "…", "referenceNumber": "FY-260302-00001", "kind": "Validation",
+  "band": "Amber", "state": "Running", "elapsed": 12.4,
+  "startedAt": "…" }
+```
+
+`elapsed` is rounded to two decimals and counts **working** time; `pausedAt`, `expiredAt` and `closedAt`
+appear once set.
+
+| Interface | Request | Success | Failures |
+|---|---|---|---|
+| `GET /api/sla/{caseId}` · BusinessUser | — | 200 bare `SlaTimerResponse[]` ordered by `kind` (empty for an unknown case) | none |
+| `POST /api/sla/{caseId}` · InternalService | `{ "referenceNumber": "FY-260302-00001", "kind": "Validation" }` | **201** `SlaTimerResponse` | `400 validation_failed` (unknown `kind`) |
+| `POST /api/sla/{caseId}/pause/{kind}` · InternalService | — | 200 `SlaTimerResponse` | `404` · `409 conflict` |
+| `POST /api/sla/{caseId}/resume/{kind}` · InternalService | — | 200 `SlaTimerResponse` | `404` · `409 conflict` |
+| `POST /api/sla/{caseId}/evaluate/{kind}` · BusinessUser | — | 200 `SlaTimerResponse` with a fresh band | `404` |
+| `POST /api/sla/{caseId}/close` · InternalService | — | 200 `SlaTimerResponse` — the first timer, or a detached `Running` stub when the case had none | none |
+
+`POST /api/sla/{caseId}` is **idempotent**: a clock that already exists for that `kind` comes back
+unchanged with **201** instead of an error, and `referenceNumber` is ignored in that case.
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| no clock for that `kind` | `not_found` · 404 | `No '{kind}' SLA clock exists for case {caseId}.` |
+| pause/resume in the wrong state | `conflict` · 409 | `The '{kind}' SLA clock cannot change state from '{state}'.` |
+
+`SlaKind` is `Validation` or `Underwriting`; `SlaBand` is `Green`, `Amber`, `Red`, `Purple`; `SlaClockState`
+is `Running`, `Paused`, `Expired`, `Closed`. The sweeper is a hosted service, not an HTTP route: a client
+cannot trigger it.
+
+## Insufficiency engine — `:5083` · every interface
+
+### Raise a follow-up (`POST /api/insufficiencies/`, InternalService, **201**)
+
+```json
+{ "caseId": "…", "referenceNumber": "FY-260302-00001", "type": "MissingInformation",
+  "reason": "Bank statement page 3 is missing", "customerId": "ACME",
+  "applicantEmail": "katherine@example.com", "applicantPhone": "+966500000001",
+  "applicantName": "Katherine Johnson", "locale": "en", "ownerAgentId": "EMP-1001" }
+```
+
+`caseId`, `referenceNumber`, `type` and `reason` are required; everything else is optional and defaults to the
+house plan (`email,email,call,call,call,sms,whatsapp` over 21 working days). An omitted `customerId` runs on
+the default SLA profile.
+
+### The worklist (`GET /api/insufficiencies/`, BusinessUser)
+
+Every filter is optional; `status`, `band`, `type`, `mark` and `channel` accept repeats **and** comma lists
+(`?band=Amber,Red`). `pageSize=0` or `all=true` returns the whole set (`unpaged: true`), capped by
+`Insufficiency:MaxWorklistRows` (default 1000, then `truncated: true`). `sort` is one of `raisedAt`,
+`dueDate`, `remainingDays`, `referenceNumber`, `status`, `lastEvaluatedAt`; `order` is `asc`/`ascending` or
+`desc`/`descending` (default `raisedAt desc`). An unknown `sort` is a 400, an unknown `order` falls back to
+descending **and** reports a 400.
+
+```json
+{ "items": [ { "id": "…", "referenceNumber": "FY-260302-00001", "type": "MissingInformation",
+               "status": "AttemptsInProgress", "band": "Amber", "clockState": "Running",
+               "elapsedWorkingDays": 7.5, "remainingWorkingDays": 13.5, "percentUsed": 35.7,
+               "attemptCount": 2, "attemptsRemaining": 5, "nextAttemptNumber": 3,
+               "nextAttemptChannel": "Call", "evidenceCount": 1,
+               "assignedTo": "EMP-1001", "mark": "UnderReview", "raisedAt": "…", "windowEndsAt": "…" } ],
+  "page": 1, "pageSize": 25, "totalCount": 41, "totalPages": 2,
+  "hasMore": true, "unpaged": false, "truncated": false,
+  "totals": { "total": 41, "open": 39, "expired": 2, "unassigned": 6, "marked": 14,
+              "byBand": { "Green": 18, "Amber": 15, "Red": 6, "Purple": 2 },
+              "byStatus": { "Raised": 3, "AttemptsInProgress": 20, "Resolved": 9 } } }
+```
+
+
+### The other routes
+
+| Interface | Request | Success | Auth |
+|---|---|---|---|
+| `GET /api/insufficiencies/case/{caseId}` | — | 200 bare `InsufficiencyResponse[]` (empty for an unknown case) | BusinessUser |
+| `GET /api/insufficiencies/clocks?customerId=&includeClosed=` | — | 200 bare `InsufficiencyClockResponse[]`, most urgent first | BusinessUser |
+| `GET /api/insufficiencies/` | the filters above | 200 `InsufficiencyListResponse` | BusinessUser |
+| `GET /api/insufficiencies/{insufficiencyId}` | — | 200 `InsufficiencyResponse` | BusinessUser |
+| `GET /api/insufficiencies/{insufficiencyId}/detail?auditPageSize=` | — | 200 `{insufficiency, nextAction, audit}` | BusinessUser |
+| `GET /api/insufficiencies/{insufficiencyId}/clock` | — | 200 `InsufficiencyClockResponse` | BusinessUser |
+| `GET /api/insufficiencies/{insufficiencyId}/audit?action=&from=&to=&page=&pageSize=&all=` | — | 200 `InsufficiencyAuditTrailResponse` (oldest line first) | BusinessUser |
+| `GET /api/insufficiencies/{insufficiencyId}/follow-ups` | — | 200 `InsufficiencyFollowUpLogResponse` | BusinessUser |
+| `GET /api/insufficiencies/{id}/attempts/{n}/evidence/{evidenceId}` | — | 200 the stored file (`Content-Type` + `Content-Disposition`), **no envelope** | BusinessUser |
+| `POST /api/insufficiencies/{insufficiencyId}/attempts` | `{ "attemptNumber": 3, "outcome": "Sent", "notes": "…" }` | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{insufficiencyId}/call-attempts` | multipart (below) | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{id}/attempts/{n}/evidence` | multipart `files` + `notes` | 200 `InsufficiencyResponse` | BusinessUser |
+| `POST /api/insufficiencies/{insufficiencyId}/follow-ups` | — (no body) | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{insufficiencyId}/assign` | `{ "agentId": "EMP-1002", "note": "…" }` | 200 `InsufficiencyResponse` | ValidationAgent |
+| `DELETE /api/insufficiencies/{insufficiencyId}/assignment?note=` | — | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{insufficiencyId}/mark` | `{ "mark": "UnderReview", "note": "…" }` | 200 `InsufficiencyResponse` | ValidationAgent |
+| `DELETE /api/insufficiencies/{insufficiencyId}/mark` | — | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{insufficiencyId}/resolve` | — | 200 `InsufficiencyResponse` | ValidationAgent |
+| `POST /api/insufficiencies/{insufficiencyId}/return` | — | 200 `InsufficiencyResponse` | **Applicant** |
+| `POST /api/insufficiencies/{insufficiencyId}/expire` | — | 200 `InsufficiencyResponse` | InternalService |
+| `POST /api/insufficiencies/{insufficiencyId}/handover-to-qa` | — | 200 `InsufficiencyResponse` | QualityAssurance |
+| `POST /api/insufficiencies/sweep` | — | 200 a bare integer: how many clocks moved | InternalService |
+
+`call-attempts` is the only multipart route with a schema:
+
+| Part | Required | Notes |
+|---|---|---|
+| `attemptNumber` | yes | must be the next attempt in the plan |
+| `outcome` | yes | `Answered`, `NoAnswer`, `WrongNumber`, `PromisedToSubmit` (case-insensitive; anything else, including `Sent`, is a 400) |
+| `calledNumber` | yes | the number the agent dialled |
+| `durationSeconds` | no | an integer; negative is rejected |
+| `notes` | no | the log note |
+| `evidenceNotes` | no | applies to every file in the same request |
+| `files` | yes (≥ 1) | the evidence images; the engine reads every file part regardless of its name |
+
+All multipart routes call `DisableAntiforgery()`, so they need no antiforgery token.
+
+### Insufficiency failure paths
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| unknown id (every `{insufficiencyId}` route) | `insufficiency_not_found` · 404 | `Insufficiency {insufficiencyId} does not exist.` |
+| raise without a reason | `reason_required` · 400 | `An insufficiency needs a reason.` |
+| attempt on a closed item | `insufficiency_closed` · 422 | `A closed insufficiency cannot receive attempts.` |
+| attempt number is not next | `attempt_out_of_sequence` · 409 | `Attempt {expected} is the next one in the plan, not {attemptNumber}.` |
+| attempt already recorded | `attempt_already_performed` · 409 | `Attempt {attemptNumber} has already been recorded.` |
+| attempt waiting on a notification | `attempt_already_performed` · 409 | `Attempt {attemptNumber} is not waiting for a notification outcome.` |
+| evidence attachment to an attempt outside `1…7` | `not_found` · 404 | `Attempt {attemptNumber} is not part of this follow-up plan.` |
+| call outcome on a message attempt | `validation_failed` · 400 | `Attempt {n} is a {Channel} attempt; those outcomes are only valid for calls.` |
+| message outcome on a call attempt | `validation_failed` · 400 | `Attempt {n} is a call; record answered, no answer, wrong number or promised to submit.` |
+| call detail on a non-call attempt | `validation_failed` · 400 | `Attempt {n} is a {Channel} attempt; call details belong to a call attempt.` |
+| `calledNumber` empty | `validation_failed` · 400 | `The number that was called is required.` |
+| negative duration | `validation_failed` · 400 | `The call duration cannot be negative.` |
+| `call-attempts` with no file | `validation_failed` · 400 | `A telephone follow-up needs at least one evidence image.` |
+| evidence route with no file | `validation_failed` · 400 | `No evidence file was supplied.` |
+| not `multipart/form-data` | `validation_failed` · 400 | `validationErrors: [{ "field": "form", "message": "Send the evidence as multipart/form-data." }]` (the call route says *Send the call details and the evidence image as multipart/form-data.*) |
+| `attemptNumber` missing on `call-attempts` | `validation_failed` · 400 | `validationErrors: [{ "field": "attemptNumber", "message": "attemptNumber is required (the next attempt in the plan)." }]` |
+| `outcome` missing/invalid on `call-attempts` | `validation_failed` · 400 | `validationErrors: [{ "field": "outcome", "message": "outcome must be Answered, NoAnswer, WrongNumber or PromisedToSubmit." }]` |
+| evidence cap reached | `document_limit_exceeded` · 422 | `Attempt {attemptNumber} already holds {maxFilesPerAttempt} pieces of evidence.` |
+| evidence type rejected | `document_type_not_allowed` · 422 | `'{type}' is not an accepted evidence type; use {allowed}.` · on a call: `A telephone follow-up is evidenced by an image (JPEG, PNG or WebP).` |
+| evidence over the cap | `document_too_large` · 422 | `Evidence is limited to {limit} MB per file.` |
+| evidence id not on that attempt | `not_found` · 404 | `Evidence {evidenceId} is not attached to attempt {attemptNumber}.` |
+| evidence file gone from disk | `not_found` · 404 | `Evidence {evidenceId} is no longer on disk.` |
+| follow-up from a closed status | `insufficiency_status_not_allowed` · 422 | `A follow-up cannot be issued while the insufficiency is '{status}'.` |
+| any other illegal move | `insufficiency_status_not_allowed` · 422 | `Insufficiency cannot move from '{from}' to '{to}'.` |
+| `expire` before the deadline | `insufficiency_not_due` · 400 | `The response window is still open.` |
+| assign without an agent id | `validation_failed` · 400 | `An agent id is required.` |
+| assign over the length cap | `validation_failed` · 400 | `An agent id cannot be longer than {max} characters.` |
+| assign to the same agent | `owner_unchanged` · 409 | `The insufficiency is already assigned to '{agentId}'.` |
+| clear an unassigned item | `conflict` · 409 | `The insufficiency is not assigned to anyone.` |
+| unknown mark value | `validation_failed` · 400 | `'{n}' is not a known insufficiency mark.` |
+| mark = `None` | `validation_failed` · 400 | `Use the clear operation to remove a mark; a mark must be Acknowledged, UnderReview or Flagged.` |
+| same mark again | `owner_unchanged` · 409 | `The insufficiency is already marked '{mark}'.` |
+| clear an unmarked item | `conflict` · 409 | `The insufficiency carries no mark.` |
+| bad worklist filter | `validation_failed` · 400 | `'X' is not a sort key. Allowed: …` · `'X' is not an order. Allowed: asc, desc.` · `page must be 1 or greater.` · `pageSize must be 0 (all rows) or a positive number.` · `Send either assignedTo or unassigned, not both.` · `raisedFrom must be on or before raisedTo.` · `dueFrom must be on or before dueTo.` · `'X' is not a valid band. Allowed: …` |
+| a write that races another | `conflict` · 409 | `The record was modified by another user. Reload and retry.` |
+
+### `InsufficiencyResponse`
+
+```json
+{ "id": "…", "caseId": "…", "referenceNumber": "FY-260302-00001", "customerId": "ACME",
+  "type": "MissingInformation", "reason": "Bank statement page 3 is missing",
+  "status": "AttemptsInProgress", "raisedAt": "…", "windowEndsAt": "…",
+  "attemptCount": 2, "nextAttemptDueAt": "…", "isOpen": true,
+  "clock": { "band": "Amber", "state": "Running", "elapsedWorkingDays": 7.5,
+             "remainingWorkingDays": 13.5, "remainingWorkingHours": 108,
+             "remainingWorkingMinutes": 6480, "percentUsed": 35.7,
+             "responseWindowWorkingDays": 21, "nextAttemptNumber": 3,
+             "nextAttemptChannel": "Call", "attemptsRemaining": 5, "expired": false },
+  "attempts": [ { "attemptNumber": 1, "channel": "Email", "status": "Performed",
+                  "outcome": "Sent", "performedAt": "…", "evidence": [] } ],
+  "applicantEmail": "katherine@example.com", "applicantName": "Katherine Johnson",
+  "locale": "en", "followUpPlan": ["Email","Email","Call","Call","Call","Sms","WhatsApp"],
+  "evidenceCount": 1, "assignedTo": "EMP-1001", "mark": "UnderReview" }
+```
+
+`insufficiencyId`, `caseId`, `referenceNumber`, `customerId`, `applicant*`, `locale`, `followUpPlan`,
+`evidenceCount`, `assignedTo`, `markedAt`/`markedBy` are optional in the DTO and simply absent when empty;
+`attempts` is always present, ordered by `attemptNumber`.
+
+### SLA profiles — `/api/insufficiency-sla-profiles`
+
+| Interface | Request | Success | Auth |
+|---|---|---|---|
+| `GET /api/insufficiency-sla-profiles/?includeInactive=` | — | 200 bare `InsufficiencySlaProfileResponse[]` | BusinessUser |
+| `GET /api/insufficiency-sla-profiles/{customerId}` | — | 200 `InsufficiencySlaProfileResponse` | BusinessUser |
+| `PUT /api/insufficiency-sla-profiles/{customerId}` | the body below | 200 `InsufficiencySlaProfileResponse` | Administrator |
+| `DELETE /api/insufficiency-sla-profiles/{customerId}` | — | 200 `InsufficiencySlaProfileResponse` with `isActive: false` | Administrator |
+
+```json
+{ "name": "ACME 2026", "responseWindowWorkingDays": 30,
+  "greenMaxWorkingDays": 10, "amberMaxWorkingDays": 18,
+  "redMaxWorkingDays": 24, "purpleMaxWorkingDays": 30,
+  "pauseWindowWhileReviewing": true }
+```
+
+`PUT` is an upsert keyed by the normalised customer key (`AC-100` and ` ac-100 ` are the same agreement)
+and answers **200** whether it created or updated the row.
+
+```json
+{ "id": "…", "customerId": "acme", "name": "ACME 2026", "responseWindowWorkingDays": 30,
+  "thresholds": { "greenMax": 10, "amberMax": 18, "redMax": 24, "purpleMax": 30 },
+  "pauseWindowWhileReviewing": true, "isActive": true,
+  "createdAt": "…", "updatedAt": "…",
+  "followUpPlan": ["Email","Email","Call","Call","Call","Sms","WhatsApp"] }
+```
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| empty customer key | `validation_failed` · 400 | `A customer key is required.` |
+| key too long | `validation_failed` · 400 | `A customer key cannot be longer than {max} characters.` |
+| policy rule broken | `sla_profile_invalid` · 400 | the rules listed in the [error catalogue](#error-catalogue) |
+| unknown customer | `sla_profile_not_found` · 404 | `No service level agreement exists for customer '{key}'.` |
+
+A profile stores no channel mix through this API; `followUpPlan` is the resolved house plan unless the mix
+was seeded directly. `DELETE` keeps already-raised insufficiencies on the policy snapshot they started with.
+
+## Notification engine — `:5085`
+
+| Interface | Request | Success | Auth |
+|---|---|---|---|
+| `POST /api/notifications/` | the body below | **201** `NotificationResponse` | InternalService |
+| `GET /api/notifications/{notificationId}` | — | 200 `NotificationResponse` | BusinessUser |
+| `GET /api/notifications/case/{caseId}` | — | 200 bare `NotificationResponse[]`, newest first | BusinessUser |
+| `POST /api/notifications/{notificationId}/retry` | no body | 200 `NotificationResponse` | ValidationAgent |
+| `GET /api/notification-templates/?key=&channel=&includeInactive=` | — | 200 bare `NotificationTemplateResponse[]` | BusinessUser |
+| `GET /api/notification-templates/{templateId}` | — | 200 `NotificationTemplateResponse` | BusinessUser |
+| `POST /api/notification-templates/` | the template body below | **201** `NotificationTemplateResponse` | Administrator |
+| `PUT /api/notification-templates/{templateId}` | the same body | 200 `NotificationTemplateResponse` | Administrator |
+| `POST /api/notification-templates/{templateId}/activate` | no body | 200 `NotificationTemplateResponse` | Administrator |
+| `POST /api/notification-templates/{templateId}/deactivate` | no body | 200 `NotificationTemplateResponse` | Administrator |
+| `POST /api/notification-templates/{templateKey}/preview` | the preview body below | 200 `NotificationPreviewResponse` | BusinessUser |
+
+### Send
+
+```json
+{ "caseId": "0f1c…", "recipientId": "APP-1001", "recipient": "katherine@example.com",
+  "templateKey": "case.submitted", "channel": 1, "locale": "en",
+  "data": { "referenceNumber": "FY-260302-00001", "applicantName": "Katherine Johnson" },
+  "subject": null, "body": null }
+```
+
+Only `recipient` and `templateKey` are required. `channel` is a **`byte`**, not an enum: it binds `1` (Email),
+`2` (Sms), `3` (InApp), `4` (WhatsApp) and nothing else — a string name never binds, and the request delegate
+answers 400 before the service runs (see [Parameter binding](#parameter-binding)). `subject`/`body` are a
+pre-rendered fallback used only when no active
+template exists. `templateKey` is normalised (`Case.Submitted` → `case.submitted`); the template is looked up
+for `(key, channel, locale)` and falls back to `en` when the requested translation is missing — an inactive
+template never resolves.
+
+`NotificationResponse`:
+
+```json
+{ "id": "…", "caseId": "…", "recipientId": "APP-1001", "recipient": "katherine@example.com",
+  "channel": "Email", "templateKey": "case.submitted", "templateId": "…",
+  "subject": "Your case FY-260302-00001 was received", "body": "Dear Katherine Johnson, …",
+  "status": "Sent", "attempts": 1, "createdAt": "…", "sentAt": "…",
+  "providerMessageId": "sim-3f2a…" }
+```
+
+`status` is `Pending`, `Sent`, `Failed` or `Abandoned`. `providerMessageId`, `sentAt` and `lastError` are
+absent until they mean something: `lastError` appears only on a failed or abandoned row, `sentAt` and
+`providerMessageId` only after a provider accepted the message. `attempts` counts real provider attempts — a
+row that had no template or no transport is `Failed` with `attempts: 0`.
+
+### Retry
+
+`POST /api/notifications/{notificationId}/retry` sends the stored message again and takes **no body**:
+
+- only `Failed` and `Pending` rows are retryable (`CanRetry`); `Sent` and `Abandoned` answer `409`;
+- a row that never reached a provider because its template was missing (`templateId` absent and no frozen
+  body) is **re-rendered** from the stored token data — create the template, then call `retry`;
+- a row the provider rejected is dispatched again as-is, because its text was already final;
+- every retry counts (`attempts++`); at `Notifications:MaxAttempts` (default `3`) the row becomes `Abandoned`
+  and stays unretryable. The cap lives on the aggregate, not in the endpoint.
+
+### Preview
+
+`POST /api/notification-templates/{templateKey}/preview` — the key comes from the route, the locale defaults
+to `en`, and nothing is persisted or sent:
+
+```json
+{ "channel": "Email", "locale": "en",
+  "data": { "referenceNumber": "FY-260302-00001" } }
+```
+
+```json
+{ "templateId": "…", "templateKey": "case.submitted", "channel": "Email", "locale": "en",
+  "tokens": ["referenceNumber", "applicantName"],
+  "subject": "Your case FY-260302-00001 was received",
+  "body": "Dear , …", "missingTokens": ["applicantName"], "length": 412 }
+```
+
+`missingTokens` lists the placeholders the sample data did not cover — they render as empty text in both the
+preview and a real send, so a preview never shows a literal `{{applicantName}}`. Preview resolves an inactive
+template too (it is an editor tool), unlike send.
+
+### Templates
+
+```json
+{ "key": "insufficiency.reminder", "channel": "Email", "subject": "Reminder: {{referenceNumber}}",
+  "body": "Dear {{applicantName}}, …", "locale": "en", "isActive": true }
+```
+
+```json
+{ "id": "…", "key": "insufficiency.reminder", "channel": "Email", "locale": "en",
+  "subject": "Reminder: {{referenceNumber}}", "body": "Dear {{applicantName}}, …",
+  "isActive": true, "tokens": ["referenceNumber", "applicantName"],
+  "createdAt": "…", "updatedAt": "…" }
+```
+
+`tokens` is derived from the stored subject and body, not stored. `key`, `channel` and `locale` are the
+identity of a template and **cannot be changed** by `PUT` — the attempt is a `400`, so a rename means create a
+new template and deactivate the old one. `PUT` is otherwise an edit of wording plus the `isActive` flag.
+Templates seeded from `NotificationTemplateCatalog.Defaults` at start-up (`Notifications:SeedTemplates`,
+default `true`) are never overwritten.
+
+### Notification failure paths
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| send without a recipient | `validation_failed` · 400 | `validationErrors: [{ "field": "Recipient", "message": "A recipient is required." }]` |
+| send without a template key | `validation_failed` · 400 | field `TemplateKey`, `A notification type (template key) is required.` |
+| send with an undefined channel number | `validation_failed` · 400 | field `Channel`, `Unknown notification channel '9'; valid values are Email, Sms, InApp and WhatsApp.` |
+| send with a channel name instead of a number | binder 400 | `channel` is a `byte`, so `"Email"` never binds — see [Parameter binding](#parameter-binding) |
+| no active template and no fallback body | `notification_template_missing` · 422 | `No active {channel} template '{key}' ({locale}). Create the template (or send a pre-rendered body) and retry notification {notificationId}.` |
+| unknown notification | `notification_not_found` · 404 | `Notification {notificationId} does not exist.` |
+| retry a `Sent`/`Abandoned` row | `notification_not_retryable` · 409 | `Notification {notificationId} is '{status}' and cannot be retried.` |
+| retry before the template exists | `notification_template_missing` · 422 | `No active {channel} template '{key}' exists yet; create it and retry.` |
+| unknown template id | `notification_template_not_found` · 404 | `Notification template {templateId} does not exist.` |
+| preview an unknown template | `notification_template_not_found` · 404 | `No {channel} template '{key}' ({locale}) exists.` |
+| preview without a key | `validation_failed` · 400 | field `TemplateKey`, `A template key is required.` |
+| create a second template for the same `(key, channel, locale)` | `notification_template_exists` · 409 | `A {channel} template for '{key}' ({locale}) already exists; update it instead of creating another.` |
+| `PUT` that renames or re-channels | `validation_failed` · 400 | `'{oldKey}' {oldChannel} ({oldLocale}) cannot be renamed to '{key}' {channel} ({locale}); create a new template and deactivate this one.` |
+| empty key | `validation_failed` · 400 | field `Key`, `A template key is required (for example case.submitted).` |
+| key over 100 characters | `validation_failed` · 400 | field `Key`, `A template key may not exceed 100 characters.` |
+| key not matching `^[a-z0-9]+([._-][a-z0-9]+)*$` | `validation_failed` · 400 | field `Key`, `A template key may only contain lower case letters, digits and '.', '-', '_' separators.` |
+| undefined channel number | `validation_failed` · 400 | field `Channel`, `Unknown notification channel '9'; valid values are Email, Sms and InApp.` |
+| locale over 10 characters | `validation_failed` · 400 | field `Locale`, `A locale may not exceed 10 characters.` |
+| empty body | `validation_failed` · 400 | field `Body`, `A template body is required.` |
+| body over 8000 characters | `validation_failed` · 400 | field `Body`, `A template body may not exceed 8000 characters.` |
+| non-SMS template without a subject | `validation_failed` · 400 | field `Subject`, `A {channel} template needs a subject.` |
+| subject over 300 characters | `validation_failed` · 400 | field `Subject`, `A subject may not exceed 300 characters.` |
+
+An SMS template silently drops its subject (SMS has no subject line), so `subject` is absent on every stored
+SMS template. Transports are simulated: `SimulatedNotificationSender` logs the message and returns
+`sim-{guid}`, and a channel without a registered sender fails the row instead of dropping it.
+
+## Identity engine — `:5087`
+
+| Interface | Request | Success | Auth |
+|---|---|---|---|
+| `POST /api/auth/agent-token` | `{ "employeeCode": "EMP-1001" }` | 200 `TokenResponse` | **Anonymous** |
+| `POST /api/auth/applicant-token` | `{ "externalId": "APP-1001", "email": "k@example.com", "fullName": "Katherine Johnson" }` | 200 `TokenResponse` | **Anonymous** |
+| `POST /api/agents/` | the registration body below | **201** `AgentResponse` | Administrator |
+| `GET /api/agents/?role=&includeInactive=` | — | 200 bare `AgentResponse[]`, lowest caseload first | BusinessUser |
+| `POST /api/agents/{agentId}/deactivate` | — (no body) | 200 `AgentResponse` with `isActive: false` | Administrator |
+| `GET /api/agents/next?role=` | — | 200 `AgentResponse` | InternalService |
+
+```json
+{ "accessToken": "eyJhbGci…", "tokenType": "Bearer",
+  "expiresAt": "2026-03-02T18:14:00+00:00", "subject": "6f2c…", "roles": ["validation_agent"] }
+```
+
+```json
+{ "employeeCode": "EMP-1001", "email": "katherine@example.com",
+  "fullName": "Katherine Johnson", "branch": "RUH-01",
+  "roles": ["validation_agent"] }
+```
+
+```json
+{ "id": "…", "employeeCode": "EMP-1001", "email": "katherine@example.com",
+  "fullName": "Katherine Johnson", "branch": "RUH-01",
+  "roles": ["validation_agent"], "isActive": true, "openCaseload": 7 }
+```
+
+There is **no login, password or refresh route**: a token is minted from an existing agent record or from an
+applicant's external id, and it is re-issued by calling the same route again. An applicant is registered on
+first use (`externalId` is the key) and always receives the single role `applicant`.
+
+### Token shape
+
+| Aspect | Contract |
+|---|---|
+| Algorithm | HS256 over `Jwt:SigningKey` (must be ≥ 32 bytes, checked at start-up) |
+| `iss` / `aud` | `Jwt:Issuer` / `Jwt:Audience` — the `JwtOptions` defaults are `optimafy` / `optimafy-clients`, while every shipped `appsettings.json` sets `optima-fy-identity` / `optima-fy`. Every service must be configured with the **same** pair, because each one validates issuer and audience itself |
+| Lifetime | `Jwt:ExpiryMinutes`, default `480` (8 h); `expiresAt` is the exact expiry |
+| Claims | `sub` (subject id), `name`, `actor`, `branch` (agents only), and one `role` claim per slug |
+| `actor` | derived from the roles: `internal` → `System`, `admin` → `Admin`, `team_leader` → `TeamLeader`, `imt_agent` → `ImtAgent`, `validation_agent` → `ValidationAgent`, `integration` → `Integration`, `applicant` → `Applicant` |
+| Validation | issuer, audience, signing key and lifetime are all checked; `ClockSkew` is 30 s and `MapInboundClaims` is off, so `sub` and `role` arrive under those exact names |
+
+Role slugs — the only values `POST /api/agents/` accepts (they are trimmed and lower-cased): `applicant`,
+`validation_agent`, `imt_agent`, `team_leader`, `integration`, `admin`, `internal`.
+
+### What a policy means
+
+| Policy | Satisfied by |
+|---|---|
+| `BusinessUser` | any authenticated principal |
+| `Applicant` | `applicant` or `admin` |
+| `ValidationAgent` | `validation_agent` or `admin` |
+| `QualityAssurance` | `imt_agent`, `team_leader` or `admin` |
+| `Administrator` | `admin` |
+| `InternalService` | the `X-Internal-Api-Key` scheme only (`InternalAuth:ApiKey`) — the policy pins `AuthSchemes.Internal`, so a JWT cannot satisfy it even with the `internal` role |
+
+
+A missing, expired or malformed token is `401` with an **empty body**; an authenticated principal without the
+required role is `403`, also empty. The gateway forwards `Authorization` and `X-Internal-Api-Key` untouched,
+so the policy is always evaluated by the owning engine.
+
+### Identity failure paths
+
+| Situation | Code · HTTP | Message |
+|---|---|---|
+| `agent-token` with an unknown employee code | `not_found` · 404 | `Agent '{employeeCode}' does not exist.` |
+| `agent-token` for a deactivated agent | `forbidden` · 403 | `Agent '{employeeCode}' is deactivated.` |
+| `applicant-token` without an `externalId` or `email` | `validation_failed` · 400 | `validationErrors: [{ "field": "ExternalId", "message": "An external id and an email are required." }]` |
+| register with an unknown role | `validation_failed` · 400 | field `Roles`, `Unknown role(s): finance_ops.` |
+| register with no code or no roles | `validation_failed` · 400 | field `EmployeeCode`, `An employee code and at least one role are required.` |
+| deactivate an unknown id | `not_found` · 404 | `Agent {agentId} does not exist.` |
+| `next` when no active agent holds that role | `no_agent_available` · **503** | `No active '{role}' agent is available for assignment.` |
+| `next` without `role` | binder 400 | `role` is a required non-nullable query parameter, so a missing value is rejected before the handler runs — see [Parameter binding](#parameter-binding) |
+
+`POST /api/agents/` is an **upsert** on `employeeCode`: an unknown code registers (**201**), a known code
+updates the record and still answers **201** with the merged record, and either way `identity.agent-upserted`
+is published. Deactivation is idempotent — a second call answers 200 and publishes
+`identity.agent-deactivated` again. `applicant-token` always answers 200 and registers the applicant on first
+use, publishing nothing.
+
+`GET /api/agents/next` is what CaseEngine calls when a submission is auto-assigned (`Identity:BaseUrl`, with
+the internal key). The pick is the active agent carrying the role (matched case-insensitively) with the
+smallest `openCaseload`, ties broken by `createdAt`, so the answer is deterministic. It is a machine route:
+only the internal API key can call it. CaseEngine treats both `no_agent_available` and a transport failure the
+same way — the case is still submitted, just without an owner — so this route can never block a submission.
+
+One caveat for the reader wiring this up: `openCaseload` is persisted and indexed
+(`(IsActive, OpenCaseload)`) but **nothing in this repository increments it yet** — there is no consumer that
+reacts to case-assignment events. Until one exists, every agent is `0` and "lowest caseload" degenerates into
+"oldest `createdAt` first", which is still deterministic but not load balanced.
+
+### The bootstrap administrator
+
+`Identity:Bootstrap` (enabled by default) seeds `EMP-1001` / `admin@optimafy.local` with the `admin` role
+**only when the roster is empty**, because registration itself needs the administrator policy. Turn it off once
+real staff exist — the seeded code can mint an administrator token. The seeded agent's `id` is stable across
+restarts, so tokens issued against it stay valid for their full lifetime.
+
+## Gateway — `:5080` · proxy routes
+
+| Interface | Request | Success | Auth |
+|---|---|---|---|
+| `GET /gateway/routes` | — | 200 `{ "gateway": "OptimaFY", "routes": [{ "name": "cases", "path": "/api/cases/{**catch-all}", "cluster": "case-engine" }] }` | **Anonymous** |
+| `* /api/cases/{**catch-all}` | the caller's own body | case-engine · `:5081` | forwarded |
+| `* /api/spokes/{**catch-all}` | — | spoke-engine · `:5082` | forwarded |
+| `* /api/insufficiencies/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
+| `* /api/sla/{**catch-all}` | — | sla-engine · `:5084` | forwarded |
+| `* /api/notifications/{**catch-all}` | — | notification-engine · `:5085` | forwarded |
+| `* /api/auth/{**catch-all}` | — | identity-engine · `:5087` | forwarded |
+| `* /api/agents/{**catch-all}` | — | identity-engine · `:5087` | forwarded |
+
+Those seven prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
+the two can never drift. Three path families that **exist on the services but have no gateway route** are worth
+knowing when you integrate through `:5080`:
+
+| Path | Reaches the gateway as | Where it actually lives |
+|---|---|---|
+| `/api/notification-templates/**` | proxy 404 (no route match) | :5085 |
+| `/api/insufficiency-sla-profiles/**` | proxy 404 (no route match) | :5083 |
+| `/internal/cases/{caseId}/spokes/{spoke}/result` | proxy 404 (no route match) | :5081 |
+
+Call those three on the owning service's port (or add a route and destination to
+`ReverseProxy:Routes`/`Clusters` — the shapes are already there). Everything else is transparent: the gateway
+forwards `Authorization`, `X-Internal-Api-Key`, `X-Correlation-Id` and the body unchanged and re-emits the
+response verbatim, so the status code, error code and message are **exactly** the ones documented above. A
+proxied 404 for an unknown path is a proxy 404 with an empty body, not the `not_found` service error.
+
+The proxy itself enforces no policy — it only runs `UseAuthentication()`, so an anonymous call is forwarded
+and the owning engine answers `401`. Each engine re-authorizes (defence in depth) against the same `Jwt` and
+`InternalAuth` sections, which is why the gateway holds both keys.
+
+## Health on every host
+
+`ServiceDefaults` maps two probe routes on all seven hosts; both answer `application/json`, not text:
+
+```json
+{ "status": "Healthy", "totalDurationMs": 1.4,
+  "checks": [ { "name": "database", "status": "Healthy", "durationMs": 1.2, "description": null } ] }
+```
+
+| Route | Behaviour |
+|---|---|
+| `GET /health/live` | liveness only — no checks run (`Predicate = _ => false`), so it is `200 Healthy` whenever the process answers |
+| `GET /health/ready` | runs every registered check and answers `503` with the same body when any is not `Healthy`. The only check in the box is the EF one named `database` (tag `ready`, registered by `AddOptimaFyDatabase<TContext>`), so a host with no database — the gateway — always reports `Healthy` with an empty `checks` |
+
+Both are anonymous. `/swagger` and `/swagger/v1/swagger.json` are mapped too (`UseSwagger`), so every host
+serves its own OpenAPI document; they are disabled only by calling `UseOptimaFyPipeline(exposeSwagger: false)`,
+which no shipped host does.
+
+## Where a client should look next
+
+The DTOs above are the wire shapes; the rules behind them live in
+[Case lifecycle](03-Case-Lifecycle) — states, transitions, insufficiencies and SLA bands — and in
+[Security model](07-Security-Model) for the policies, the token settings and the internal key. Error
+handling, correlation ids and health probes are described in [Operations](08-Operations). Every code in
+these tables is declared once, in `src/OptimaFY.Core/Common/Errors/ErrorCodes.cs`, and mapped to its status
+in the same file — if a code is not listed there, no engine can return it.
 
