@@ -3,6 +3,7 @@ using OptimaFY.CaseEngine.Clients;
 using OptimaFY.CaseEngine.Endpoints;
 using OptimaFY.CaseEngine.Messaging;
 using OptimaFY.CaseEngine.Persistence;
+using OptimaFY.CaseEngine.Workflows;
 using OptimaFY.Core.DependencyInjection;
 using OptimaFY.Core.Persistence;
 using OptimaFY.Core.Web;
@@ -31,6 +32,10 @@ builder.Services.AddHttpClient<IAgentDirectoryClient, AgentDirectoryClient>(clie
     client.Timeout = TimeSpan.FromSeconds(10));
 
 builder.Services.AddScoped<CaseService>();
+
+// Which definition a client runs is a business fact, so it stays in this database; the definitions
+// themselves live in OptimaWF_DB under the client's Elsa tenant.
+builder.Services.AddScoped<IWorkflowBindingStore, WorkflowBindingStore>();
 
 // Elsa is optional: Workflows:Enabled=false registers the no-op orchestrator instead.
 builder.Services.AddOptimaFyWorkflows(builder.Configuration);

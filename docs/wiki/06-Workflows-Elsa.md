@@ -185,9 +185,11 @@ the designer BFF — so a definition id is never resolved without its client. Pu
 binding and warms that tenant's cache entry, so the first case after a publish does not pay for
 materialisation.
 
-> **Status.** The engine side exists today (tenant-scoped definitions, schema, logins, migrations).
-> `WorkflowBindings` and the tenant-scoped dispatch path are stage 4 of the
-> [roadmap](10-Roadmap-and-Known-Gaps); until they land, CaseEngine dispatches under the default tenant.
+> **Status.** The engine side exists today (tenant-scoped definitions, schema, logins, migrations), and
+> the client side is persisted: `WorkflowBindings` in CaseEngine's database behind
+> `IWorkflowBindingStore`, one row per client, replaced in place on publish. What remains of stage 4 in
+> the [roadmap](10-Roadmap-and-Known-Gaps) is the publish flow that writes the binding and warms the
+> cache, and the tenant scope around dispatch; until then CaseEngine dispatches under the default tenant.
 
 ## Turning it on
 

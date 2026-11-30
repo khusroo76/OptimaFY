@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using OptimaFY.CaseEngine.Cases;
 using OptimaFY.Core.Persistence;
+using OptimaFY.Core.Workflows;
 
 namespace OptimaFY.CaseEngine.Persistence;
 
@@ -13,9 +14,21 @@ public sealed class CaseDbContext : ServiceDbContext
 
     public DbSet<CaseFile> Cases => Set<CaseFile>();
 
+    /// <summary>Client → workflow definition binding; the definitions themselves live in OptimaWF_DB.</summary>
+    public DbSet<WorkflowBinding> WorkflowBindings => Set<WorkflowBinding>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<WorkflowBinding>(entity =>
+        {
+            entity.ToTable("WorkflowBindings");
+            entity.HasKey(binding => binding.ClientId);
+            entity.Property(binding => binding.ClientId).HasMaxLength(64);
+            entity.Property(binding => binding.DefinitionId).HasMaxLength(200).IsRequired();
+            entity.HasIndex(binding => binding.DefinitionId);
+        });
 
         modelBuilder.Entity<CaseFile>(entity =>
         {
