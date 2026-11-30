@@ -49,13 +49,30 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 src/            seven hosts + OptimaFY.Core
 tests/          OptimaFY.Tests (xUnit)
 docs/wiki/      wiki pages (published to the Azure DevOps wiki)
-deploy/sql/     deployment-time SQL — the ODS read surface and its reader login
-scripts/        dev-up.sh, smoke.sh
+deploy/sql/     deployment-time SQL — the engine databases, their logins, the ODS read surface
+scripts/        dev-up.sh, smoke.sh, release.sh
 docker-compose.yml          SQL Server 2022 + Kafka + Kafka UI
 docker-compose.arm64.yml    azure-sql-edge override for Apple Silicon
 ```
 
-## Publishing the wiki
+## Cutting a release
+
+`scripts/release.sh` builds, tests, publishes and packages in one command:
+
+```bash
+./scripts/release.sh                 # framework-dependent, runs the suite
+./scripts/release.sh --skip-tests    # publish only
+RID=linux-x64 ./scripts/release.sh   # self-contained for a host with no ASP.NET Core runtime
+```
+
+It writes `/Users/akmal/Documents/Myworks/Optimum/release/OptimaFY/<version>-build<build>/` with
+`publish/<Host>/` for the seven hosts, `db/` (the database and login scripts), `VERSION.txt`,
+`RELEASE-NOTES.md`, `SHA256SUMS.txt`, the smoke test under `tools/`, and an `OptimaFY-<version>-build<build>.zip`
+next to it. The build number is `git rev-list --count HEAD` and it is stamped into every assembly as
+`FileVersion 1.0.0.<build>` and `InformationalVersion 1.0.0+build.<build>` (see `Directory.Build.props`),
+so a DLL on a server can be identified exactly; the release commit is tagged `v<version>-build<build>`.
+Deployment procedure: [docs/wiki/11-Deployment.md](docs/wiki/11-Deployment.md).
+
 
 `docs/wiki` is a **code wiki** source folder: it is plain markdown on the branch, so the wiki is
 versioned with the code it documents.

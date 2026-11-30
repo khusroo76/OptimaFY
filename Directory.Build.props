@@ -14,10 +14,28 @@
     <Product>OptimaFY</Product>
     <Company>Optimum</Company>
     <Authors>Optimum</Authors>
+    <RepositoryUrl>https://dev.azure.com/Optimum-KSA/Backend/_git/Backend</RepositoryUrl>
+
+    <!--
+      Version and build number, stamped into every assembly so a deployed DLL can be identified.
+
+        Version               1.0.0                   the product version, bumped by hand
+        BuildNumber           36                      commit count of HEAD; passed by
+                                                       scripts/release.sh and tagged as
+                                                       v<Version>-build<BuildNumber>
+        AssemblyVersion       1.0.0.0                 binding contract: pinned, never carries the build
+        FileVersion           1.0.0.<build>           what Windows and the file properties show
+        InformationalVersion  1.0.0+build.<build>     what AssemblyInformationalVersion reports
+
+      A plain `dotnet build` leaves the build at 0; only a release run stamps it. The value is
+      reproducible: check out v1.0.0-build36 and the script recomputes 36.
+    -->
+    <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
     <Version>1.0.0</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <RepositoryUrl>https://dev.azure.com/Optimum-KSA/Backend/_git/Backend</RepositoryUrl>
+    <FileVersion>1.0.0.$(BuildNumber)</FileVersion>
+    <InformationalVersion>1.0.0+build.$(BuildNumber)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
 </Project>

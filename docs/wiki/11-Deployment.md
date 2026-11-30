@@ -119,8 +119,23 @@ Add `-r linux-x64 --self-contained true` when the target has no ASP.NET Core 10 
 copy `appsettings.json` values into the release folder as the environment configuration: ship the file
 as built and override per environment in Step 7, so a rollback flips code and configuration together.
 
+The scripted form — and what a release is actually cut with — is `scripts/release.sh`. It builds with
+the release build number (`git rev-list --count HEAD`), runs the suite, publishes the same seven hosts,
+copies `deploy/sql/` into the artifact and writes `VERSION.txt`, `RELEASE-NOTES.md` and
+`SHA256SUMS.txt`. `Directory.Build.props` stamps that number into every assembly, so a DLL on a server
+identifies its release exactly:
+
+```bash
+strings OptimaFY.Core.dll | grep -o '1\.0\.0+build\.[0-9]*'   # 1.0.0+build.46
+```
+
+`FileVersion` is `1.0.0.<build>` and `AssemblyVersion` stays `1.0.0.0`, so the build number never
+affects binding. The release commit is tagged `v<version>-build<build>`; the number is reproducible
+from the tag, which is what makes "which build is on this VM?" answerable from the DLL alone.
+
 **Exit criterion:** eight folders under `$RELEASE`, each containing `OptimaFY.<Host>.dll` plus
-`appsettings.json`.
+`appsettings.json` — or one `<version>-build<build>` folder from `scripts/release.sh` whose
+`publish/` holds the same seven hosts and whose `SHA256SUMS.txt` verifies.
 
 ### Step 3 — Provision SQL Server
 
@@ -143,6 +158,18 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > `ods_read_login.sql`, with `deploy/sql/README.md` for the apply order); they cannot be applied against
 > today's per-service databases because the four source tables do not live in one database. Until R1
 > ships, use the per-service procedure below — it is what the current code expects.
+
+Both steps are committed and idempotent — free the operator from typing SQL:
+
+```bash
+sqlcmd -S <server> -b -i deploy/sql/create_databases.sql
+sqlcmd -S <server> -b -v IdentityPassword=… CasePassword=… SpokePassword=… \
+       InsuffPassword=… SlaPassword=… NotificationPassword=… \
+       -i deploy/sql/create_engine_logins.sql
+```
+
+Both files ship inside every release artifact under `db/` (`scripts/release.sh` copies them), and
+`deploy/sql/README.md` documents what each one refuses to do. By hand, for one engine, the equivalent is:
 
 ```sql
 CREATE DATABASE OptimaFY_IdentityEngine;   -- repeat for the other five
@@ -170,7 +197,7 @@ Notes that bite in practice:
   Step 4 run from the agent).
 
 **Exit criterion:** `sqlcmd -S <server> -U optimafy_identity -d OptimaFY_IdentityEngine -Q "SELECT 1"`
-succeeds for all seven logins.
+succeeds for all six engine logins (the gateway holds no SQL login).
 
 ### Step 4 — Create the schema
 

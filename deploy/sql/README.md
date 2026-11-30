@@ -6,8 +6,30 @@ otherwise); these scripts add only what a running system needs around that schem
 
 | File | What it is | Who runs it |
 |---|---|---|
-| `ods_read_surface.sql` | The ODS read surface for [R8](../../docs/wiki/12-Target-Architecture-and-Gap-Analysis.md#d-implementation-roadmap): `dbo.vw_CaseStatus`, `dbo.vw_CaseDocumentState`, `dbo.vw_CaseSlaState`, `dbo.vw_CaseInsufficiencyState` plus four covering indexes | the DDL login, on the shared `OptimaFY` database |
-| `ods_read_login.sql` | The `optimafy_read` login/user and `SELECT` on those four views — nothing else | the DDL login |
+| `create_databases.sql` | The six engine databases (`OptimaFY_IdentityEngine`, `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`, `OptimaFY_InsuffEngine`, `OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine`), created only if missing and never altered | the DDL login, once per server, before the hosts start |
+| `create_engine_logins.sql` | One login per engine database (`optimafy_identity`, `optimafy_case`, `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`), each a `db_owner` of **its own** database only | the DDL login, after `create_databases.sql` |
+| `ods_read_surface.sql` | The ODS read surface for [R8](../../docs/wiki/12-Target-Architecture-and-Gap-Analysis.md#d-implementation-roadmap): `dbo.vw_CaseStatus`, `dbo.vw_CaseDocumentState`, `dbo.vw_CaseSlaState`, `dbo.vw_CaseInsufficiencyState` plus four covering indexes | the DDL login, on the shared `OptimaFY` database — **needs R1, not applicable to the current build** |
+| `ods_read_login.sql` | The `optimafy_read` login/user and `SELECT` on those four views — nothing else | the DDL login — **needs R1, not applicable to the current build** |
+
+Apply order on a fresh server:
+
+```bash
+sqlcmd -S <server> -b -i deploy/sql/create_databases.sql
+sqlcmd -S <server> -b -v IdentityPassword=… CasePassword=… SpokePassword=… \
+       InsuffPassword=… SlaPassword=… NotificationPassword=… \
+       -i deploy/sql/create_engine_logins.sql
+# start the hosts once - each creates its own schema (Database:EnsureCreated=true)
+```
+
+Both engine scripts are idempotent: an existing database is never touched, an existing login keeps its
+password, and the user plus role membership are re-asserted on every run. The engine logins are
+`db_owner` **because** this release still creates its schema from the model — the moment migrations
+replace `EnsureCreated` (R1), split them into a `db_ddladmin` deploy identity and a
+`db_datareader`/`db_datawriter` runtime identity.
+
+`scripts/release.sh` copies both files into every release artifact under `db/`, so a deployment never
+has to fetch them from the repository.
+
 
 ## Why a read surface at all
 
