@@ -11,7 +11,7 @@ development convenience, and which step fails if you skip it.
 
 | Area | State at this revision | What it means for the deployment |
 |---|---|---|
-| Packaging | `.dockerignore` exists, **no `Dockerfile`** | Ship `dotnet publish` output and supervise the process (systemd/NSSM). Container images are roadmap item 5, so do not plan a Kubernetes/Helm rollout for this release |
+| Packaging | `.dockerignore` exists, **no `Dockerfile`** | Ship `dotnet publish` output and supervise the process (systemd/NSSM) or host it in IIS with `deploy/windows/*.ps1`. Container images are roadmap item 5, so do not plan a Kubernetes/Helm rollout for this release |
 | Schema | `Database:EnsureCreated=true` everywhere, **no EF migrations committed** | Step 4 is a real decision, not a formality. Either generate migrations first, or accept that an upgrade is drop-and-recreate with no data migration |
 | Messaging | `Kafka:Enabled=false` and `Messaging:UseInMemory=true` in every `appsettings.json` | The in-process bus cannot cross a process boundary: every cross-service flow stops after one hop. Set both for a shared environment |
 | Topics | `AllowAutoCreateTopics = false` in the consumer, `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` in compose | Nothing creates topics for you. The 9 topics and their 9 `.dlq` twins must exist before the first start |
@@ -81,10 +81,204 @@ Every host exposes `GET /health/live`, `GET /health/ready` and `GET /swagger`. T
 | Calendar data | Public holidays per year, customer agreements | Drives every SLA deadline |
 | OS | `tzdata` installed | `WorkingDay:TimeZoneId` must resolve |
 
-## Step-by-step deployment
+### Prerequisites (Windows Server + IIS)
+
+The UAT server is a Windows Server box running IIS. Everything below is checked by
+`deploy/windows/Install-OptimaFY.ps1` before it writes a single file.
+
+| Item | Requirement | Why / how to check |
+|---|---|---|
+| OS | Windows Server 2019 or 2022, x64, patched | IIS 10 + ASP.NET Core Module V2 |
+| .NET runtime | **ASP.NET Core 10 Hosting Bundle (x64)**, not just the runtime | It registers `AspNetCoreModuleV2`; without it every site answers HTTP 500.19. Check: `Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'` |
+| IIS role services | `Web-Server`, `Web-WebSockets`, `Web-Mgmt-Console`, `Web-Http-Logging`, `Web-Stat-Compression`, `Web-Filtering` | `Install-WindowsFeature -Name ... -IncludeManagementTools` |
+| IIS features | Static content, default document, HTTP errors, request filtering | Installed with `Web-Server` |
+| SQL client | `sqlcmd` (ODBC 18 or MSOLEDBSQL) | Only needed when the installer creates the databases/logins |
+| SQL Server | 2022 (compatibility 160), TCP 1433, mixed-mode authentication | The engine logins are SQL logins (`optimafy_core`, …) |
+| Ports | 5087, 5081–5085 open on the app server; 5080 (or 80/443) reachable by browsers | The gateway is the only port clients need |
+| TLS | Certificate with private key imported into `LocalMachine\My` | Bind HTTPS on the **gateway** site only |
+| App pool identity | `ApplicationPoolIdentity` (default) or a domain service account | Read on the site folder, **write** on `logs` and `evidence`, SQL login per engine |
+| Disk | Evidence folder on a volume in the backup job | `Insufficiency:EvidencePath` (default `<site>\evidence\insufficiencies`) |
+| PowerShell | 5.1 (built in) or 7.x, started **as Administrator** | `Set-ExecutionPolicy -Scope Process Bypass` for the session if scripts are blocked |
+| Time zone | `WorkingDay:TimeZoneId` resolvable on Windows | `tzutil /g`; Windows ids (`Arab Standard Time`) resolve, IANA ones do not |
+| Kafka (optional) | 3.x reachable from the server, 18 topics pre-created | Needed before `Kafka:Enabled=true`; the in-memory bus is single-process |
+
+## Windows Server / IIS deployment (UAT)
+
+The UAT server is Windows + IIS, so this is the path that is actually used. Two scripts own it:
+
+| Script | Runs on | What it does |
+|---|---|---|
+| `deploy/windows/publish-optimafy.ps1` | Build machine (needs the .NET SDK) | `dotnet build` + `dotnet test`, publishes the seven hosts into `<OutputPath>\publish\<Host>`, writes `VERSION.txt` and `SHA256SUMS.txt` |
+| `deploy/windows/Install-OptimaFY.ps1` | UAT server (needs Administrator) | Creates one IIS site + app pool per host, writes `appsettings.<Env>.json` and `web.config`, sets folder ACLs, optionally creates the databases/logins, health-checks every host |
+
+The numbered steps after this section are the Linux/systemd equivalent; they stay in the wiki because
+they document *what* a deployment must contain. Everything they do has a counterpart in the script.
+
+### Shape: one site per host, one app pool per site
+
+| Host | IIS site | App pool | Binding | Public |
+|---|---|---|---|---|
+| Gateway | `OptimaFY-Gateway` | `OptimaFY-Gateway` | `*:5080` (add HTTPS 443 + certificate) | **yes** |
+| CaseEngine | `OptimaFY-CaseEngine` | `OptimaFY-CaseEngine` | `*:5081` | no |
+| SpokeEngine | `OptimaFY-SpokeEngine` | `OptimaFY-SpokeEngine` | `*:5082` | no |
+| InsuffEngine | `OptimaFY-InsuffEngine` | `OptimaFY-InsuffEngine` | `*:5083` | no |
+| CaseSlaEngine | `OptimaFY-CaseSlaEngine` | `OptimaFY-CaseSlaEngine` | `*:5084` | no |
+| NotificationEngine | `OptimaFY-NotificationEngine` | `OptimaFY-NotificationEngine` | `*:5085` | no |
+| OptimumCore | `OptimaFY-OptimumCore` | `OptimaFY-OptimumCore` | `*:5087` | no |
+
+One site per host, not sub-applications under one site, for two reasons: `ReverseProxy` destinations stay
+`http://127.0.0.1:508x/` exactly as in development (no path prefix to strip, so the gateway config is
+identical in every environment), and each host recycles on its own — an evidence upload flooding
+InsuffEngine must not recycle the token issuer. All pools run **No Managed Code**, `AlwaysRunning`,
+preload enabled, idle timeout `00:00:00`, periodic restart disabled: the hosts own background loops
+(outbox, sweeps), so a recycled-by-idle pool silently stops them.
+
+### Step W1 — Prepare the server
+
+```powershell
+# Elevated PowerShell on the UAT server.
+Install-WindowsFeature -Name Web-Server, Web-WebSockets, Web-Mgmt-Console, Web-Http-Logging,
+    Web-Stat-Compression, Web-Filtering -IncludeManagementTools
+
+# ASP.NET Core 10 Hosting Bundle (download from dotnet.microsoft.com, "Hosting Bundle")
+.\aspnetcore-runtime-10.0.*-win-x64.exe /install /quiet /norestart
+iisreset /noforce
+
+Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return a row
+```
+
+**Exit criterion:** `AspNetCoreModuleV2` is registered and `http://localhost` answers the IIS splash page.
+
+### Step W2 — Build the artifact (on the build machine)
+
+```powershell
+.\deploy\windows\publish-optimafy.ps1 -OutputPath D:\artifacts\OptimaFY
+```
+
+Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
+prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
+run fails, so an artifact that exists is an artifact that passed `242` tests.
+
+**Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
+`SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
+
+### Step W3 — Install
+
+```powershell
+# Elevated PowerShell on the UAT server, in the folder that holds the scripts.
+Set-ExecutionPolicy -Scope Process Bypass
+
+.\Install-OptimaFY.ps1 `
+    -SourcePath D:\artifacts\OptimaFY\publish `
+    -EnvironmentName UAT `
+    -SqlServer sql01 `
+    -SqlUser sa `
+    -CreateDatabases `
+    -OpenFirewall
+```
+
+The SQL password is prompted, never passed on the command line (it would land in PowerShell history and
+in the process list). Useful variants:
+
+| Need | Flag |
+|---|---|
+| Databases and logins already exist | omit `-CreateDatabases` |
+| Run the pools as a domain account | `-AppPoolUser 'CONTOSO\svc_optimafy' -AppPoolPassword '…'` (account needs "Log on as a batch job" and SQL access) |
+| Kafka instead of the in-memory bus | `-KafkaBootstrapServers 'kafka01:9092,kafka02:9092,kafka03:9092'` |
+| Different root / site prefix | `-RootPath D:\sites\OptimaFY -SitePrefix OptimaFY-UAT` |
+| Preview without changing anything | `-WhatIf` |
+| Remove the sites and pools (files kept) | `-Remove` |
+| Non-default runtime JSON | `-HostingBundlePath D:\install\aspnetcore-runtime-10.0.x-win-x64.exe` |
+
+What it writes:
+
+| Path | Content |
+|---|---|
+| `C:\inetpub\OptimaFY\<Host>\` | the published files for that host |
+| `...\<Host>\appsettings.UAT.json` | connection string for that engine's SQL login, `Jwt`, `InternalAuth`, `Kafka`/`Messaging`, `Outbox`, `WorkingDay`, `OptimumCore` client, plus host specifics (`Insufficiency.EvidencePath`, `ReverseProxy` clusters, `OptimumCore.Bootstrap`) |
+| `...\<Host>\web.config` | `processPath=".\OptimaFY.<Host>.exe"`, `hostingModel="inprocess"`, `ASPNETCORE_ENVIRONMENT=UAT` |
+| `...\_config\secrets.json` | generated `JwtSigningKey`, `InternalApiKey` and the six engine SQL passwords, readable by Administrators and SYSTEM only |
+| IIS | site + app pool per host, folder ACLs (pool can read the site, write `logs`, `App_Data`, `evidence`) |
+
+Secrets are **generated once and reused**: re-running the installer keeps the same signing key, so
+tokens issued before a redeploy stay valid. To rotate, delete the key from `secrets.json` (or pass
+`-JwtSigningKey`) and re-run; every host is reconfigured in the same pass, which is why rotation is a
+whole-environment operation, never a per-host one.
+
+**Exit criterion:** the installer prints `ready` for all seven hosts. `live, not ready` means the host
+started but SQL is unreachable — fix that before handing over; `DOWN` means read the diagnostics it
+prints (stdout log, Event Viewer, `HTTPERR`).
+
+### Step W4 — Verify through the gateway
+
+```powershell
+# 1. Every host answered /health/ready during the install; the gateway publishes its routing table:
+Invoke-RestMethod http://localhost:5080/gateway/routes | ConvertTo-Json -Depth 3
+
+# 2. A token, then a permission-gated read (the pair that proves auth works end to end):
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:5080/api/auth/agent-token `
+    -ContentType 'application/json' -Body '{"employeeCode":"EMP-1001"}').value.accessToken
+
+Invoke-RestMethod 'http://localhost:5080/api/core/users?page=1&pageSize=25' `
+    -Headers @{ Authorization = "Bearer $token" } | ConvertTo-Json -Depth 3
+
+# 3. Swagger per host (block it at the proxy in production):
+Start-Process http://localhost:5080/swagger
+```
+
+**Exit criterion:** `routes` lists 7 routes; the token has `role` and `permission` claims (decode it at
+`https://jwt.ms` if in doubt); `/api/core/users` returns `items`, `page`, `pageSize`, `totalCount`,
+`totalPages`. An applicant token on the same URL must answer **403** — that is the check that
+authorization, not just authentication, is working.
+### Step W5 — Re-deploy and roll back
+
+A redeploy is the same command as W3: the installer stops each app pool, copies the new files over the
+old ones, rewrites `appsettings.<Env>.json` and `web.config`, recycles and health-checks. It never
+deletes `evidence` or `logs`.
+
+```powershell
+# Redeploy a new build
+.\Install-OptimaFY.ps1 -SourcePath D:\artifacts\OptimaFY\publish -EnvironmentName UAT -SqlServer sql01
+
+# Roll back: point the installer at the previous artifact folder (keep at least one)
+.\Install-OptimaFY.ps1 -SourcePath D:\artifacts\OptimaFY-previous\publish -EnvironmentName UAT -SqlServer sql01
+```
+
+Because pool identity and secrets are reused, a rollback is code-only and takes a couple of minutes.
+Take a site down politely by dropping `app_offline.htm` in its folder — `Stop-Website` answers a bare IIS
+error page, whereas `app_offline.htm` answers 503 with maintenance text the portal can render.
+
+**Exit criterion:** the W4 verification passes against the rolled-back build, and `VERSION.txt` in the
+artifact folder matches the release ticket. Schema caveat: with `Database:EnsureCreated=true` there is
+no down-migration, so a rollback across a schema change needs the database restored — see
+[Rollback](#rollback).
+
+### Step W6 — Harden before handing UAT to testers
+
+| Item | Action |
+|---|---|
+| TLS | Add an HTTPS binding (443) to `OptimaFY-Gateway` with the UAT certificate (SNI), then redirect HTTP to HTTPS. The engines stay plain HTTP and are never exposed |
+| Surface | Only the gateway port is opened in Windows Firewall (`-OpenFirewall`). Bind the engine ports to `127.0.0.1` or block them by rule so they are not reachable from the LAN |
+| Swagger | `/swagger` is served by every host. Block it on the gateway (YARP filter or IIS request filtering) if the environment is reachable outside the delivery team |
+| Upload limit | Evidence is capped at 10 MB by `Insufficiency:MaxEvidenceBytes`; IIS `maxAllowedContentLength` defaults to ~28.6 MB. Raise **both** or neither |
+| stdout logging | `web.config` ships `stdoutLogEnabled="false"`. Turn it on only while diagnosing — the file is written synchronously and can stall a busy host |
+| Logs | Keep `logs\stdout_*.log`, IIS logs (`%SystemDrive%\inetpub\logs\LogFiles`) and `%SystemRoot%\System32\LogFiles\HTTPERR` in the ops rotation |
+| Secrets | `_config\secrets.json` is the environment's only copy of the signing key and the SQL passwords. Back it up into the secret store, not into the release folder |
+| Identity | Replace the seeded `EMP-1001` administrator with real staff, then set `OptimumCore:Bootstrap:Enabled=false` in `OptimumCore\appsettings.UAT.json` and recycle that pool |
+
+## Step-by-step deployment (Linux / systemd reference)
+
+The Windows path above is what UAT runs. The steps below express the same deployment for a Linux host
+under systemd and remain the normative list of what any deployment must contain — including the schema,
+secret and messaging decisions the installer only automates.
 
 Each step has an **exit criterion**. Do not start the next step until it is met; almost every failure
 below shows up as a *later* step timing out rather than as the real cause.
+
+
+
+
+
 
 ### Step 1 — Pin and verify the release
 
@@ -615,7 +809,8 @@ with a scripted tool once the cause is fixed.
 ## Rollback
 
 Keep the previous release folder and point the unit files at a `current` symlink, so a rollback is a
-symlink flip plus a restart.
+symlink flip plus a restart. On IIS the equivalent is Step W5: keep the previous artifact folder and run
+the installer against it — it rewrites the files and recycles the pools.
 
 1. Stop the gateway (or route the load balancer to a maintenance page).
 2. Stop the hosts in reverse order.
@@ -654,6 +849,13 @@ that are specific to a first deployment:
 | `409 conflict` on assign/mark | Concurrent write (rowversion) or "nothing to clear" | Re-read and retry once; it is a legitimate retriable outcome |
 | Evidence upload rejected with `422` (`document_too_large`, `document_type_not_allowed`) | `Insufficiency:MaxEvidenceBytes` (10 MB) or `AllowedEvidenceTypes` | Change the option, not only the proxy limit |
 | Reminders never send | `SimulatedNotificationSender` is the only sender in this release | Expected until SMTP/Graph/SMS adapters exist |
+| `500.19` or `500.31` on the first request (IIS) | `AspNetCoreModuleV2` is not registered, or the pool is not "No Managed Code" | Install the Hosting Bundle, `iisreset`, set the pool's .NET CLR version to *No Managed Code* |
+| `500.30` (in-process start failure) | The host failed to start: bad `appsettings.<Env>.json`, SQL unreachable at boot, or a missing runtime | Event Viewer → Application, or set `stdoutLogEnabled="true"` and read `logs\stdout_*.log` |
+| `502` from the gateway for one host only | That host's app pool is stopped or its site is down | `Get-WebAppPoolState -Name OptimaFY-<Host>`; `Start-WebAppPool`, then re-check `/health/ready` |
+| `403.14` / a directory listing instead of JSON | The pool is stopped, or `web.config` was lost when files were copied by hand | Re-run the installer — it always rewrites `web.config` |
+| Evidence upload rejected with `413` at IIS | `requestLimits.maxAllowedContentLength` is below `Insufficiency:MaxEvidenceBytes` | Raise both, or neither |
+| `500` when saving evidence (IIS) | The pool identity has no write ACL on the evidence folder | `icacls <site>\evidence /grant "IIS AppPool\OptimaFY-InsuffEngine:(OI)(CI)M"` |
+| Token accepted by one host and `401` on another | `Jwt:SigningKey` differs — someone hand-edited one `appsettings.<Env>.json` | Re-run the installer; per-host configuration drift is the failure mode it exists to prevent |
 
 ## Go-live checklist
 
@@ -668,6 +870,9 @@ that are specific to a first deployment:
 - [ ] Evidence volume mounted, writable by the service account, included in the backup job.
 - [ ] `WorkingDay` holidays for this year and next loaded; `TimeZoneId` resolves on the host.
 - [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 7 routes.
+- [ ] Windows: Hosting Bundle installed, seven sites + pools running ("No Managed Code"), only the gateway port exposed.
+- [ ] HTTPS binding on the gateway with a valid certificate; `/swagger` blocked from outside.
+- [ ] `_config\secrets.json` backed up into the secret store (signing key + SQL passwords).
 - [ ] Step 9 verification passed and its output attached to the change ticket.
 - [ ] Real administrators registered; seeded `EMP-1001` deactivated; `OptimumCore:Bootstrap:Enabled=false`.
 - [ ] Monitoring covers readiness, DLQ offsets, outbox backlog and evidence volume free space.

@@ -12,6 +12,10 @@ field-level, and `status.description` set to `"{code}: {message}"`. The HTTP sta
 `owner_unchanged` → 409, `insufficiency_closed` → 422, `no_agent_available` → 503, …). Swagger UI is
 available at `/swagger` on every host.
 
+> **Building the front-end?** Start with the [implementation guide](14-Implementation-Guide). It has one
+> page per engine written for a React developer — TypeScript types, request/response examples and the
+> errors worth handling — and this page stays the exhaustive contract behind it.
+
 A few endpoints answer the bare payload instead of the envelope (the paged case list, the per-case spoke
 and SLA arrays, the InsuffEngine reads and the sweep counter).
 

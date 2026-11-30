@@ -43,6 +43,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 | [Deployment](docs/wiki/11-Deployment.md) | Deployment note and the step-by-step guide for a deployment engineer |
 | [Target architecture and gap analysis](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md) | Approved target architecture, compliance against the eight decisions, debt register, phased roadmap |
 | [OptimumCore](docs/wiki/13-OptimumCore.md) | Roles and permissions as data, the five-level hierarchy, caseload, audit trail, migrations |
+| [Implementation guide](docs/wiki/14-Implementation-Guide.md) | Front-end (React) guide: auth, conventions, errors, typed client, then one page per engine with request/response strings |
 
 ## Repository layout
 
@@ -51,6 +52,7 @@ src/            seven hosts + OptimaFY.Core
 tests/          OptimaFY.Tests (xUnit)
 docs/wiki/      wiki pages (published to the Azure DevOps wiki)
 deploy/sql/     deployment-time SQL — the engine databases, their logins, the ODS read surface
+deploy/windows/ PowerShell: publish-optimafy.ps1 (build machine) + Install-OptimaFY.ps1 (IIS server)
 scripts/        dev-up.sh, smoke.sh, release.sh
 docker-compose.yml          SQL Server 2022 + Kafka + Kafka UI
 docker-compose.arm64.yml    azure-sql-edge override for Apple Silicon
@@ -72,7 +74,13 @@ It writes `/Users/akmal/Documents/Myworks/Optimum/release/OptimaFY/<version>-bui
 next to it. The build number is `git rev-list --count HEAD` and it is stamped into every assembly as
 `FileVersion 1.0.0.<build>` and `InformationalVersion 1.0.0+build.<build>` (see `Directory.Build.props`),
 so a DLL on a server can be identified exactly; the release commit is tagged `v<version>-build<build>`.
-Deployment procedure: [docs/wiki/11-Deployment.md](docs/wiki/11-Deployment.md).
+Deployment procedure: [docs/wiki/11-Deployment.md](docs/wiki/11-Deployment.md). On a Windows Server / IIS
+UAT host use the two PowerShell scripts instead of the Linux steps:
+
+```powershell
+.\deploy\windows\publish-optimafy.ps1 -OutputPath D:\artifacts\OptimaFY      # build machine
+.\deploy\windows\Install-OptimaFY.ps1 -SourcePath D:\artifacts\OptimaFY\publish -SqlServer sql01 -CreateDatabases
+```
 
 
 `docs/wiki` is a **code wiki** source folder: it is plain markdown on the branch, so the wiki is
