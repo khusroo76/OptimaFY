@@ -19,6 +19,25 @@ public sealed class WorkflowOptions
     /// <summary>Elsa keeps definitions and instances in SQL Server when true.</summary>
     public bool UseEntityFrameworkPersistence { get; set; } = true;
 
+    /// <summary>Elsa's schema inside the workflow database. The repository does not own these tables.</summary>
+    public string Schema { get; set; } = "Elsa";
+
+    /// <summary>EF Core's migrations history table, in <see cref="Schema"/>.</summary>
+    public string MigrationsHistoryTable { get; set; } = "__ElsaMigrationsHistory";
+
+    /// <summary>
+    /// Run Elsa's migrations when the host starts. Requires a login with <c>db_ddladmin</c> - the
+    /// migration connection string, never the runtime one - so it is a development convenience and
+    /// a deliberate false in production, where the migration step runs on its own.
+    /// </summary>
+    public bool RunMigrations { get; set; }
+
+    /// <summary>Connection string used only while <see cref="RunMigrations"/> is true.</summary>
+    public string? MigrationConnectionString { get; set; }
+
+    /// <summary>Name of the migration connection string when <see cref="MigrationConnectionString"/> is empty.</summary>
+    public string MigrationConnectionStringName { get; set; } = WorkflowPersistence.MigrationKey;
+
     public bool EnableHttpActivities { get; set; } = true;
 
     public bool EnableScheduling { get; set; } = true;

@@ -455,6 +455,33 @@ by `OptimaQB`. Logical ownership — the core of D2 — is enforced by SQL grant
 because a shared schema has no walls unless the logins create them; the same rule gives the client path
 its single door and gives `OptimaWH` no door at all.
 
+> **Amendment 2026-11-30 — the workflow engine's database and client tenancy (ADR-001).** Two
+> corrections to the table below, both about OptimaWF:
+>
+> - **`Elsa.*` moves out of `OptimaFY`.** The engine keeps its own database, `OptimaWF_DB` (`Elsa`
+>   schema, `__ElsaMigrationsHistory`), provisioned by `deploy/sql/create_workflow_database.sql` with
+>   `READ_COMMITTED_SNAPSHOT` on and two logins: `optimafy_workflow` (runtime — `db_datareader` +
+>   `db_datawriter`, no DDL) and `optimafy_workflow_deploy` (`db_ddladmin`, the migration step only).
+>   Workflow history grows with every timer, bookmark and activity execution, and it is the one schema
+>   in the platform the repository does not own — its retention, backup cadence and restore point have
+>   nothing to do with case data. "A second restore point for one schema" is the cheaper of the two
+>   costs once the size and write rate are real.
+> - **Clients are separated by tenant, not by database.** Elsa 3.10.2 keeps a tenant id on the
+>   definition (`TenantScopedDefinitionIds`), so each client has its own copy of a definition inside
+>   `OptimaWF_DB` and cannot read another's. The client → definition binding (definition id, version,
+>   effective from) is a business fact and stays in CaseEngine's tables (`WorkflowBindings`), written on
+>   publish and read on dispatch.
+>
+>   Rejected: **a database (or schema) per client** — N copies of the Elsa schema, N migration runs per
+>   engine upgrade, N restore points and a connection-string router, for one row-set with a tenant
+>   column; and **a published-JSON snapshot per client** — versioning, the publish flag, the materialised
+>   graph and the instance → version binding are all Elsa's store, so moving definitions out means
+>   reimplementing `IWorkflowDefinitionStore` and losing those semantics.
+>
+>   The definition cache this relies on is in-process and evicted per host on publish. With more than one
+>   CaseEngine replica, add the distributed cache and single dispatcher described under R12 — that replica
+>   count, not latency, is the trigger.
+
 | Table(s) | Sole writer | Contents | Access |
 |---|---|---|---|
 | `Cases`, `CaseSpokeChecks` | CaseEngine | Case aggregate and spoke checks as an owned collection | `optimafy_case` — DML on its own tables |
@@ -527,7 +554,7 @@ only where the current stack cannot meet a decision (D1, D5, D6, D8) or fails an
 | Event bus | Keep Confluent.Kafka 2.16.0 and the outbox/inbox as-is | It already satisfies at-least-once + idempotency; the broker is not the problem | RabbitMQ (loses the log and the replay we rely on to rebuild projections), Event Hubs (Kafka-compatible, viable on Azure, but couples local dev to a cloud resource) |
 | Event governance | Confluent Schema Registry or Apicurio, Protobuf or JSON Schema, `BACKWARD` compatibility | T9: a rename today breaks a consumer silently | Convention-only governance — the current state |
 | Cross-region events | Kafka MirrorMaker 2 (active → standby) | D6; keeps topic names and offsets per region | Application-level dual publish — two writers, one truth, endless reconciliation |
-| Workflow | Elsa 3.10.x, pinned; its tables live in the `Elsa` schema inside `OptimaFY` and migrate with the release | D4/D5 and D2; already wired behind `Workflows:Enabled` | A separate database for Elsa's tables — a second restore point for one schema |
+| Workflow | Elsa 3.10.x, pinned; its tables live in `OptimaWF_DB` (`Elsa` schema) — **amended 2026-11-30, see [§B4](#b4-database-organisation)** — with its own logins and migration step | D4/D5 and D2; already wired behind `Workflows:Enabled` | A schema inside `OptimaFY` (the original recommendation): one retention policy and restore point shared with case data, for tables that grow with every timer and activity execution |
 
 ### C2. Data, security and operations
 
@@ -733,7 +760,7 @@ Recorded here so that a later change is a deliberate edit rather than a drift.
 
 | ADR | Decision | Status |
 |---|---|---|
-| ADR-001 | One shared SQL Server database (`OptimaFY`), shared schema, logical ownership enforced by per-host SQL grants; **the ODS is that database** — approved 2026-11-25. Its read surface serves reporting and reconcile; **external clients are not a reader of it** (ADR-010) | Decided; implemented in R1 (the code still runs one database per service) |
+| ADR-001 | One shared SQL Server database (`OptimaFY`), shared schema, logical ownership enforced by per-host SQL grants; **the ODS is that database** — approved 2026-11-25. Its read surface serves reporting and reconcile; **external clients are not a reader of it** (ADR-010). **Amended 2026-11-30:** the workflow engine keeps its state in its own database `OptimaWF_DB` (see [§B4](#b4-database-organisation)), and clients are separated by Elsa tenant inside it rather than by database | Decided; implemented in R1 (the code still runs one database per service), **and in the workflow engine for the OptimaWF_DB/tenancy amendment** |
 | ADR-002 | Kafka with a transactional outbox; never a dual write to broker and database | Implemented |
 | ADR-003 | REST/HTTPS on the public edge, gRPC on the internal network | Partially implemented — REST exists, gRPC is R6 |
 | ADR-004 | Elsa is authoritative for workflow state; each engine is authoritative for its business result | Decided, not yet implemented (D5, R7) |
@@ -754,6 +781,7 @@ Recorded here so that a later change is a deliberate edit rather than a drift.
 | 2026-11-25 | **External client data serving corrected: `OptimaPI` reads only `OptimaCacheDB`, populated asynchronously from Kafka case-stage events (ADR-010, Q11).** The `OptimaPI → ODS` edge and its `optimafy_read` grant are withdrawn. Diagram redrawn with a separate client-serving database, two labelled flows and an arrow legend; §A1, §A3 (D2), §A4 (T18 restated, **T22/T23 added**), §B1, §B4 (`OptimaCacheDB` ownership, "one door" rule, no cross-database queries, restore arithmetic), §C2 (client-serving database row, ODS reader list, DR priority), §C3, **R8 re-scoped**, **R13 added**, M4 re-labelled, critical path, sequencing notes and three new risks, Q4 withdrawn, Q11 answered, **Q12–Q15 opened**, ADR-001/ADR-005 amended, ADR-010 added |
 | 2026-11-29 | **`OptimaQB` (Optima Query Broker) introduced as the integration engine; `OptimaWH` reduced to a webhook-only external project (ADR-011, Q16).** The `Kafka → OptimaWH` and `OptimaWH → OptimaCacheDB` edges are withdrawn and replaced by `Kafka → OptimaQB`, `OptimaQB → ODS (read)`, `OptimaQB → OptimaWH (HTTP/HTTPS)` and `OptimaQB → OptimaCacheDB`. Diagram redrawn with `OptimaQB` as a sixth business engine (`OptimaFY.QueryBroker`) and `OptimaWH` carrying no broker, ODS or database access; **Flow A rewritten as nine steps** (consume, ODS retrieval, payload preparation, cache upsert, webhook, retry/DLQ) and Flow B unchanged; §A1 absent-list, §A3 (D2), §A4 (**T22 re-scoped, T23 withdrawn, T24 added**), §B1 (**four** new units), §B2 layout, §B4 (ownership map, grants, one-door rule), §C2 (ODS readers, client store, new webhook-egress row), §C3, **R8 re-scoped, R13 re-scoped, R14 added**, M4, critical path, sequencing notes, two new risks, §E (#17 added), Q5/Q12/Q15 answered, Q11 rewritten, **Q16 answered, Q17–Q18 opened**, ADR-005/ADR-010 amended and ADR-011 added |
 | 2026-11-30 | **Two call-flow drawings added** (committed PNGs rather than Mermaid, because their value is the layout): the four-stage request path with its three colour-coded phases, and the stage-2 deep dive into the core orchestrator and the five engines. New sections **The request path in four stages** and **Stage 2 in detail**, each mapped to what is built today (stages 1–2 built, stages 3–4 missing in R13/R14) and each stating that the `OptimaFY Database (ODS)` box is drawn as the approved single database while the release still creates one database per engine. Cross-linked from [Solution architecture](01-Solution-Architecture) and [Workflows (Elsa)](06-Workflows-Elsa); the sentence that promised Mermaid-only behaviour diagrams rewritten |
+| 2026-11-30 | **ADR-001 §B4 amended for OptimaWF: the engine keeps its own database, and clients are separated by tenant inside it.** `Elsa.*` leaves `OptimaFY` for `OptimaWF_DB` (`Elsa` schema, `__ElsaMigrationsHistory`, `READ_COMMITTED_SNAPSHOT`, two logins — runtime without DDL and a deploy identity used only for the migration step). Definitions are tenant-scoped by Elsa (`TenantScopedDefinitionIds`), and the client → definition binding lives in CaseEngine's `WorkflowBindings` rather than in a database per client or a published-JSON snapshot per client. §B4 gains the amendment block, the §C1 workflow row is re-pointed, and ADR-001's status is updated. Cross-link from [Workflows (Elsa)](06-Workflows-Elsa), which also records that Elsa 3.10.2's definition and trigger caches are opt-in and are now enabled, and that a second CaseEngine replica is the trigger for R12's distributed cache |
 
 
 
