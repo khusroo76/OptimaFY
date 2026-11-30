@@ -7,9 +7,12 @@ lifecycle through validation, sufficiency, finalisation and QA.
 This wiki documents the **backend** solution in this repository: seven ASP.NET Core hosts built on a
 shared `OptimaFY.Core` library.
 
-> **Diagrams.** The target architecture picture below is a committed image under `.attachments/`; every
-> other diagram in this wiki is Mermaid text inside `::: mermaid` / `:::` delimiters, so it renders
-> natively in Azure DevOps and stays reviewable in the same pull request as the code it describes.
+> **Diagrams.** Three pictures in this wiki are committed images under `.attachments/`: the target
+> architecture below, and — on the target-architecture page — the
+> [four-stage request path](12-Target-Architecture-and-Gap-Analysis#the-request-path-in-four-stages)
+> with its [stage-2 deep dive](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail). Every other
+> diagram is Mermaid text inside `::: mermaid` / `:::` delimiters, so it renders natively in Azure
+> DevOps and stays reviewable in the same pull request as the code it describes.
 
 ## Service map
 ![OptimaFY_ver2.png](/.attachments/OptimaFY_ver2-18e33a3a-8627-4fa5-ab32-5135f9fa5494.png)
@@ -28,6 +31,11 @@ HTTP/HTTPS webhooks from `OptimaQB` — it gets no Kafka client, no ODS access a
 picture exists in this repository today —
 [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#the-target-architecture)
 redraws it as Mermaid and maps every box onto a project, or marks it missing.
+
+The same architecture followed through **one request** — gateway, orchestrator, engines, Kafka,
+`OptimaQB`, and the client read — is drawn stage by stage in
+[the request path in four stages](12-Target-Architecture-and-Gap-Analysis#the-request-path-in-four-stages),
+with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened up underneath it.
 
 | Box in the picture | In this repository |
 |---|---|

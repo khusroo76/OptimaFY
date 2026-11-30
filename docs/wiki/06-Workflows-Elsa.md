@@ -18,6 +18,10 @@ Task<string?> StartAsync(string definitionId,
 Because of the seam, every service runs with no BPM database and no Elsa runtime; the switch is the
 only difference.
 
+The call flow this orchestration sits inside — the core orchestrator, the five engines it dispatches
+to, the operational store they write and the event bus they publish to — is drawn in
+[Target architecture › stage 2 in detail](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail).
+
 ## Configuration
 
 | Key | Default | Meaning |

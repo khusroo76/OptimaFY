@@ -119,6 +119,11 @@ The HTTP response never waits for the broker: publication is a background concer
 retry loop. The reverse holds for consumers — an event is only acknowledged after the inbox row,
 the domain change and the outbox rows are committed together.
 
+The target version of this path — four stages, three phases, and the asynchronous preparation that
+sits between the operational commit and the client read — is drawn in
+[Target architecture › the request path in four stages](12-Target-Architecture-and-Gap-Analysis#the-request-path-in-four-stages).
+The sequence above is stages 1–2 of that picture: route, dispatch, commit, publish.
+
 ## Why microservices here
 
 The BRD describes four independent responsibility areas that change at different speeds: the case

@@ -73,9 +73,11 @@ against the target.
 ## The target architecture
 
 The picture below is the approved target state, kept as a committed drawing (embedded here and on
-[Home](Home)) so it changes only when the architecture does. Diagrams that describe behaviour rather
-than deployment — the two data flows below — stay as Mermaid, so they can be reviewed in the same pull
-request as the code they explain.
+[Home](Home)) so it changes only when the architecture does. The two call-flow drawings live in
+[The request path in four stages](#the-request-path-in-four-stages): a diagram is used where layout,
+phase boundaries or the inside of a stage carry meaning a graph description would lose, and the
+step-by-step tables that specify the behaviour stay in text, so a change to it is reviewable in the
+same pull request as the code.
 
 ![OptimaFY_SA.png](/.attachments/OptimaFY_SA-2bdc7b96-7e98-4e99-9564-59e5276c2c5d.png)
 
@@ -169,6 +171,58 @@ from a new pipeline. The client path is the opposite: it is a **new store with a
 external query volume never lands on that same read layer while the external webhook project stays
 outside our blast radius. And *every* future component attaches to the same Kafka log, so the event
 contracts, not the new services, are the expensive part.
+
+### The request path in four stages
+
+The two drawings below show the same target twice: first the **whole request path**, split into the
+four stages it is organised into, then a **double-click on stage 2**, where the orchestrator and the
+business engines meet. They stay as pictures rather than Mermaid because their value is the layout —
+which phase a box belongs to, what is inside stage 2, and where the client boundary is drawn.
+
+![OptimaFY_Request_01.png](/.attachments/OptimaFY_Request_01.png)
+
+*Four stages, three phases.* Colour is the **phase**, not the owner. **Blue** is the operational
+transaction, steps 1–5: gateway, orchestrator, engines, and one commit per host. **Orange** is the
+event-driven preparation, steps 6–10: Kafka, `OptimaQB`, the ODS read, the `OptimaCacheDB` projection
+and the webhook to `OptimaWH`. **Green** is the isolated read serving, steps 11–14: an external client
+asks `OptimaPI` for a case and is answered from `OptimaCacheDB`, with no operational store on the
+query path. The box in the top right is the rule the whole right half exists to enforce — **zero
+direct external client queries on the operational data store**.
+
+What each stage is today:
+
+| Stage | Picture | State |
+|---|---|---|
+| 1 — Request ingestion and routing | SCE Portal / IMS_UI → `OptimaFY.Gateway` (TLS, authentication, rate limiting, correlation id) | **Built** — 7 YARP routes; auth hardening and rate limiting are R6 |
+| 2 — Workflow orchestration and operational processing | Core orchestrator + CaseEngine, ChecksEngine, InsuffEngine, CaseSlaEngine, NotificationEngine → the operational stores | **Built**, with two gaps: orchestration runs disabled by default (`Workflows:Enabled=false`, D5) and dispatch is HTTP + Kafka, not gRPC yet (R6) |
+| 3 — Asynchronous event bus and data enrichment | Kafka `fy.case_stage.changed` → `OptimaQB` → ODS read → `OptimaCacheDB` write + `OptimaWH` webhook | **Missing** — `OptimaQB` is the new `OptimaFY.QueryBroker` host (R13 store, R14 engine) |
+| 4 — External client query and fast data serving | `OptimaPI` → `OptimaCacheDB`, 200 with pre-computed case data | **Missing** — the store is R13; the caller exists outside this repository (ADR-010) |
+
+> **The `OptimaFY Database (ODS)` box is drawn as one database** because that is the approved
+> topology (ADR-001, [§B4](#b4-database-organisation)). The release still creates **one database per
+> engine** — `OptimaFY_IdentityEngine`, `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`,
+> `OptimaFY_InsuffEngine`, `OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine` — so until the
+> consolidation in R1 lands, read that box as *the operational stores collectively*. Nothing else in
+> the picture depends on it being one database: stage 3 reads the store through **views**, and views
+> can be pointed at whichever databases hold the tables.
+
+#### Stage 2 in detail
+
+![OptimaFY_Engine_01.png](/.attachments/OptimaFY_Engine_01.png)
+
+*Stage 2, zoomed.* The **main core orchestrator** on the left is Elsa's half of ADR-004: the workflow
+definition and instance, the authoritative workflow state and context, the step coordinator that
+dispatches, retries and compensates, and the timer/escalation scheduler. It owns **when** something
+must happen. The **business engines** in the middle own **what** happened, each dispatched its own
+task (3a–3e) and each writing its result to the operational store in step 4 before publishing its
+state change to the event bus in step 5 (`fy.events`, `fy.commands`, `fy.case_stage.changed`).
+PackageEngine and ReportingEngine are drawn grey because they are planned, not built. The right-hand
+column is the communication contract: gRPC inside the platform, Kafka between stages, and VMs or
+container pods depending on load.
+
+> In today's code the orchestrator holds no state of its own: `Workflows:Enabled=false` registers
+> `NoOpWorkflowOrchestrator`, and the case state machine inside CaseEngine stays authoritative. That
+> is exactly the gap D5/R7 closes — see [Workflows (Elsa)](06-Workflows-Elsa).
 
 ## A. Current-state assessment
 
@@ -699,6 +753,8 @@ Recorded here so that a later change is a deliberate edit rather than a drift.
 | 2026-11-25 | **D2 approved by the business: one shared database, and the ODS is that database.** Diagram, §A3, §A4 (T1 restated, T18 rewritten, T21 added), §B1 (5 → 3 new units at the time — 4 since 2026-11-29), §B4 rewritten as an ownership map with grant-enforced boundaries, §C2 recommendations, R1/R8/R9/R11/R12, risk register, Q1/Q4 answered, ADR-001/ADR-005 rewritten and ADR-009 added |
 | 2026-11-25 | **External client data serving corrected: `OptimaPI` reads only `OptimaCacheDB`, populated asynchronously from Kafka case-stage events (ADR-010, Q11).** The `OptimaPI → ODS` edge and its `optimafy_read` grant are withdrawn. Diagram redrawn with a separate client-serving database, two labelled flows and an arrow legend; §A1, §A3 (D2), §A4 (T18 restated, **T22/T23 added**), §B1, §B4 (`OptimaCacheDB` ownership, "one door" rule, no cross-database queries, restore arithmetic), §C2 (client-serving database row, ODS reader list, DR priority), §C3, **R8 re-scoped**, **R13 added**, M4 re-labelled, critical path, sequencing notes and three new risks, Q4 withdrawn, Q11 answered, **Q12–Q15 opened**, ADR-001/ADR-005 amended, ADR-010 added |
 | 2026-11-29 | **`OptimaQB` (Optima Query Broker) introduced as the integration engine; `OptimaWH` reduced to a webhook-only external project (ADR-011, Q16).** The `Kafka → OptimaWH` and `OptimaWH → OptimaCacheDB` edges are withdrawn and replaced by `Kafka → OptimaQB`, `OptimaQB → ODS (read)`, `OptimaQB → OptimaWH (HTTP/HTTPS)` and `OptimaQB → OptimaCacheDB`. Diagram redrawn with `OptimaQB` as a sixth business engine (`OptimaFY.QueryBroker`) and `OptimaWH` carrying no broker, ODS or database access; **Flow A rewritten as nine steps** (consume, ODS retrieval, payload preparation, cache upsert, webhook, retry/DLQ) and Flow B unchanged; §A1 absent-list, §A3 (D2), §A4 (**T22 re-scoped, T23 withdrawn, T24 added**), §B1 (**four** new units), §B2 layout, §B4 (ownership map, grants, one-door rule), §C2 (ODS readers, client store, new webhook-egress row), §C3, **R8 re-scoped, R13 re-scoped, R14 added**, M4, critical path, sequencing notes, two new risks, §E (#17 added), Q5/Q12/Q15 answered, Q11 rewritten, **Q16 answered, Q17–Q18 opened**, ADR-005/ADR-010 amended and ADR-011 added |
+| 2026-11-30 | **Two call-flow drawings added** (committed PNGs rather than Mermaid, because their value is the layout): the four-stage request path with its three colour-coded phases, and the stage-2 deep dive into the core orchestrator and the five engines. New sections **The request path in four stages** and **Stage 2 in detail**, each mapped to what is built today (stages 1–2 built, stages 3–4 missing in R13/R14) and each stating that the `OptimaFY Database (ODS)` box is drawn as the approved single database while the release still creates one database per engine. Cross-linked from [Solution architecture](01-Solution-Architecture) and [Workflows (Elsa)](06-Workflows-Elsa); the sentence that promised Mermaid-only behaviour diagrams rewritten |
+
 
 
 
