@@ -17,7 +17,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 
 | Section | Keys | Notes |
 |---|---|---|
-| `ConnectionStrings` | one entry per service (named after the host), `WorkflowDb` when Elsa is on | SQL Server. The approved target is a single `OptimaFY` entry for every host (R1) — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation) |
+| `ConnectionStrings` | one entry per service (named after the host), `Workflows` when Elsa is on | SQL Server. The approved target is a single `OptimaFY` entry for every host (R1) — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). `Workflows` is `OptimaWF_DB` (see [Workflows](06-Workflows-Elsa#where-the-engine-lives)) |
 | `Database` | `EnsureCreated` | Dev-only schema bootstrap; default `true` |
 | `Kafka` | `Enabled`, `BootstrapServers`, `ClientId`, `SchemaRegistryUrl` | `localhost:29092` locally |
 | `Messaging` | `UseInMemory`, `TopicPrefix` | `UseInMemory=true` implies the in-process bus |
@@ -28,7 +28,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Sla` | `SweepInterval` | CaseSlaEngine background sweep, default `00:05:00` |
 | `Assignment` | `AutoAssign`, `DefaultAgentId` | Fallback owner when Identity has no candidate |
 | `Identity` | `BaseUrl`, `InternalApiKey`, `Bootstrap:*` | Roster client and first administrator |
-| `Workflows` | `Enabled`, `WorkflowDb`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa) |
+| `Workflows` | `Enabled`, `ConnectionStringName`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa#where-the-engine-lives) |
 | `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient`, `DefaultPageSize`, `MaxPageSize`, `MaxWorklistRows`, `DefaultAuditPageSize` | House default agreement, follow-up plan, evidence store, escalation and the worklist/audit paging caps (InsuffEngine) |
 
 Override any value with an environment variable (`Kafka__Enabled=true`), which is how the container
@@ -139,7 +139,10 @@ A shared environment is deployed from published output and a process supervisor;
 | Notifications stay `Pending` | No transport attempted: `NotificationChannelRouter` found no sender for that channel |
 | A message is `Failed` with `notification_template_missing` | No active template for that key/channel/locale — check `/api/notification-templates?includeInactive=true` and `Notifications:SeedTemplates` |
 | Sends succeed but nothing leaves the machine | Every channel is served by `SimulatedNotificationSender` until SMTP/Graph/SMS credentials exist |
-| Elsa host fails to start | `Workflows:Enabled=true` without a reachable `WorkflowDb` |
+| Elsa host fails to start | `Workflows:Enabled=true` without a resolvable `Workflows` connection string (provision `OptimaWF_DB` first — [Workflows](06-Workflows-Elsa#where-the-engine-lives)) |
+| `Login failed for user 'optimafy_workflow…'` (`18456`) while `sqlcmd` with the same credentials succeeds | The host is not talking to the server you provisioned: another SQL Server (a second Docker daemon, an SSH tunnel) holds the port. `lsof -nP -iTCP:14334 -sTCP:LISTEN` shows who |
+| Elsa fails at startup with `Msg 262` (no `CREATE` permission) | `Workflows:RunMigrations=true` on a host configured with the runtime login. The schema is a release step: run it once with `optimafy_workflow_deploy`, then set `RunMigrations=false` |
+| Elsa's tables are missing after an engine upgrade | The release ran the new assemblies without its migration step: re-run the one-off `Workflows__RunMigrations=true` pass with the deploy login — `Database:EnsureCreated` never creates these |
 | Insufficiency clock not moving | The sweeper is the only thing that re-scores open clocks: check the `Insufficiency:SweepInterval` log line and `InsufficiencyOptions` binding, or call `POST /api/insufficiencies/sweep` |
 | Remaining time looks wrong for a customer | `insuff.sla_profile_name` / `Clock.SlaProfile` on the insufficiency is the snapshot; edit `/api/insufficiency-sla-profiles/{customerId}` only affects insufficiencies raised afterwards |
 | `Invalid column name 'CustomerId'` / `TemplateId` after an upgrade | `EnsureCreated` never alters an existing schema: drop the service database (or add a migration) and start the host again |

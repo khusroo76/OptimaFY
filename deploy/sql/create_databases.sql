@@ -57,6 +57,7 @@ INSERT INTO @databases (Name, Purpose) VALUES
     (N'OptimaFY_NotificationEngine', N'Notification messages and templates');
 
 DECLARE @name sysname, @purpose nvarchar(120), @created int = 0, @existing int = 0;
+DECLARE @sql nvarchar(400);
 
 DECLARE pending CURSOR LOCAL FAST_FORWARD FOR
     SELECT Name, Purpose FROM @databases ORDER BY Name;
@@ -69,8 +70,11 @@ BEGIN
     IF DB_ID(@name) IS NULL
     BEGIN
         /* CREATE DATABASE cannot run inside a transaction, so it goes through
-           EXEC - this also keeps the identifier quoted exactly once. */
-        EXEC (N'CREATE DATABASE ' + QUOTENAME(@name) + N';');
+           EXEC - this also keeps the identifier quoted exactly once. EXEC takes a
+           variable or a literal, not an expression: a QUOTENAME() call inside
+           EXEC (...) is a syntax error (Msg 102), so build the statement first. */
+        SET @sql = N'CREATE DATABASE ' + QUOTENAME(@name) + N';';
+        EXEC (@sql);
         PRINT N'Created  ' + @name + N'  (' + @purpose + N')';
         SET @created = @created + 1;
     END

@@ -159,16 +159,34 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > today's per-service databases because the four source tables do not live in one database. Until R1
 > ships, use the per-service procedure below — it is what the current code expects.
 
-Both steps are committed and idempotent — free the operator from typing SQL:
+All three steps are committed and idempotent — free the operator from typing SQL:
 
 ```bash
 sqlcmd -S <server> -b -i deploy/sql/create_databases.sql
 sqlcmd -S <server> -b -v IdentityPassword=… CasePassword=… SpokePassword=… \
        InsuffPassword=… SlaPassword=… NotificationPassword=… \
        -i deploy/sql/create_engine_logins.sql
+
+# OptimaWF (the workflow engine) - before CaseEngine runs with Workflows__Enabled=true
+sqlcmd -S <server> -b -i deploy/sql/create_workflow_database.sql
+sqlcmd -S <server> -b -v WorkflowPassword=… WorkflowDeployPassword=… \
+       -i deploy/sql/create_workflow_logins.sql
+
+# OptimaWF schema - Elsa's own migrations, one off, with the DDL login
+Workflows__Enabled=true \
+Workflows__RunMigrations=true \
+ConnectionStrings__WorkflowsMigrations='Server=<server>;Database=OptimaWF_DB;User Id=optimafy_workflow_deploy;Password=…;Encrypt=True' \
+  dotnet OptimaFY.CaseEngine.dll          # "No migrations were applied" on every later run
 ```
 
-Both files ship inside every release artifact under `db/` (`scripts/release.sh` copies them), and
+The migration run is the **only** time `optimafy_workflow_deploy` is configured: it is a property of the
+release step, not of the host. Serving the first request with it — or with `RunMigrations=true` left on —
+hands the running process `db_ddladmin` on the engine's database.
+
+On a shell without `sqlcmd`, `scripts/sqlcmd.sh <same arguments>` runs the identical scripts from a
+container (it uses a local install when there is one, and picks the compose network otherwise).
+
+All four files ship inside every release artifact under `db/` (`scripts/release.sh` copies them), and
 `deploy/sql/README.md` documents what each one refuses to do. By hand, for one engine, the equivalent is:
 
 ```sql
@@ -185,6 +203,18 @@ GO
 Repeat for `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`, `OptimaFY_InsuffEngine`,
 `OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine`.
 
+**OptimaWF is the exception** — two scripts, one database, and already the privilege split the six
+business logins still owe:
+
+| login | database | roles | used by |
+|---|---|---|---|
+| `optimafy_workflow` | `OptimaWF_DB` | `db_datareader`, `db_datawriter` | CaseEngine at run time — no DDL at all |
+| `optimafy_workflow_deploy` | `OptimaWF_DB` | `db_ddladmin`, `db_datareader`, `db_datawriter` | the migration step only, never configured on a running host |
+
+`OptimaWF_DB` is provisioned with `READ_COMMITTED_SNAPSHOT` on, whose schema (`Elsa`) is created by
+Elsa's own migrations rather than by anything in this repository — see
+[Workflows › Where the engine lives](06-Workflows-Elsa#where-the-engine-lives).
+
 Notes that bite in practice:
 
 - `db_owner` is only needed because this release may still use `EnsureCreated`. Once migrations exist,
@@ -197,12 +227,20 @@ Notes that bite in practice:
   Step 4 run from the agent).
 
 **Exit criterion:** `sqlcmd -S <server> -U optimafy_identity -d OptimaFY_IdentityEngine -Q "SELECT 1"`
-succeeds for all six engine logins (the gateway holds no SQL login).
+succeeds for all six engine logins (the gateway holds no SQL login), and for the workflow pair
+`SELECT 1` as `optimafy_workflow` on `OptimaWF_DB` succeeds while `CREATE TABLE dbo.should_fail(x int)`
+as that login fails with Msg 262 — that failure is the point.
 
 ### Step 4 — Create the schema
 
 This is the one step where the repository and a shared environment disagree, so choose explicitly and
 write the choice into the deployment record.
+
+> **OptimaWF is not in that loop.** `OptimaWF_DB` has no context of ours: Elsa ships its own migrations and
+> creates the `Elsa` schema with its own history table (`__ElsaMigrationsHistory`). Provision the database
+> in Step 3; Elsa's migration path creates the schema when persistence is turned on. Never point
+> `EnsureCreated` at it and never add it to the `dotnet ef` loop below — that loop belongs to the six
+> business contexts. See [Workflows › Where the engine lives](06-Workflows-Elsa#where-the-engine-lives).
 
 **Option A — migrations (the intended path).** Generate once, commit, then apply on every deploy:
 
@@ -280,8 +318,10 @@ done
 ### Step 6 — Generate the secrets
 
 ```bash
-openssl rand -base64 48     # Jwt:SigningKey      (must be >= 32 characters)
+openssl rand -base64 48     # Jwt:SigningKey            (must be >= 32 characters)
 openssl rand -hex 32        # InternalAuth:ApiKey
+openssl rand -base64 36     # optimafy-workflow         (OptimaWF runtime login, >= 16 characters)
+openssl rand -base64 36     # optimafy-workflow-deploy  (OptimaWF migration login, must differ)
 ```
 
 Rules, all enforced by code or by consequence:
@@ -297,6 +337,10 @@ Rules, all enforced by code or by consequence:
   the release folder — Step 2 writes that folder to disk in plain form.
 - Rotating `Jwt:SigningKey` invalidates every live token immediately (tokens last `Jwt:ExpiryMinutes`,
   default 480). Rotate in a window, not mid-demo.
+- The two `OptimaWF` passwords are **different from each other** and from every engine password:
+  `optimafy_workflow` is the runtime identity and cannot create a table, `optimafy_workflow_deploy` is
+  used for the migration step only. `create_workflow_logins.sql` refuses to run when they match, when
+  either is shorter than 16 characters, or when the runtime login has ended up in `db_owner`/`db_ddladmin`.
 
 ### Step 7 — Configure the environment
 
@@ -373,7 +417,10 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `Insufficiency__EvidencePath` | `evidence/insufficiencies` (relative) | Absolute path on the persistent volume |
 | `WorkingDay__Holidays` | `[]` | The year's public holidays |
 | `ReverseProxy__Clusters__*__Destinations__primary__Address` (gateway) | `http://localhost:508X/` | Each host's real address |
-| `Workflows__Enabled` | `false` | `true` only with a reachable `Workflows` database |
+| `ConnectionStrings__Workflows` | `localhost,14334` / `optimafy_workflow` (dev) | `optimafy_workflow` on the real server, `Encrypt=True` — never `sa`, never `optimafy_workflow_deploy` |
+| `ConnectionStrings__WorkflowsMigrations` | `localhost,14334` / `optimafy_workflow_deploy` (dev) | The DDL login, and **only** for the one-off migration run below — it is not part of the service's environment file |
+| `Workflows__RunMigrations` | `true` (dev `appsettings.json`) | `false`. Elsa's schema is applied as its own release step: the running host connects with a login that cannot create a table, so a `true` here fails at startup with `Msg 262` rather than doing anything useful |
+| `Workflows__Enabled` | `false` | `true` only once `ConnectionStrings__Workflows` resolves and the `Elsa` schema exists ([Workflows](06-Workflows-Elsa#where-the-engine-lives)) |
 | `Sla__SweepInterval` / `Insufficiency__SweepInterval` | `00:05:00` / `00:00:30` | Your operational cadence |
 
 **Exit criterion:** `env | grep -E '^(Jwt|Kafka|InternalAuth)__'` on the target shows the new values,

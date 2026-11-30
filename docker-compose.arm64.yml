@@ -8,3 +8,12 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "${OPTIMAFY_SA_PASSWORD:-OptimaFY!2026}"
       MSSQL_PID: Developer
+    # azure-sql-edge ships no sqlcmd, so the base image's `SELECT 1` healthcheck can never pass and the
+    # container reports unhealthy while serving traffic. Probe the listener instead (bash is in the image,
+    # /bin/sh is dash and has no /dev/tcp).
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/1433' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s

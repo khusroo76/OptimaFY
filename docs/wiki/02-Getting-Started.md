@@ -35,6 +35,24 @@ docker compose -f docker-compose.yml -f docker-compose.arm64.yml up -d   # arm64
 The password can be overridden with `OPTIMAFY_SA_PASSWORD`; if you do, update the
 `ConnectionStrings` in the service `appsettings.json` files too.
 
+### Running `sqlcmd` when the image has none
+
+`azure-sql-edge` (the Apple Silicon image) ships no `sqlcmd`, and a Mac usually has none either.
+`scripts/sqlcmd.sh` takes the same arguments as `sqlcmd` and picks a client it can run: a local install
+when there is one, otherwise the SQL Server 2022 image attached to the compose network, with the
+repository mounted so `-i deploy/sql/…` resolves:
+
+```bash
+./scripts/sqlcmd.sh -Q "SELECT @@VERSION"
+./scripts/sqlcmd.sh -b -i deploy/sql/create_workflow_database.sql
+```
+
+> **One port, two Docker daemons.** Docker Desktop and Colima both publish `14334`. Only one gets the
+> IPv4 listener; the other keeps IPv6 — and an application connecting to `localhost,14334` takes IPv4.
+> If `sqlcmd` and the hosts disagree about what is in a database, they are on different daemons:
+> `lsof -nP -iTCP:14334 -sTCP:LISTEN` names the owner, and `DOCKER_CONTEXT=colima ./scripts/sqlcmd.sh …`
+> points the tooling at the other one. Keep both provisioning and the hosts on the same daemon.
+
 ## 2. Run the hosts
 
 ```bash

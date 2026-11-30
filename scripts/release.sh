@@ -114,6 +114,8 @@ echo
 echo "=== database artifacts"
 cp deploy/sql/create_databases.sql     "$OUT/db/"
 cp deploy/sql/create_engine_logins.sql "$OUT/db/"
+cp deploy/sql/create_workflow_database.sql "$OUT/db/"
+cp deploy/sql/create_workflow_logins.sql   "$OUT/db/"
 cp deploy/sql/README.md                "$OUT/db/README-deploy-sql.md"
 cp deploy/sql/ods_read_surface.sql     "$OUT/db/ods-deferred/"
 cp deploy/sql/ods_read_login.sql       "$OUT/db/ods-deferred/"
@@ -164,6 +166,9 @@ Hosts (each folder under publish/ carries OptimaFY.<Host>.dll and appsettings.js
 Databases (one per engine; created by db/create_databases.sql)
   OptimaFY_IdentityEngine  OptimaFY_CaseEngine  OptimaFY_SpokeEngine
   OptimaFY_InsuffEngine    OptimaFY_CaseSlaEngine  OptimaFY_NotificationEngine
+OptimaWF_DB (db/create_workflow_database.sql) — Elsa 3.10.2, schema Elsa; its tables are
+created by Elsa's own migrations, never by EnsureCreated and never by this release.
+Logins: optimafy_workflow (runtime, no DDL) and optimafy_workflow_deploy (migrations only).
 EOF
 cat "$OUT/VERSION.txt"
 

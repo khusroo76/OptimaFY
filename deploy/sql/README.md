@@ -10,6 +10,8 @@ otherwise); these scripts add only what a running system needs around that schem
 | `create_engine_logins.sql` | One login per engine database (`optimafy_identity`, `optimafy_case`, `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`), each a `db_owner` of **its own** database only | the DDL login, after `create_databases.sql` |
 | `ods_read_surface.sql` | The ODS read surface for [R8](../../docs/wiki/12-Target-Architecture-and-Gap-Analysis.md#d-implementation-roadmap): `dbo.vw_CaseStatus`, `dbo.vw_CaseDocumentState`, `dbo.vw_CaseSlaState`, `dbo.vw_CaseInsufficiencyState` plus four covering indexes | the DDL login, on the shared `OptimaFY` database — **needs R1, not applicable to the current build** |
 | `ods_read_login.sql` | The `optimafy_read` login/user and `SELECT` on those four views — nothing else | the DDL login — **needs R1, not applicable to the current build** |
+| `create_workflow_database.sql` | `OptimaWF_DB`, the workflow engine database (Elsa 3.10.2, hosted by CaseEngine), created only if missing, with `READ_COMMITTED_SNAPSHOT` on; the `Elsa` schema inside it belongs to Elsa's own migrations | the DDL login, once per server, before CaseEngine first runs with `Workflows:Enabled=true` |
+| `create_workflow_logins.sql` | Two logins into `OptimaWF_DB`: `optimafy_workflow` (runtime — `db_datareader` + `db_datawriter`) and `optimafy_workflow_deploy` (migrations only — `db_ddladmin`), with assertions that refuse `db_owner`/`sysadmin` | the DDL login, after `create_workflow_database.sql` |
 
 Apply order on a fresh server:
 
@@ -18,17 +20,63 @@ sqlcmd -S <server> -b -i deploy/sql/create_databases.sql
 sqlcmd -S <server> -b -v IdentityPassword=… CasePassword=… SpokePassword=… \
        InsuffPassword=… SlaPassword=… NotificationPassword=… \
        -i deploy/sql/create_engine_logins.sql
+
+# OptimaWF — before CaseEngine runs with Workflows__Enabled=true
+sqlcmd -S <server> -b -i deploy/sql/create_workflow_database.sql
+sqlcmd -S <server> -b -v WorkflowPassword=… WorkflowDeployPassword=… \
+       -i deploy/sql/create_workflow_logins.sql
+
 # start the hosts once - each creates its own schema (Database:EnsureCreated=true)
 ```
 
-Both engine scripts are idempotent: an existing database is never touched, an existing login keeps its
-password, and the user plus role membership are re-asserted on every run. The engine logins are
-`db_owner` **because** this release still creates its schema from the model — the moment migrations
-replace `EnsureCreated` (R1), split them into a `db_ddladmin` deploy identity and a
-`db_datareader`/`db_datawriter` runtime identity.
+**Where `sqlcmd` does not exist** — a developer Mac, the Apple Silicon `azure-sql-edge` image, a build
+agent without the tools — `scripts/sqlcmd.sh` takes exactly these arguments and supplies the client
+(a local `sqlcmd` if there is one, otherwise the SQL Server 2022 image inside the compose network):
 
-`scripts/release.sh` copies both files into every release artifact under `db/`, so a deployment never
+```bash
+./scripts/sqlcmd.sh -b -i deploy/sql/create_workflow_database.sql
+DOCKER_CONTEXT=colima ./scripts/sqlcmd.sh -Q "SELECT name FROM sys.databases"
+```
+
+The one step these scripts deliberately do **not** perform is creating Elsa's tables: they come from the
+pinned engine assemblies, applied by a one-off `Workflows__RunMigrations=true` run of CaseEngine with
+`ConnectionStrings__WorkflowsMigrations` (the `optimafy_workflow_deploy` login). See
+[Deployment › provisioning](../../docs/wiki/11-Deployment.md) for the command.
+
+All four provisioning scripts are idempotent: an existing database is never touched, an existing login
+keeps its password, and the user plus role membership are re-asserted on every run. The six **engine**
+logins are `db_owner` **because** this release still creates their schema from the model — the moment
+migrations replace `EnsureCreated` (R1), split them into a `db_ddladmin` deploy identity and a
+`db_datareader`/`db_datawriter` runtime identity. OptimaWF already has that split (next section).
+
+`scripts/release.sh` copies all four files into every release artifact under `db/`, so a deployment never
 has to fetch them from the repository.
+
+## OptimaWF — the workflow engine database
+
+`OptimaWF_DB` holds Elsa 3.10.2 state only: workflow definitions and their versions, instances,
+bookmarks, execution records and the scheduler's own tables, all in the `Elsa` schema under a
+`__ElsaMigrationsHistory` history table. It is not a business database — no engine reads it, and nothing
+in it is the system of record for a case. Three things follow:
+
+- **The schema is Elsa's, not ours.** This is the one schema in the platform the repository does not own,
+  so `create_workflow_database.sql` creates the database and stops. `dotnet ef` against this database, or
+  a `CREATE TABLE` in this folder, would fork Elsa's model from the assemblies in the release
+  (`Elsa.Persistence.EFCore` ships the migrations that match the pinned Elsa version).
+- **Two identities, and the runtime one has no DDL.** `optimafy_workflow` (`db_datareader` +
+  `db_datawriter`) is what CaseEngine uses day to day; `optimafy_workflow_deploy` (`db_ddladmin`) exists
+  only for the migration step and is never configured on a running host. The script asserts both and
+  refuses to finish if the runtime login is a `db_owner`, if it kept `db_ddladmin`, or if either login is
+  a `sysadmin`/`securityadmin`.
+- **`READ_COMMITTED_SNAPSHOT` is on.** The designer's listings and the case-facing "what is this case
+  doing" query then read a snapshot instead of blocking on the workflow writer. It is enabled at
+  provisioning time, while the database is empty; if it has to be enabled later the script stops with the
+  session count rather than killing sessions.
+
+Passwords live in the secret store as `optimafy-workflow` and `optimafy-workflow-deploy`, and the host
+resolves the first one through `ConnectionStrings__Workflows`. No `sa` and no `db_owner` credential is ever
+configured for the engine. The topology decision (a dedicated database rather than a schema in the shared
+`OptimaFY` database) is recorded in [Workflows (Elsa)](../../docs/wiki/06-Workflows-Elsa#where-the-engine-lives).
 
 
 ## Why a read surface at all
@@ -97,6 +145,8 @@ The reader is in no role, so there is nothing to escalate with.
 ## Deliberately not here
 
 - **Table DDL.** EF Core owns it. A `CREATE TABLE` in this folder would fork the schema.
+- **The Elsa schema.** `OptimaWF_DB`'s tables are created by Elsa's own migrations from the pinned
+  assemblies; a `CREATE TABLE` here would fork the model Elsa expects.
 - **The Resource Governor classifier** (the rest of R8's protection layer). It is
   server-level configuration across workload groups and belongs in the deployment
   parameters, not in a database script.
