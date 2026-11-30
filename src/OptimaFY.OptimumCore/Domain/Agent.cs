@@ -1,4 +1,4 @@
-namespace OptimaFY.IdentityEngine.Domain;
+namespace OptimaFY.OptimumCore.Domain;
 
 /// <summary>
 /// A staff member that can log in to the agent workspace. Roles are the BRD §9 role slugs and map

@@ -2,7 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/OptimaFY.Core/OptimaFY.Core.csproj" />
     <Project Path="src/OptimaFY.Gateway/OptimaFY.Gateway.csproj" />
-    <Project Path="src/OptimaFY.IdentityEngine/OptimaFY.IdentityEngine.csproj" />
+    <Project Path="src/OptimaFY.OptimumCore/OptimaFY.OptimumCore.csproj" />
     <Project Path="src/OptimaFY.CaseEngine/OptimaFY.CaseEngine.csproj" />
     <Project Path="src/OptimaFY.SpokeEngine/OptimaFY.SpokeEngine.csproj" />
     <Project Path="src/OptimaFY.InsuffEngine/OptimaFY.InsuffEngine.csproj" />

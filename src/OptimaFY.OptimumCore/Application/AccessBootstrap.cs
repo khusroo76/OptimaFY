@@ -5,14 +5,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
-using OptimaFY.IdentityEngine.Domain;
-using OptimaFY.IdentityEngine.Persistence;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
 
-namespace OptimaFY.IdentityEngine.Application;
+namespace OptimaFY.OptimumCore.Application;
 
-public sealed class IdentityBootstrapOptions
+public sealed class AccessBootstrapOptions
 {
-    public const string SectionName = "Identity:Bootstrap";
+    public const string SectionName = "OptimumCore:Bootstrap";
 
     public bool Enabled { get; set; } = true;
 
@@ -30,18 +30,18 @@ public sealed class IdentityBootstrapOptions
 /// role, so without this bootstrap nobody could ever be registered. Disable the section once real
 /// staff exist: the seeded employee code can mint an administrator token.
 /// </summary>
-public sealed class IdentityBootstrap : IHostedService
+public sealed class AccessBootstrap : IHostedService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IdentityBootstrapOptions _options;
+    private readonly AccessBootstrapOptions _options;
     private readonly ISystemClock _clock;
-    private readonly ILogger<IdentityBootstrap> _logger;
+    private readonly ILogger<AccessBootstrap> _logger;
 
-    public IdentityBootstrap(
+    public AccessBootstrap(
         IServiceScopeFactory scopeFactory,
-        IOptions<IdentityBootstrapOptions> options,
+        IOptions<AccessBootstrapOptions> options,
         ISystemClock clock,
-        ILogger<IdentityBootstrap> logger)
+        ILogger<AccessBootstrap> logger)
     {
         _scopeFactory = scopeFactory;
         _options = options.Value;
@@ -59,7 +59,7 @@ public sealed class IdentityBootstrap : IHostedService
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
 
             if (await db.Agents.AnyAsync(cancellationToken))
             {
@@ -77,12 +77,13 @@ public sealed class IdentityBootstrap : IHostedService
             await db.SaveChangesAsync(cancellationToken);
 
             _logger.LogWarning(
-                "Bootstrap administrator '{EmployeeCode}' created; disable Identity:Bootstrap:Enabled once real staff are registered",
-                _options.EmployeeCode);
+                "Bootstrap administrator '{EmployeeCode}' created; disable {Section}:Enabled once real staff are registered",
+                _options.EmployeeCode,
+                AccessBootstrapOptions.SectionName);
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Identity bootstrap skipped: the roster could not be inspected");
+            _logger.LogWarning(exception, "Access bootstrap skipped: the roster could not be inspected");
         }
     }
 

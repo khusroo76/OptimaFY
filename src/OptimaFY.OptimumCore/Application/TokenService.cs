@@ -6,7 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Security;
 
-namespace OptimaFY.IdentityEngine.Application;
+namespace OptimaFY.OptimumCore.Application;
 
 public sealed record TokenResponse(
     string AccessToken,
@@ -67,4 +67,3 @@ public sealed class TokenService
         return new TokenResponse(token, "Bearer", expiresAt, subjectId.ToString(), roles.ToArray());
     }
 }
-

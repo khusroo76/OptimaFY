@@ -10,7 +10,7 @@
 | `OptimaFY.InsuffEngine` | web host | Insufficient-information loop: per-customer response window, live clock, seven follow-up attempts (email/SMS/WhatsApp delegated to NotificationEngine, calls made by IMT agents), evidence, QA handover |
 | `OptimaFY.CaseSlaEngine` | web host | SLA clocks per case and per stage, breach sweep |
 | `OptimaFY.NotificationEngine` | web host | Template-driven notifications: resolve the type, render, persist, dispatch, retry |
-| `OptimaFY.IdentityEngine` | web host | Agent/applicant roster, token issuance, assignment lookup |
+| `OptimaFY.OptimumCore` | web host | User directory (users, roles, permissions, org hierarchy), client and agreement configuration, check catalogue, token issuance, assignment lookup |
 | `OptimaFY.Gateway` | web host | YARP reverse proxy and route introspection |
 | `OptimaFY.Tests` | xUnit | Unit and integration tests for Core, CaseEngine and Workflow |
 

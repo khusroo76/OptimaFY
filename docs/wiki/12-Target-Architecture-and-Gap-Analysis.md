@@ -200,7 +200,7 @@ What each stage is today:
 
 > **The `OptimaFY Database (ODS)` box is drawn as one database** because that is the approved
 > topology (ADR-001, [§B4](#b4-database-organisation)). The release still creates **one database per
-> engine** — `OptimaFY_IdentityEngine`, `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`,
+> engine** — `OptimaFY_OptimumCore`, `OptimaFY_CaseEngine`, `OptimaFY_SpokeEngine`,
 > `OptimaFY_InsuffEngine`, `OptimaFY_CaseSlaEngine`, `OptimaFY_NotificationEngine` — so until the
 > consolidation in R1 lands, read that box as *the operational stores collectively*. Nothing else in
 > the picture depends on it being one database: stage 3 reads the store through **views**, and views
@@ -239,8 +239,8 @@ container pods depending on load.
 | Messaging | Confluent.Kafka 2.16.0, `KafkaEventBus`, `KafkaConsumerBase`, transactional outbox + inbox; in-memory bus fallback | `OptimaFY.Core/Messaging` |
 | Workflow | Elsa 3.10.2 (`Elsa`, `.Http`, `.Scheduling`, `.Workflows.Api`, `.Persistence.EFCore.SqlServer`), optional behind `Workflows:Enabled` | `WorkflowExtensions` |
 | Gateway | YARP 2.3.0, config-driven routes and clusters, `/gateway/routes` introspection | `OptimaFY.Gateway` |
-| Security | HS256 JWT issued by IdentityEngine, policy-based authorization, internal API key handler, HMAC webhook signature | `OptimaFY.Core/Security` |
-| Tests | xUnit 2.9.3 + EF Core InMemory provider, 185 tests in 9 folders | `tests/OptimaFY.Tests` |
+| Security | HS256 JWT issued by OptimumCore, policy-based authorization, internal API key handler, HMAC webhook signature | `OptimaFY.Core/Security` |
+| Tests | xUnit 2.9.3 + EF Core InMemory provider, 208 tests in 10 folders | `tests/OptimaFY.Tests` |
 | Local infrastructure | `docker-compose.yml` — SQL Server 2022 (14334), Kafka 3.9.1 KRaft (29092), Kafka UI (8090) | `docker-compose.yml` |
 | Tooling | `scripts/dev-up.sh` (picks the arm64 overlay on Apple Silicon), `scripts/smoke.sh` (lifecycle against real SQL) | `scripts/` |
 
@@ -259,7 +259,7 @@ and the client path never reads it, by design.)
 
 Two pins in `Directory.Packages.props` are never referenced:
 `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.AspNetCore.Mvc.Testing`. The first
-confirms IdentityEngine is a hand-rolled roster rather than ASP.NET Identity; the second means there
+confirms OptimumCore is a hand-rolled roster rather than ASP.NET Identity; the second means there
 are **no `WebApplicationFactory` integration tests** — the suite is unit-level plus an external shell
 script.
 
@@ -311,14 +311,14 @@ Ordered by what breaks first in production, not by effort.
 | T3 | Committed development secrets (`Jwt:SigningKey`, `InternalAuth:ApiKey`) | A repository reader can call internal endpoints | every `appsettings.json` | R3 |
 | T4 | Gateway forwards `X-Internal-Api-Key` and enforces no rate limit | A public caller can present the internal key and bypass role checks; no burst protection | `ReverseProxy` config, no `AddRateLimiter` | R3 |
 | T5 | Swagger always mounted | The whole API surface is disclosed in production | `UseOptimaFyPipeline(exposeSwagger: true)` default | R3 |
-| T6 | Bootstrap administrator (`Identity:Bootstrap`) | A seeded admin with a known credential | `IdentityBootstrap` | R3 |
+| T6 | Bootstrap administrator (`OptimumCore:Bootstrap`) | A seeded admin with a known credential | `AccessBootstrap` | R3 |
 | T7 | No OpenTelemetry | Cross-service diagnosis is log-grepping by correlation id | no OTel packages | R4 |
 | T8 | No alerting on Kafka lag, outbox backlog or DLQ depth | Silent stalls: events pile up and nobody notices until a case stops moving | no metric export | R4/R5 |
 | T9 | Event schemas are agreed by convention, not versioned; no registry | A field rename breaks a consumer still on the previous release | `EventEnvelope`, `EventTypes` constants | R5 |
 | T10 | Retry is in-process only; no retry topics | A poison message blocks its partition until someone intervenes | `KafkaConsumerBase` | R5 |
 | T11 | `Outbox:PollInterval` is never bound (`OutboxOptions` reads `PollIntervalMs`) | Operators tune a key that does nothing | `OutboxOptions`, `appsettings.json` | R5 (small) |
 | T12 | `Messaging:TopicPrefix` exists but `KafkaEventBus` ignores it | Two environments on one cluster read each other's events | `KafkaEventBus` | R5 (small) |
-| T13 | No gRPC; synchronous calls carry no deadline or breaker | A slow IdentityEngine stalls case submission with a fixed 10 s timeout and no fallback | `AgentDirectoryClient`, workflow HTTP activities | R6 |
+| T13 | No gRPC; synchronous calls carry no deadline or breaker | A slow OptimumCore stalls case submission with a fixed 10 s timeout and no fallback | `AgentDirectoryClient`, workflow HTTP activities | R6 |
 | T14 | Elsa runtime unproven; the `Elsa` schema has never been created | The orchestrator is a documented intention, not a capability | `Workflows:Enabled=false` everywhere | R7 |
 | T15 | No case-side consumer for `insuff.handed-to-qa` / `insuff.window-expired` | The case and its insufficiency do not close together | no subscriber on `fy.insuff.events` in CaseEngine | R7 |
 | T16 | Background loops have no lease (sweepers, outbox dispatchers) | Replicas duplicate work, so every host is pinned to one instance | `InsufficiencySweeper`, `SlaSweeper`, `OutboxDispatcher<T>` | R12 |
@@ -350,7 +350,7 @@ projection-per-store design would have needed, and the webhook decision removes 
 | Existing unit | Owns (authoritative writes) | Publishes | Consumes | Synchronous surface |
 |---|---|---|---|---|
 | `OptimaFY.Gateway` | — (routing only) | — | — | `/gateway/routes` |
-| `OptimaFY.IdentityEngine` | Agent roster, applicant accounts, token issuance, assignment lookup | `identity.agent-upserted`, `identity.agent-deactivated` | — | `/api/auth/token`, `/api/agents` |
+| `OptimaFY.OptimumCore` | User directory (users, roles, permissions, org hierarchy), client and agreement configuration, check catalogue, token issuance, assignment lookup | `identity.agent-upserted`, `identity.agent-deactivated` | — | `/api/auth/*`, `/api/agents`, `/api/core/*` |
 | `OptimaFY.CaseEngine` | Case aggregate, state machine, spoke projection, finalisation | `fy.case.events` (15 types) | `fy.spoke.events` | `/api/cases/*` |
 | `OptimaFY.SpokeEngine` | Education / employment / certification checks | `fy.spoke.events` | `fy.spoke.commands` | `/api/spokes/*` |
 | `OptimaFY.InsuffEngine` | Insufficiency aggregate, follow-up plan, evidence metadata, audit trail | `fy.insuff.events` (11 types) | `fy.case.events`, `fy.notification.events` | `/api/insufficiencies/*` |
@@ -412,7 +412,7 @@ Backend/
 │   ├── OptimaFY.Core/               # domain, persistence, messaging, security, web, workflows
 │   ├── OptimaFY.Contracts.Grpc/     # NEW (R6) — generated server/client from protos/
 │   ├── OptimaFY.Gateway/
-│   ├── OptimaFY.IdentityEngine/
+│   ├── OptimaFY.OptimumCore/
 │   ├── OptimaFY.CaseEngine/
 │   ├── OptimaFY.SpokeEngine/
 │   ├── OptimaFY.InsuffEngine/
@@ -490,7 +490,7 @@ its single door and gives `OptimaWH` no door at all.
 | `SlaTimers` | CaseSlaEngine | SLA clocks, bands, breaches (one clock per case and kind) | `optimafy_sla` |
 | `NotificationTemplates`, `NotificationMessages` | NotificationEngine | Templates, rendered messages, delivery attempts | `optimafy_notification` |
 | `WebhookDeliveries`, `WebhookEndpoints` | **OptimaQB** | Delivery ledger — one row per attempt (endpoint, idempotency key, HTTP status, latency, correlation id, payload hash) — and the client/stage → endpoint routing table | `optimafy_qb` — DML on its own tables only |
-| `Agents`, `Applicants` | IdentityEngine | Agent roster and applicant accounts | `optimafy_identity` |
+| `Agents`, `Applicants` (users, roles and org units land with the OptimumCore rollout) | OptimumCore | Roster and applicant accounts; roles, permissions, org units, clients, agreements and check definitions follow | `optimafy_core` |
 | `Elsa.*` | Elsa runtime | Definitions, instances, bookmarks, execution log | `optimafy_workflow` |
 | `dbo.vw_*` (the ODS views) | nobody — read-only | Case status, document state, SLA state, insufficiency state as reporting and `OptimaQB` need them | `optimafy_read` — `SELECT` on `dbo.vw_*` only, held by ReportingEngine and `OptimaQB`. **`OptimaPI` and `OptimaWH` do not get this login** |
 | `OptimaFY_Analytics` | ReportingEngine | Facts, dimensions, report artifacts | its own database and login |
@@ -550,7 +550,7 @@ only where the current stack cannot meet a decision (D1, D5, D6, D8) or fails an
 |---|---|---|---|
 | Runtime | Stay on .NET 10, keep `net10.0` central in `Directory.Build.props` | Current LTS, already proven by this suite | Upgrading per-project TFMs — splits the package graph for no benefit |
 | Internal synchronous calls | `Grpc.AspNetCore` + `Grpc.Net.Client` + `Grpc.Tools`, HTTP/2 on the internal network | D1 asks for gRPC; typed contracts stop the DTO drift the two HTTP clients already show; streaming fits evidence and bulk lookups | OpenAPI-generated clients (already the status quo, no compile-time safety); WCF — no |
-| Resilience on those calls | `Microsoft.Extensions.Http.Resilience` (Polly v8 pipeline) for the HTTP hops, gRPC deadlines + `RetryPolicy` on the client | A dead IdentityEngine must degrade, not hang case submission (T13) | Hand-rolled retry loops — that is how the current `Try/Catch` seams began |
+| Resilience on those calls | `Microsoft.Extensions.Http.Resilience` (Polly v8 pipeline) for the HTTP hops, gRPC deadlines + `RetryPolicy` on the client | A dead OptimumCore must degrade, not hang case submission (T13) | Hand-rolled retry loops — that is how the current `Try/Catch` seams began |
 | Event bus | Keep Confluent.Kafka 2.16.0 and the outbox/inbox as-is | It already satisfies at-least-once + idempotency; the broker is not the problem | RabbitMQ (loses the log and the replay we rely on to rebuild projections), Event Hubs (Kafka-compatible, viable on Azure, but couples local dev to a cloud resource) |
 | Event governance | Confluent Schema Registry or Apicurio, Protobuf or JSON Schema, `BACKWARD` compatibility | T9: a rename today breaks a consumer silently | Convention-only governance — the current state |
 | Cross-region events | Kafka MirrorMaker 2 (active → standby) | D6; keeps topic names and offsets per region | Application-level dual publish — two writers, one truth, endless reconciliation |
@@ -595,7 +595,7 @@ Recorded so the next reviewer does not relitigate them:
 
 Rules for every phase:
 
-- The build and the 185 tests stay green at the end of the increment, or the increment is not done.
+- The build and the 208 tests stay green at the end of the increment, or the increment is not done.
 - A phase is finished when its exit criterion is **observable in a running environment**, not when the
   code merges.
 - No phase silently changes an API or event contract; a contract change ships with the consumer that
@@ -612,7 +612,7 @@ time (a SQL availability group or a Redis instance can add calendar weeks).
 | **R3** | Security hardening: RS256 / Entra ID, Key Vault, gateway header stripping + rate limits, Swagger off in production, bootstrap admin removed, key rotation runbook | R2 | `appsettings.json` contains no working credential; a request carrying `X-Internal-Api-Key` from the public edge is rejected | 4–6 d |
 | **R4** | Observability: OTel SDK in `ServiceDefaults`, OTLP export, traces across HTTP → outbox → Kafka → consumer, metrics for outbox age, consumer lag, DLQ depth, breach count; alert rules + dashboards | R2 | One trace shows a case submission's outbox publish and the downstream consumer handling of it | 4–5 d |
 | **R5** | Messaging productionisation: schema registry with compatibility checks, retry topic + DLQ replay tooling, bind `Outbox:PollInterval` (T11) or rename it, apply or delete `Messaging:TopicPrefix` (T12), lag alerts | R1, R4 | Removing a field from an event fails the compatibility check; a poisoned message is replayable from the DLQ without a redeploy | 5–8 d |
-| **R6** | gRPC: `protos/` + `OptimaFY.Contracts.Grpc`, servers for agent lookup, case status, SLA clock and evidence metadata; clients with deadlines, retry and breaker; REST kept for the public surface | R4 | Case submission survives IdentityEngine being down (degraded, not hung) and the trace shows the retry | 6–10 d |
+| **R6** | gRPC: `protos/` + `OptimaFY.Contracts.Grpc`, servers for agent lookup, case status, SLA clock and evidence metadata; clients with deadlines, retry and breaker; REST kept for the public surface | R4 | Case submission survives OptimumCore being down (degraded, not hung) and the trace shows the retry | 6–10 d |
 | **R7** | Elsa runtime: the `Elsa` schema migrated inside `OptimaFY`, `optimafy-case-lifecycle` runs a real case from `case.activated` to finalisation, workflow-status projection exposed for the case screen, CaseEngine consumer for `insuff.handed-to-qa` / `insuff.window-expired` | R1, R5 | One case completes the workflow; the case screen reads workflow state from the projection, and Elsa restarts mid-instance and resumes | 8–12 d |
 | **R8** | ODS read surface **for the internal read-only consumers**: `dbo.vw_*` views for case status, document state, SLA state and insufficiency state; `optimafy_read` login; covering indexes for the documented ETL, per-event retrieval and reconcile queries; Resource Governor classifier; replay/rebuild procedure for `OptimaFY_Analytics`. The views, indexes and reader-grant DDL are already committed (`deploy/sql/ods_read_surface.sql`, `deploy/sql/ods_read_login.sql`); what remains is applying them in the release, the classifier and the readers | R1, R7 | A `SELECT` from the read login succeeds against a `vw_*` view and fails against every base table; the ODS has exactly one non-engine reader identity, held by ReportingEngine and `OptimaQB` and by nobody else | 5–8 d |
 | **R9** | Reporting: `OptimaFY_Analytics` schema, ETL from the shared database, scheduled definitions, dashboard dataset; the executive view reads only the analytics server | R8 | Every CXO dashboard tile resolves without touching `OptimaFY` | 10–15 d |
@@ -736,7 +736,7 @@ in the table** so that a later reader can see what was decided and when, instead
 | # | Question | Default if unanswered | Affected |
 |---|---|---|---|
 | Q1 | **D2** — **answered 2026-11-25: one shared database, shared schema, logical ownership, and that database is the ODS.** No separate ODS or read-store host | — (answered) | D2, §B4, R1, R8, R11 |
-| Q2 | **Identity provider:** Microsoft Entra ID for workforce, or keep the in-house `IdentityEngine` issuer with RS256 keys? | Entra ID for workforce; IdentityEngine keeps the roster and stops issuing production tokens | T2, R3 |
+| Q2 | **Identity provider:** Microsoft Entra ID for workforce, or keep the in-house `OptimumCore` issuer with RS256 keys? | Entra ID for workforce; OptimumCore keeps the roster and stops issuing production tokens | T2, R3 |
 | Q3 | **Token audience for the portals:** do SCE Portal and IMS_UI authenticate against the same tenant and audience (`optima-fy`)? | Yes — one audience, roles as today | R3 |
 | Q4 | **OptimaPI read model ownership** — **superseded by Q11 on 2026-11-25.** The earlier answer ("OptimaPI reads `dbo.vw_*` inside `OptimaFY`") is **withdrawn**: OptimaPI reads only `OptimaCacheDB`. This repository owns that store's DDL (Q15) but never a client-facing view over `OptimaFY`, and never the client API | — (withdrawn) | §B4, R8, R13 |
 | Q5 | **OptimaWH contract** — **answered 2026-11-29: push-only, and the pusher is `OptimaQB`.** `OptimaWH` calls back into nothing and holds no Kafka client, so the earlier "no Kafka dependency on OptimaWH" holds by construction rather than by agreement. This repository keeps no inbound direction: the CSG acknowledgement webhook and its host were decommissioned in C0, so nothing calls back into OptimaFY | — (answered) | §B1, R14 |

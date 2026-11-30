@@ -16,7 +16,7 @@ development convenience, and which step fails if you skip it.
 | Messaging | `Kafka:Enabled=false` and `Messaging:UseInMemory=true` in every `appsettings.json` | The in-process bus cannot cross a process boundary: every cross-service flow stops after one hop. Set both for a shared environment |
 | Topics | `AllowAutoCreateTopics = false` in the consumer, `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` in compose | Nothing creates topics for you. The 9 topics and their 9 `.dlq` twins must exist before the first start |
 | Secrets | Development keys are committed in `appsettings.json` | `Jwt:SigningKey` and `InternalAuth:ApiKey` must be replaced. `JwtOptions.Validate` refuses to start below 32 characters, and the dev key is public |
-| Identity | `Identity:Bootstrap` seeds `EMP-1001` as administrator while the roster is empty | Anyone who knows that employee code can mint an admin token. Step 10 closes it |
+| Identity | `OptimumCore:Bootstrap` seeds `EMP-1001` as administrator while the roster is empty | Anyone who knows that employee code can mint an admin token. Step 10 closes it |
 | Evidence | Uploads are written to `Insufficiency:EvidencePath` on local disk | Needs a persistent volume that survives a redeploy; shared storage before a second InsuffEngine replica |
 | Background loops | `InsufficiencySweeper`, `SlaSweeper`, `OutboxDispatcher<TContext>` are plain `BackgroundService` loops with **no lease** | One replica per owning host (see [Scaling](#scaling-and-restart-rules)) |
 | Outbox tuning | `Outbox:PollInterval` and `Outbox:Enabled` in `appsettings.json` are **not bound** — `OutboxOptions` exposes `BatchSize`, `PollIntervalMs`, `MaxAttempts` | Use `Outbox__PollIntervalMs` (default 500) if you need to tune it; the dispatcher always runs |
@@ -54,7 +54,7 @@ Kafka client ids are the identity a broker operator sees in `kafka-consumer-grou
 
 | Process | Project | Port | Database (`ConnectionStrings` name) | Kafka client id |
 |---|---|---|---|---|
-| IdentityEngine | `src/OptimaFY.IdentityEngine` | 5087 | `OptimaFY_IdentityEngine` | `optima-fy-identity-engine` |
+| OptimumCore | `src/OptimaFY.OptimumCore` | 5087 | `OptimaFY_OptimumCore` | `optima-fy-optimum-core` |
 | CaseEngine | `src/OptimaFY.CaseEngine` | 5081 | `OptimaFY_CaseEngine` | `optima-fy-case-engine` |
 | SpokeEngine | `src/OptimaFY.SpokeEngine` | 5082 | `OptimaFY_SpokeEngine` | `optima-fy-spoke-engine` |
 | InsuffEngine | `src/OptimaFY.InsuffEngine` | 5083 | `OptimaFY_InsuffEngine` | `optima-fy-insuff-engine` |
@@ -98,7 +98,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 185, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 208, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -109,7 +109,7 @@ server.
 ```bash
 RELEASE=/srv/optimafy/releases/$(git rev-parse --short HEAD)
 
-for host in IdentityEngine CaseEngine SpokeEngine InsuffEngine CaseSlaEngine \
+for host in OptimumCore CaseEngine SpokeEngine InsuffEngine CaseSlaEngine \
             NotificationEngine Gateway; do
   dotnet publish "src/OptimaFY.$host" -c Release -o "$RELEASE/$host"
 done
@@ -146,7 +146,7 @@ is what this release runs, and it is the isolation the consolidation has to repr
 > logical ownership) and that database **is the ODS**. The database count below collapses to one and the
 > isolation moves from "separate databases" to "separate logins with grants": `optimafy_case`,
 > `optimafy_spoke`, `optimafy_insuff`, `optimafy_sla`, `optimafy_notification`,
-> `optimafy_identity`, `optimafy_workflow` — each granted DML on its own tables only, no
+> `optimafy_core`, `optimafy_workflow` — each granted DML on its own tables only, no
 > `db_datareader` for anyone, a separate DDL login for migrations, plus `optimafy_read` with `SELECT` on
 > the ODS views for the reporting ETL and the new **`OptimaQB`** (`OptimaFY.QueryBroker`), which also
 > holds `optimacache_writer` on the client-serving `OptimaCacheDB`. **There is no `OptimaPI` login on
@@ -190,13 +190,13 @@ All four files ship inside every release artifact under `db/` (`scripts/release.
 `deploy/sql/README.md` documents what each one refuses to do. By hand, for one engine, the equivalent is:
 
 ```sql
-CREATE DATABASE OptimaFY_IdentityEngine;   -- repeat for the other five
+CREATE DATABASE OptimaFY_OptimumCore;   -- repeat for the other five
 GO
-CREATE LOGIN optimafy_identity WITH PASSWORD = '<generated>';
+CREATE LOGIN optimafy_core WITH PASSWORD = '<generated>';
 GO
-USE OptimaFY_IdentityEngine;
-CREATE USER optimafy_identity FOR LOGIN optimafy_identity;
-ALTER ROLE db_owner ADD MEMBER optimafy_identity;   -- EnsureCreated release: needs DDL
+USE OptimaFY_OptimumCore;
+CREATE USER optimafy_core FOR LOGIN optimafy_core;
+ALTER ROLE db_owner ADD MEMBER optimafy_core;   -- EnsureCreated release: needs DDL
 GO
 ```
 
@@ -226,7 +226,7 @@ Notes that bite in practice:
 - If SQL is behind a firewall, allow the app tier **and** the build agent (design-time commands in
   Step 4 run from the agent).
 
-**Exit criterion:** `sqlcmd -S <server> -U optimafy_identity -d OptimaFY_IdentityEngine -Q "SELECT 1"`
+**Exit criterion:** `sqlcmd -S <server> -U optimafy_core -d OptimaFY_OptimumCore -Q "SELECT 1"`
 succeeds for all six engine logins (the gateway holds no SQL login), and for the workflow pair
 `SELECT 1` as `optimafy_workflow` on `OptimaWF_DB` succeeds while `CREATE TABLE dbo.should_fail(x int)`
 as that login fails with Msg 262 — that failure is the point.
@@ -254,7 +254,7 @@ write the choice into the deployment record.
 for ctx in "src/OptimaFY.CaseEngine CaseDbContext" "src/OptimaFY.SpokeEngine SpokeDbContext" \
            "src/OptimaFY.InsuffEngine InsuffDbContext" "src/OptimaFY.CaseSlaEngine SlaDbContext" \
            "src/OptimaFY.NotificationEngine NotificationDbContext" \
-           "src/OptimaFY.IdentityEngine IdentityDbContext"; do
+           "src/OptimaFY.OptimumCore OptimumCoreDbContext"; do
   set -- $ctx
   dotnet ef migrations add InitialCreate --project "$1" --context "$2" --output-dir Persistence/Migrations
 done
@@ -391,7 +391,7 @@ setting people forget, because they default to `localhost`:
       "insuff-engine":       { "Destinations": { "primary": { "Address": "http://10.0.4.13:5083/" } } },
       "sla-engine":          { "Destinations": { "primary": { "Address": "http://10.0.4.14:5084/" } } },
       "notification-engine": { "Destinations": { "primary": { "Address": "http://10.0.4.15:5085/" } } },
-      "identity-engine":     { "Destinations": { "primary": { "Address": "http://10.0.4.17:5087/" } } }
+      "optimum-core":        { "Destinations": { "primary": { "Address": "http://10.0.4.17:5087/" } } }
     }
   }
 }
@@ -412,8 +412,8 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `Messaging__UseInMemory` | `true` | `false` (either flag alone forces the in-process bus) |
 | `Jwt__SigningKey` | `optimafy-development-signing-key-…` | Step 6 value, identical everywhere |
 | `InternalAuth__ApiKey` | `optimafy-development-internal-key` | Step 6 value |
-| `Identity__BaseUrl` | `http://localhost:5087` | IdentityEngine's address |
-| `Identity__Bootstrap__Enabled` | `true` | `false` after Step 10 |
+| `OptimumCore__BaseUrl` | `http://localhost:5087` | OptimumCore's address |
+| `OptimumCore__Bootstrap__Enabled` | `true` | `false` after Step 10 |
 | `Insufficiency__EvidencePath` | `evidence/insufficiencies` (relative) | Absolute path on the persistent volume |
 | `WorkingDay__Holidays` | `[]` | The year's public holidays |
 | `ReverseProxy__Clusters__*__Destinations__primary__Address` (gateway) | `http://localhost:508X/` | Each host's real address |
@@ -429,13 +429,13 @@ and no `optimafy-development-*` string survives in `/etc/optimafy`.
 ### Step 8 — Start the hosts, in order, behind health gates
 
 Start **Identity first** and the **gateway last**. Consumers may start in any order because the
-outbox/inbox pair tolerates a late consumer, but IdentityEngine must be reachable before any host that
+outbox/inbox pair tolerates a late consumer, but OptimumCore must be reachable before any host that
 assigns work (CaseEngine and InsuffEngine call it synchronously), and the gateway must not take traffic
 until every host it routes to is ready.
 
 | Order | Host | Port | Gate |
 |---|---|---|---|
-| 1 | IdentityEngine | 5087 | `/health/ready` Healthy (roster + bootstrap done) |
+| 1 | OptimumCore | 5087 | `/health/ready` Healthy (roster + bootstrap done) |
 | 2 | CaseEngine | 5081 | Healthy |
 | 3 | SpokeEngine | 5082 | Healthy |
 | 4 | InsuffEngine | 5083 | Healthy (evidence volume writable) |
@@ -522,11 +522,11 @@ curl -fsS "$GW/api/insufficiencies/$INS/detail?auditPageSize=20" -H "Authorizati
 curl -fsS "$GW/api/insufficiencies/$INS/audit?all=true" -H "Authorization: Bearer $AGENT"
 ```
 
-What a healthy run proves, line by line: the gateway resolves the cluster (a); IdentityEngine mints
+What a healthy run proves, line by line: the gateway resolves the cluster (a); OptimumCore mints
 tokens the other hosts accept (b); InsuffEngine accepts the machine credential **and** a staff token on
 the same host (c); the audit trail is written and readable (d) — the trail answers
 `{ entries, totalCount, truncated, hasMore, … }`, oldest line first. If (b) returns `401` although the
-token endpoint answered, `Jwt:SigningKey` differs between IdentityEngine and that host.
+token endpoint answered, `Jwt:SigningKey` differs between OptimumCore and that host.
 
 Clean up the verification item so it never reaches the operator worklist:
 
@@ -539,7 +539,7 @@ curl -fsS -X POST "$GW/api/insufficiencies/$INS/resolve" -H "Authorization: Bear
 
 ### Step 10 — Hand over the first administrator
 
-`Identity:Bootstrap` seeds an administrator only while the roster is empty, so this happens once, and
+`OptimumCore:Bootstrap` seeds an administrator only while the roster is empty, so this happens once, and
 deliberately.
 
 ```bash
@@ -560,13 +560,13 @@ Then, in this order:
 1. Confirm each new administrator can mint a token (`POST /api/auth/agent-token`).
 2. Deactivate the seeded account: `GET /api/agents/?role=admin&includeInactive=true` for its id, then
    `POST /api/agents/{agentId}/deactivate`.
-3. Set `Identity__Bootstrap__Enabled=false` and restart IdentityEngine.
+3. Set `OptimumCore__Bootstrap__Enabled=false` and restart OptimumCore.
 
 Deactivating the seeded agent is what closes the hole; disabling the section only stops a re-seed on an
 empty roster. Do both.
 
 **Exit criterion:** a token for `EMP-2001` carries `"role": ["admin"]`; `EMP-1001` (or any deactivated
-agent) gets `403 forbidden: Agent '…' is deactivated.` from the token endpoint; and IdentityEngine
+agent) gets `403 forbidden: Agent '…' is deactivated.` from the token endpoint; and OptimumCore
 restarts with bootstrap disabled without re-creating the agent.
 
 ### Step 11 — Record the deployment
@@ -579,7 +579,7 @@ versions. Everything a rollback needs is in that table.
 | Host | Replicas | Why |
 |---|---|---|
 | Gateway | 1..n | Stateless YARP proxy; the only host that scales freely |
-| IdentityEngine | 1 | `IdentityBootstrap` runs on start; two replicas can race on the empty-roster seed |
+| OptimumCore | 1 | `AccessBootstrap` runs on start; two replicas can race on the empty-roster seed |
 | CaseEngine | 1 | `OutboxDispatcher<CaseDbContext>`; two loops drain the same outbox and raise rowversion conflicts |
 | InsuffEngine | 1 | `InsufficiencySweeper` publishes `insuff.attempt-due`; two sweepers double the reminders. Also owns the evidence volume |
 | CaseSlaEngine | 1 | `SlaSweeper` has no lease: two replicas emit duplicate `sla.breached` events |
@@ -657,7 +657,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `185` tests passed.
+- [ ] Release commit recorded; build clean; `208` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.
@@ -669,7 +669,7 @@ that are specific to a first deployment:
 - [ ] `WorkingDay` holidays for this year and next loaded; `TimeZoneId` resolves on the host.
 - [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 7 routes.
 - [ ] Step 9 verification passed and its output attached to the change ticket.
-- [ ] Real administrators registered; seeded `EMP-1001` deactivated; `Identity:Bootstrap:Enabled=false`.
+- [ ] Real administrators registered; seeded `EMP-1001` deactivated; `OptimumCore:Bootstrap:Enabled=false`.
 - [ ] Monitoring covers readiness, DLQ offsets, outbox backlog and evidence volume free space.
 - [ ] Rollback release folder kept, previous secret versions kept, one database restore tested.
 - [ ] Deployment record filled in and signed.

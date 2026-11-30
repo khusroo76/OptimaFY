@@ -193,7 +193,7 @@ one whose window elapsed is `HandedToQa`. Both are terminal, so the sweeper neve
 Two desk concepts sit **beside** the status lifecycle, and neither of them can move it:
 
 * **Assignment** (`POST /api/insufficiencies/{id}/assign`, `DELETE …/assignment`) — who is working the
-  gap. It is free text (an IdentityEngine `employeeCode`) with `AssignedAt`/`AssignedBy`; the status the
+  gap. It is free text (an OptimumCore `employeeCode`) with `AssignedAt`/`AssignedBy`; the status the
   applicant sees never changes, and an unassigned gap simply sits in the shared IMT queue.
 * **Operator mark** (`POST /api/insufficiencies/{id}/mark`, `DELETE …/mark`) — `Acknowledged`,
   `UnderReview` or `Flagged`, plus a note. It is triage: an "I have seen this", not a workflow state.

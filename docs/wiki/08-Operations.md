@@ -81,7 +81,7 @@ dotnet ef migrations add InitialCreate \
 ```
 
 Do the same for `SpokeDbContext`, `InsuffDbContext`, `SlaDbContext`, `NotificationDbContext`,
-`IntegrationDbContext`, `IdentityDbContext` and the Elsa persistence context. The order does not matter —
+`IntegrationDbContext`, `OptimumCoreDbContext` and the Elsa persistence context. The order does not matter —
 no foreign key crosses a service boundary — but case first is the convention because it is the aggregate
 everything else references by `CaseId`.
 
@@ -117,7 +117,7 @@ A shared environment is deployed from published output and a process supervisor;
 | InsuffEngine | 5083 |
 | CaseSlaEngine | 5084 |
 | NotificationEngine | 5085 |
-| IdentityEngine | 5087 |
+| OptimumCore | 5087 |
 
 ## Logging and correlation
 

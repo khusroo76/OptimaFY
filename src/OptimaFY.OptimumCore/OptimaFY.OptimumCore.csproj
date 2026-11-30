@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <RootNamespace>OptimaFY.IdentityEngine</RootNamespace>
-    <AssemblyName>OptimaFY.IdentityEngine</AssemblyName>
-    <UserSecretsId>optimafy-identityengine</UserSecretsId>
+    <RootNamespace>OptimaFY.OptimumCore</RootNamespace>
+    <AssemblyName>OptimaFY.OptimumCore</AssemblyName>
+    <UserSecretsId>optimafy-optimumcore</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

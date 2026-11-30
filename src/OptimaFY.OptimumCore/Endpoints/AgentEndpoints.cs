@@ -3,32 +3,18 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Web;
-using OptimaFY.IdentityEngine.Application;
+using OptimaFY.OptimumCore.Application;
 
-namespace OptimaFY.IdentityEngine.Endpoints;
+namespace OptimaFY.OptimumCore.Endpoints;
 
-public static class IdentityEndpoints
+/// <summary>
+/// The staff roster. These routes keep their original contracts after the move out of
+/// IdentityEngine: the gateway, the smoke scripts and CaseEngine's assignment client call them.
+/// </summary>
+public static class AgentEndpoints
 {
-    public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder endpoints)
+    public static IEndpointRouteBuilder MapAgentEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var auth = endpoints.MapGroup("/api/auth").WithTags("Authentication");
-
-        auth.MapPost("/agent-token", (
-                AgentTokenRequest request,
-                AgentDirectory directory,
-                CancellationToken cancellationToken) =>
-                directory.IssueAgentTokenAsync(request.EmployeeCode, cancellationToken).ToApiResultAsync())
-            .AllowAnonymous()
-            .WithName("AgentToken");
-
-        auth.MapPost("/applicant-token", (
-                ApplicantTokenRequest request,
-                AgentDirectory directory,
-                CancellationToken cancellationToken) =>
-                directory.IssueApplicantTokenAsync(request, cancellationToken).ToApiResultAsync())
-            .AllowAnonymous()
-            .WithName("ApplicantToken");
-
         var agents = endpoints.MapGroup("/api/agents").WithTags("Agent roster");
 
         agents.MapPost("/", (

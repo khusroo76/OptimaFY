@@ -52,7 +52,7 @@ SDK=$(dotnet --version)
 OUT_ROOT="${OUT_ROOT:-/Users/akmal/Documents/Myworks/Optimum/release/OptimaFY}"
 OUT="$OUT_ROOT/$LABEL"
 mkdir -p "$OUT_ROOT"
-HOSTS=(IdentityEngine CaseEngine SpokeEngine InsuffEngine CaseSlaEngine NotificationEngine Gateway)
+HOSTS=(OptimumCore CaseEngine SpokeEngine InsuffEngine CaseSlaEngine NotificationEngine Gateway)
 RID="${RID:-}"
 
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -161,10 +161,10 @@ Hosts (each folder under publish/ carries OptimaFY.<Host>.dll and appsettings.js
   InsuffEngine       :5083   insufficient-information loop
   CaseSlaEngine      :5084   SLA clocks and breach sweep
   NotificationEngine :5085   notification persistence and dispatch
-  IdentityEngine     :5087   tokens, agents, applicants
+  OptimumCore        :5087   tokens, users, roles, clients, agreements, checks
 
 Databases (one per engine; created by db/create_databases.sql)
-  OptimaFY_IdentityEngine  OptimaFY_CaseEngine  OptimaFY_SpokeEngine
+  OptimaFY_OptimumCore  OptimaFY_CaseEngine  OptimaFY_SpokeEngine
   OptimaFY_InsuffEngine    OptimaFY_CaseSlaEngine  OptimaFY_NotificationEngine
 OptimaWF_DB (db/create_workflow_database.sql) — Elsa 3.10.2, schema Elsa; its tables are
 created by Elsa's own migrations, never by EnsureCreated and never by this release.

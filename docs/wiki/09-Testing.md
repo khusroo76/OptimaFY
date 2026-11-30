@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 185 tests, all green
+dotnet test tests/OptimaFY.Tests          # 208 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -27,7 +27,7 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Working time | `Time/WorkingDayCalendarTests`, `Time/WorkingTimeClockTests` | Weekends and holidays skipped, business hours respected |
 | Workflow timeline | `Workflows/WorkflowTimelineTests` | Padded calendar delays stay inside the BRD working-day window |
 | Registration | `Workflows/WorkflowRegistrationTests`, `Messaging/MessageBusRegistrationTests` | Elsa on/off descriptors; in-process bus selection and its startup notice |
-| Identity bootstrap | `Identity/IdentityBootstrapTests` | One administrator for an empty roster, nothing when the roster is populated, `Enabled=false` respected |
+| Identity bootstrap | `OptimumCore/AccessBootstrapTests` | One administrator for an empty roster, nothing when the roster is populated, `Enabled=false` respected |
 
 `CaseServiceTests` deserves a note: it runs the real `CaseDbContext` model on the in-memory provider,
 so it doubles as an aggregate-mapping test — owned spoke checks, enum conversions and outbox enqueue

@@ -5,10 +5,10 @@ using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Messaging;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
-using OptimaFY.IdentityEngine.Domain;
-using OptimaFY.IdentityEngine.Persistence;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
 
-namespace OptimaFY.IdentityEngine.Application;
+namespace OptimaFY.OptimumCore.Application;
 
 public sealed record AgentRegistrationRequest(
     string EmployeeCode,
@@ -45,11 +45,11 @@ public sealed record IdentityEventPayload(
 /// </summary>
 public sealed class AgentDirectory
 {
-    private readonly IdentityDbContext _db;
+    private readonly OptimumCoreDbContext _db;
     private readonly ISystemClock _clock;
     private readonly TokenService _tokens;
 
-    public AgentDirectory(IdentityDbContext db, ISystemClock clock, TokenService tokens)
+    public AgentDirectory(OptimumCoreDbContext db, ISystemClock clock, TokenService tokens)
     {
         _db = db;
         _clock = clock;

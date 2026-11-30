@@ -58,13 +58,13 @@ repository mounted so `-i deploy/sql/…` resolves:
 ```bash
 dotnet build OptimaFY.slnx
 
-dotnet run --project src/OptimaFY.IdentityEngine   --urls http://localhost:5087
-dotnet run --project src/OptimaFY.CaseEngine       --urls http://localhost:5081
-dotnet run --project src/OptimaFY.SpokeEngine      --urls http://localhost:5082
-dotnet run --project src/OptimaFY.InsuffEngine     --urls http://localhost:5083
-dotnet run --project src/OptimaFY.CaseSlaEngine    --urls http://localhost:5084
+dotnet run --project src/OptimaFY.OptimumCore       --urls http://localhost:5087
+dotnet run --project src/OptimaFY.CaseEngine        --urls http://localhost:5081
+dotnet run --project src/OptimaFY.SpokeEngine       --urls http://localhost:5082
+dotnet run --project src/OptimaFY.InsuffEngine      --urls http://localhost:5083
+dotnet run --project src/OptimaFY.CaseSlaEngine     --urls http://localhost:5084
 dotnet run --project src/OptimaFY.NotificationEngine --urls http://localhost:5085
-dotnet run --project src/OptimaFY.Gateway          --urls http://localhost:5080
+dotnet run --project src/OptimaFY.Gateway           --urls http://localhost:5080
 ```
 
 Pass `--urls` explicitly: a port may already be taken on a developer laptop (for example another
@@ -78,7 +78,7 @@ app listening on 5081). Every host also honours `ASPNETCORE_URLS`.
 | InsuffEngine | 5083 | `/swagger` |
 | CaseSlaEngine | 5084 | `/swagger` |
 | NotificationEngine | 5085 | `/swagger` |
-| IdentityEngine | 5087 | `/swagger` |
+| OptimumCore | 5087 | `/swagger` |
 
 ## 3. Database schemas
 
@@ -93,7 +93,7 @@ on startup through `DatabaseInitializer<TContext>`.
 ## 4. First token
 
 The roster starts empty and registering agents requires the administrator role, so
-IdentityEngine seeds one administrator (`Identity:Bootstrap`):
+OptimumCore seeds one administrator (`OptimumCore:Bootstrap`):
 
 ```json
 "Identity": {
@@ -119,7 +119,7 @@ for as long as it exists.
 
 ## 5. Smoke test
 
-With IdentityEngine and CaseEngine running:
+With OptimumCore and CaseEngine running:
 
 ```bash
 ./scripts/smoke.sh                              # default ports
@@ -140,4 +140,4 @@ aggregate → `MarkSufficient` → `Finalise` (and the SLA engine closes the val
 dotnet test tests/OptimaFY.Tests
 ```
 
-Expected today: **185 passed**. See [Testing](09-Testing).
+Expected today: **208 passed**. See [Testing](09-Testing).

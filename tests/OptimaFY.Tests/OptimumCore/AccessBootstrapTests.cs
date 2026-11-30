@@ -5,19 +5,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
-using OptimaFY.IdentityEngine.Application;
-using OptimaFY.IdentityEngine.Domain;
-using OptimaFY.IdentityEngine.Persistence;
+using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
 using Xunit;
 
-namespace OptimaFY.Tests.Identity;
+namespace OptimaFY.Tests.OptimumCore;
 
 /// <summary>
 /// The roster cannot be bootstrapped through the API: registering an agent requires the
-/// administrator role, and no agent exists to hold it. <see cref="IdentityBootstrap"/> closes that
+/// administrator role, and no agent exists to hold it. <see cref="AccessBootstrap"/> closes that
 /// loop exactly once, and only for an empty roster.
 /// </summary>
-public sealed class IdentityBootstrapTests
+public sealed class AccessBootstrapTests
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 2, 9, 0, 0, TimeSpan.Zero);
 
@@ -27,24 +27,24 @@ public sealed class IdentityBootstrapTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<IdentityDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
 
         return services.BuildServiceProvider();
     }
 
-    private static IdentityBootstrap Bootstrap(
+    private static AccessBootstrap Bootstrap(
         IServiceProvider provider,
-        IdentityBootstrapOptions? options = null) =>
+        AccessBootstrapOptions? options = null) =>
         new(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Options.Create(options ?? new IdentityBootstrapOptions()),
+            Options.Create(options ?? new AccessBootstrapOptions()),
             new FixedSystemClock(Now),
-            NullLogger<IdentityBootstrap>.Instance);
+            NullLogger<AccessBootstrap>.Instance);
 
     private static async Task<List<Agent>> AgentsAsync(IServiceProvider provider)
     {
         using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
         return await db.Agents.ToListAsync();
     }
 
@@ -71,7 +71,7 @@ public sealed class IdentityBootstrapTests
 
         using (var scope = provider.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
             db.Agents.Add(Agent.Register(
                 "EMP-2002", "agent@optimafy.local", "Real Agent", "Riyadh", [Roles.ValidationAgent], Now));
             await db.SaveChangesAsync();
@@ -90,7 +90,7 @@ public sealed class IdentityBootstrapTests
     {
         using var provider = Provider();
 
-        await Bootstrap(provider, new IdentityBootstrapOptions { Enabled = false })
+        await Bootstrap(provider, new AccessBootstrapOptions { Enabled = false })
             .StartAsync(CancellationToken.None);
 
         Assert.Empty(await AgentsAsync(provider));
@@ -101,7 +101,7 @@ public sealed class IdentityBootstrapTests
     {
         using var provider = Provider();
 
-        await Bootstrap(provider, new IdentityBootstrapOptions
+        await Bootstrap(provider, new AccessBootstrapOptions
         {
             EmployeeCode = "EMP-9009",
             Email = "ops@optimafy.local",

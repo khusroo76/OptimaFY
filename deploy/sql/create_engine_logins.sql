@@ -11,7 +11,7 @@
    db_datareader + db_datawriter.
 
      login                  database                     host
-     optimafy_identity      OptimaFY_IdentityEngine      IdentityEngine
+     optimafy_core          OptimaFY_OptimumCore         OptimumCore
      optimafy_case          OptimaFY_CaseEngine          CaseEngine
      optimafy_spoke         OptimaFY_SpokeEngine         SpokeEngine
      optimafy_insuff        OptimaFY_InsuffEngine        InsuffEngine
@@ -26,7 +26,7 @@
 
    Usage (passwords come from Key Vault, never from a file):
      sqlcmd -S <server> -b \
-            -v IdentityPassword="$(kv optimafy-identity)" \
+            -v CorePassword="$(kv optimafy-core)" \
                CasePassword="$(kv optimafy-case)" \
                SpokePassword="$(kv optimafy-spoke)" \
                InsuffPassword="$(kv optimafy-insuff)" \
@@ -35,7 +35,7 @@
             -i deploy/sql/create_engine_logins.sql
 
    Every password is required: sqlcmd substitutes the $(...) variables textually
-   and aborts with "'IdentityPassword' scripting variable not defined" when one
+   and aborts with "'CorePassword' scripting variable not defined" when one
    is omitted, so this script can never half-apply with a blank password.
 
    Idempotent: an existing login keeps its password (rotate it out of band with
@@ -58,7 +58,7 @@ DECLARE @logins TABLE
 );
 
 INSERT INTO @logins (LoginName, DatabaseName, RoleName, Password, HostName) VALUES
-    (N'optimafy_identity',     N'OptimaFY_IdentityEngine',     N'db_owner', N'$(IdentityPassword)',     N'IdentityEngine'),
+    (N'optimafy_core',         N'OptimaFY_OptimumCore',        N'db_owner', N'$(CorePassword)',         N'OptimumCore'),
     (N'optimafy_case',         N'OptimaFY_CaseEngine',         N'db_owner', N'$(CasePassword)',         N'CaseEngine'),
     (N'optimafy_spoke',        N'OptimaFY_SpokeEngine',        N'db_owner', N'$(SpokePassword)',        N'SpokeEngine'),
     (N'optimafy_insuff',       N'OptimaFY_InsuffEngine',       N'db_owner', N'$(InsuffPassword)',       N'InsuffEngine'),

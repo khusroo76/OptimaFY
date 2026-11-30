@@ -9,7 +9,7 @@
    docs/wiki/12-Target-Architecture-and-Gap-Analysis.md section B4.
 
    What this file creates
-     OptimaFY_IdentityEngine      agents, applicants, refresh tokens
+     OptimaFY_OptimumCore        users, roles, org units, clients, agreements, checks
      OptimaFY_CaseEngine          the case aggregate and its spoke projection
      OptimaFY_SpokeEngine         education / employment / certification checks
      OptimaFY_InsuffEngine        insufficiencies, attempts, evidence metadata, audit
@@ -49,7 +49,7 @@ DECLARE @databases TABLE
 );
 
 INSERT INTO @databases (Name, Purpose) VALUES
-    (N'OptimaFY_IdentityEngine',     N'Agents, applicants, refresh tokens'),
+    (N'OptimaFY_OptimumCore',        N'Users, roles, org units, clients, agreements, checks'),
     (N'OptimaFY_CaseEngine',         N'Case aggregate and spoke projection'),
     (N'OptimaFY_SpokeEngine',        N'Education / employment / certification checks'),
     (N'OptimaFY_InsuffEngine',       N'Insufficiencies, attempts, evidence, audit'),

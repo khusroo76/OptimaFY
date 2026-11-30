@@ -6,11 +6,11 @@ using OptimaFY.Core.Messaging;
 
 namespace OptimaFY.CaseEngine.Clients;
 
-public sealed class IdentityOptions
+public sealed class OptimumCoreOptions
 {
-    public const string SectionName = "Identity";
+    public const string SectionName = "OptimumCore";
 
-    /// <summary>IdentityEngine base address; when empty auto-assignment falls back to the configured agent.</summary>
+    /// <summary>OptimumCore base address; when empty auto-assignment falls back to the configured agent.</summary>
     public string? BaseUrl { get; set; }
 
     public string? InternalApiKey { get; set; }
@@ -29,12 +29,12 @@ public interface IAgentDirectoryClient
 public sealed class AgentDirectoryClient : IAgentDirectoryClient
 {
     private readonly HttpClient _http;
-    private readonly IdentityOptions _options;
+    private readonly OptimumCoreOptions _options;
     private readonly ILogger<AgentDirectoryClient> _logger;
 
     public AgentDirectoryClient(
         HttpClient http,
-        IOptions<IdentityOptions> options,
+        IOptions<OptimumCoreOptions> options,
         ILogger<AgentDirectoryClient> logger)
     {
         _http = http;
@@ -77,7 +77,7 @@ public sealed class AgentDirectoryClient : IAgentDirectoryClient
         catch (Exception exception)
         {
             // Cases must still be assignable when Identity is down; the caller falls back.
-            _logger.LogWarning(exception, "IdentityEngine roster lookup failed for role {Role}", role);
+            _logger.LogWarning(exception, "OptimumCore roster lookup failed for role {Role}", role);
             return null;
         }
     }

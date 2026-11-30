@@ -86,7 +86,7 @@ ledger, not as a bare HMAC check.
 |---|---|---|
 | `Jwt:SigningKey` | `optimafy-development-signing-key-…` | A secret of ≥ 32 random bytes |
 | `InternalAuth:ApiKey` | `optimafy-development-internal-key` | A secret rotated with deployment |
-| `Identity:Bootstrap` | seeds `EMP-1001` as admin | Disable once real admins exist |
+| `OptimumCore:Bootstrap` | seeds `EMP-1001` as admin | Disable once real admins exist |
 | `ConnectionStrings:*` | `sa` / `OptimaFY!2026` | A least-privilege login per database |
 
 None of these are safe defaults for anything but a local stack; they are grouped here so a code

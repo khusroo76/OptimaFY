@@ -24,9 +24,9 @@ builder.Services.AddOptimaFyDatabase<CaseDbContext>(
 builder.Services.AddOptions<AssignmentOptions>()
     .Bind(builder.Configuration.GetSection(AssignmentOptions.SectionName));
 
-// Identity owns the roster; a typed client keeps the auto-assignment rule in the owning service.
-builder.Services.AddOptions<IdentityOptions>()
-    .Bind(builder.Configuration.GetSection(IdentityOptions.SectionName));
+// OptimumCore owns the roster; a typed client keeps the auto-assignment rule in the owning service.
+builder.Services.AddOptions<OptimumCoreOptions>()
+    .Bind(builder.Configuration.GetSection(OptimumCoreOptions.SectionName));
 
 builder.Services.AddHttpClient<IAgentDirectoryClient, AgentDirectoryClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(10));

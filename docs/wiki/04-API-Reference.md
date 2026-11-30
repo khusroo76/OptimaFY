@@ -267,7 +267,7 @@ curl -X DELETE http://localhost:5083/api/insufficiencies/$ID/mark \
 `None` is rejected by `POST …/mark` (use the `DELETE` to clear); clearing keeps the earlier note in the
 trail. Each call returns the refreshed `InsufficiencyResponse` and writes exactly one audit line
 (`assigned`, `assignment-cleared`, `marked`, `mark-cleared`) in the same transaction as the change.
-Assignee is a free-text agent code (IdentityEngine's `employeeCode`, max 100 chars); notes are trimmed
+Assignee is a free-text agent code (OptimumCore's `employeeCode`, max 100 chars); notes are trimmed
 and capped at 1000 characters.
 
 | Failure | Code | HTTP |
@@ -441,7 +441,7 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 `fy.integration.commands` topic and the `policy.integration` policy are retired with it;
 `fy.integration.events` stays reserved for the client-facing egress (R14, `OptimaQB`).
 
-## IdentityEngine — `:5087`
+## OptimumCore — `:5087`
 
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
@@ -452,7 +452,7 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 | POST | `/api/agents/{agentId}/deactivate` | Administrator | Deactivate |
 | GET | `/api/agents/next?role=` | InternalService | Lowest open caseload, used for auto-assignment |
 
-Token responses carry `accessToken`, `tokenType`, `expiresAt`, `subject` and `roles`. IdentityEngine
+Token responses carry `accessToken`, `tokenType`, `expiresAt`, `subject` and `roles`. OptimumCore
 signs with `Jwt:SigningKey` (HS256, key ≥ 32 bytes); every other host validates with the same settings,
 so there is no introspection round trip on the hot path.
 
@@ -462,14 +462,14 @@ so there is no introspection round trip on the hot path.
 |---|---|---|---|
 | GET | `/gateway/routes` | Anonymous | Runtime route table (`name → path → cluster`) |
 
-Only seven path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
+Only eight path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
 `/api/insufficiencies/**` → `insuff-engine`, `/api/sla/**` → `sla-engine`, `/api/notifications/**` →
-`notification-engine`, `/api/auth/**` and `/api/agents/**` → `identity-engine`.
+`notification-engine`, `/api/auth/**`, `/api/agents/**` and `/api/core/**` → `optimum-core`.
 `/api/notification-templates/**`, `/api/insufficiency-sla-profiles/**` and `/internal/cases/**` have **no**
 route, so they only work on the owning service's port (see the *Gateway* section of the contract detail below).
 The gateway forwards headers untouched — including `Authorization` and `X-Internal-Api-Key` — and enforces
 no policy of its own, so authorisation stays with the owning service. `GET /gateway/routes` is generated
-from `ReverseProxy:Routes`, so it lists exactly the seven above.
+from `ReverseProxy:Routes`, so it lists exactly the eight above.
 
 ---
 
@@ -1170,7 +1170,7 @@ is published. Deactivation is idempotent — a second call answers 200 and publi
 `identity.agent-deactivated` again. `applicant-token` always answers 200 and registers the applicant on first
 use, publishing nothing.
 
-`GET /api/agents/next` is what CaseEngine calls when a submission is auto-assigned (`Identity:BaseUrl`, with
+`GET /api/agents/next` is what CaseEngine calls when a submission is auto-assigned (`OptimumCore:BaseUrl`, with
 the internal key). The pick is the active agent carrying the role (matched case-insensitively) with the
 smallest `openCaseload`, ties broken by `createdAt`, so the answer is deterministic. It is a machine route:
 only the internal API key can call it. CaseEngine treats both `no_agent_available` and a transport failure the
@@ -1183,7 +1183,7 @@ reacts to case-assignment events. Until one exists, every agent is `0` and "lowe
 
 ### The bootstrap administrator
 
-`Identity:Bootstrap` (enabled by default) seeds `EMP-1001` / `admin@optimafy.local` with the `admin` role
+`OptimumCore:Bootstrap` (enabled by default) seeds `EMP-1001` / `admin@optimafy.local` with the `admin` role
 **only when the roster is empty**, because registration itself needs the administrator policy. Turn it off once
 real staff exist — the seeded code can mint an administrator token. The seeded agent's `id` is stable across
 restarts, so tokens issued against it stay valid for their full lifetime.
@@ -1198,10 +1198,11 @@ restarts, so tokens issued against it stay valid for their full lifetime.
 | `* /api/insufficiencies/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
 | `* /api/sla/{**catch-all}` | — | sla-engine · `:5084` | forwarded |
 | `* /api/notifications/{**catch-all}` | — | notification-engine · `:5085` | forwarded |
-| `* /api/auth/{**catch-all}` | — | identity-engine · `:5087` | forwarded |
-| `* /api/agents/{**catch-all}` | — | identity-engine · `:5087` | forwarded |
+| `* /api/auth/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
+| `* /api/agents/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
+| `* /api/core/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 
-Those seven prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
+Those eight prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
 the two can never drift. Three path families that **exist on the services but have no gateway route** are worth
 knowing when you integrate through `:5080`:
 

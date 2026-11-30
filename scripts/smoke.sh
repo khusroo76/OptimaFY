@@ -37,7 +37,7 @@ CASE_ID=$(curl -sS -X POST "$CASE/api/cases/" \
 echo "case id: $CASE_ID"
 
 say "identity: staff token"
-# The roster is bootstrapped with one administrator (Identity:Bootstrap), which is the only way
+# The roster is bootstrapped with one administrator (OptimumCore:Bootstrap), which is the only way
 # to obtain a first token: registration itself requires the administrator role.
 AGENT_TOKEN=$(curl -sS -X POST "$IDENTITY/api/auth/agent-token" \
   -H 'Content-Type: application/json' \

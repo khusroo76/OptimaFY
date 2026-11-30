@@ -50,7 +50,7 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | ODS | **The shared `OptimaFY` database itself** — approved, no separate store to build. The read views and the read-only login serve the reporting ETL and `OptimaQB` (R8) and are **not** available to OptimaPI or OptimaWH |
 | `OptimaCacheDB` | **Target state only** — the separate client-serving database `OptimaQB` writes and OptimaPI reads (R13) |
 | Analysis layer, distributed cache, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R9–R13 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
-| Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.IdentityEngine` (agent roster, token issuance, assignment lookup) |
+| Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.OptimumCore` (agent roster, token issuance, assignment lookup) |
 | SCE Portal, IMS_UI | Front-ends that live outside this repository |
 
 ## Pages
@@ -75,7 +75,7 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 185 xUnit tests, all passing |
+| Tests | 208 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |

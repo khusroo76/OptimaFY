@@ -18,10 +18,10 @@ orchestration.
 ```bash
 ./scripts/dev-up.sh                                   # SQL Server :14334, Kafka :29092
 dotnet build OptimaFY.slnx
-dotnet run --project src/OptimaFY.IdentityEngine --urls http://localhost:5087
-dotnet run --project src/OptimaFY.CaseEngine     --urls http://localhost:5081
+dotnet run --project src/OptimaFY.OptimumCore --urls http://localhost:5087
+dotnet run --project src/OptimaFY.CaseEngine  --urls http://localhost:5081
 ./scripts/smoke.sh                                    # full lifecycle
-dotnet test tests/OptimaFY.Tests                       # 185 tests
+dotnet test tests/OptimaFY.Tests                      # 208 tests
 ```
 
 ## Documentation
@@ -101,7 +101,7 @@ reviewable copy — if the two disagree, the Mermaid version is the one that get
 
 ## Status
 
-- Build clean, 185 tests passing.
+- Build clean, 208 tests passing.
 - Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
   see the roadmap.
 - One **shared** `OptimaFY` database, which is also the operational data store, is the approved target

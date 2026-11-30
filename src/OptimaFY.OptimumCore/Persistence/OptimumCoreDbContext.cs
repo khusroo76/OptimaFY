@@ -1,12 +1,17 @@
 using Microsoft.EntityFrameworkCore;
 using OptimaFY.Core.Persistence;
-using OptimaFY.IdentityEngine.Domain;
+using OptimaFY.OptimumCore.Domain;
 
-namespace OptimaFY.IdentityEngine.Persistence;
+namespace OptimaFY.OptimumCore.Persistence;
 
-public sealed class IdentityDbContext : ServiceDbContext
+/// <summary>
+/// OptimumCore's own database: the staff roster, its roles and (from the next module) the
+/// organisation hierarchy, clients, agreements and check definitions. Definitions themselves stay in
+/// each tenant's workflow database; this context only holds business configuration.
+/// </summary>
+public sealed class OptimumCoreDbContext : ServiceDbContext
 {
-    public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options)
+    public OptimumCoreDbContext(DbContextOptions<OptimumCoreDbContext> options) : base(options)
     {
     }
 
