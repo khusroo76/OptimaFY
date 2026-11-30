@@ -1,27 +1,48 @@
-# Implementation guide (front-end / React)
+# 14 · Implementation Guide — the front-end API manual
 
-> **Audience:** the developer building the React front-end (IMS portal, agent workspace, IMT worklist)
-> against this backend. Every page below is written from the client's side: what to call, what to send,
-> what comes back, what to do when it fails.
+> **Audience:** the developer building the React front-end (IMS applicant portal, agent workspace, IMT
+> worklist) against this backend.
+>
+> **How this section is organised.** One chapter per step of the business flow, in the order the work
+> happens. Every endpoint in a chapter carries its **request** (`http` fence: method, path, headers, body)
+> and its **response** (`json` fence: the real envelope), followed by the failure strings it can return and
+> the UI notes that matter for it.
 >
 > **Source of truth.** Each host publishes OpenAPI at `/swagger` (and `/swagger/v1/swagger.json`). When
 > this guide and Swagger disagree, Swagger wins — and the page needs fixing, so raise it.
 
-## The engines
+## The eight chapters
 
-Seven hosts, one gateway. The browser only ever talks to the gateway; the engines are internal.
+| # | Business step | Engines | Chapter |
+|---|---|---|---|
+| 01 | Staff, roles, organisation, audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
+| 02 | Client submits; case file opened, assigned, activated | CaseEngine | [Client Module](14-Implementation-Guide/02-Client-Module) |
+| 03 | The three checks are created and worked | SpokeEngine | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
+| 04 | Landing screen per role, composed of read calls | all of the above | [Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
+| 05 | Validation decisions and the insufficiency worklist | InsuffEngine | [Validation](14-Implementation-Guide/05-Validation) |
+| 06 | The applicant correction loop and evidence | InsuffEngine | [Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
+| 07 | The two clocks and their bands | CaseSlaEngine | [Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
+| 08 | What the applicant is told (messages and templates) | NotificationEngine | [Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
 
-| Engine | Owns | Page |
-|---|---|---|
-| **OptimumCore** | Staff roster, tokens, roles and permissions, the five-level organisation hierarchy, user audit | [Authentication and user admin](14-1-Authentication-and-User-Admin) |
-| **CaseEngine** | The case file: submission, assignment, stage transitions, spoke projection | [Case engine](14-2-Case-Engine) |
-| **SpokeEngine** | The three checks (education, employment, certification): MRL gap, corrections, verification, result | [Spoke engine](14-3-Spoke-Engine) |
-| **InsuffEngine** | Insufficiencies: raising, the 7-attempt follow-up plan, evidence, the worklist, clocks | [Insufficiency engine](14-4-Insufficiency-Engine) |
-| **CaseSlaEngine** | The two SLA clocks and their bands | [SLA engine](14-5-SLA-Engine) |
-| **NotificationEngine** | Message dispatch and the editable templates | [Notification engine](14-6-Notification-Engine) |
-| **Gateway** | One origin for all of it, plus `/gateway/routes` and request forwarding | [Gateway](14-7-Gateway) |
+Two chapters deliberately start with **Planned — not implemented** blocks: the client/agreement registry
+([02](14-Implementation-Guide/02-Client-Module)) and the configurable check catalogue
+([03](14-Implementation-Guide/03-Check-Creation)). Those routes do not exist in this build; through the
+gateway they answer 404.
 
-## Base URLs
+## The flow these chapters follow
+
+```
+01 users & roles ─┐
+                  ├─→ 02 applicant submits → case opened → assign → activate
+                  │                                   └─→ 03 three checks created & worked
+                  ├─→ 04 sign-in → dashboard recipe per role
+                  ├─→ 05 validate → insufficiency raised (worklist, follow-ups)
+                  ├─→ 06 applicant returns → evidence attached → re-validation
+                  ├─→ 07 clocks: Validation (hours) + Insufficiency (days), banded
+                  └─→ 08 messages: every stage change notifies, wording from templates
+```
+
+## One origin: the gateway
 
 | Environment | Base URL | Notes |
 |---|---|---|
@@ -29,7 +50,87 @@ Seven hosts, one gateway. The browser only ever talks to the gateway; the engine
 | UAT (Windows / IIS) | `http://<uat-server>:5080` | One IIS site per host; only the gateway is public — see [Deployment](11-Deployment#windows-server--iis-deployment-uat) |
 | Anything shared | `https://<host>` | TLS terminates at the gateway; the engines speak HTTP internally |
 
-Everything below is written relative to that base URL, e.g. `POST {base}/api/auth/agent-token`.
+Every path below is relative to that base URL, e.g. `POST {base}/api/auth/agent-token`. The gateway
+forwards to the engine that owns the prefix:
+
+| Path prefix | Engine | Port |
+|---|---|---|
+| `/api/cases/{**catch-all}` | CaseEngine | 5081 |
+| `/api/spokes/{**catch-all}` | SpokeEngine | 5082 |
+| `/api/insufficiencies/{**catch-all}` | InsuffEngine | 5083 |
+| `/api/sla/{**catch-all}` | CaseSlaEngine | 5084 |
+| `/api/notifications/{**catch-all}` | NotificationEngine | 5085 |
+| `/api/auth/{**catch-all}` | OptimumCore | 5087 |
+| `/api/agents/{**catch-all}` | OptimumCore | 5087 |
+| `/api/core/{**catch-all}` | OptimumCore | 5087 |
+
+`GET /gateway/routes` is **anonymous** and returns the live table — the quickest way to confirm a fresh
+environment is wired correctly:
+
+```http
+GET /gateway/routes
+```
+
+```json
+{
+  "gateway": "OptimaFY",
+  "routes": [
+    { "name": "auth", "path": "/api/auth/{**catch-all}", "cluster": "optimum-core" },
+    { "name": "cases", "path": "/api/cases/{**catch-all}", "cluster": "case-engine" },
+    { "name": "core", "path": "/api/core/{**catch-all}", "cluster": "optimum-core" }
+  ]
+}
+```
+
+Two paths are **not** routed, because they belong to the gateway itself: `/health/live`, `/health/ready`
+(its probes) and `/swagger`, `/gateway/routes`.
+
+### Reading a gateway error
+
+| Response | Meaning | What the SPA should do |
+|---|---|---|
+| `502 Bad Gateway` | The engine is down or its app pool is stopped | Back off, show "service unavailable", retry with jitter |
+| `504 Gateway Timeout` | The engine accepted the request but did not answer in time | Retry once for a read; never auto-retry a command |
+| `404` with an HTML body | The path matched no route | A typo, or a route that does not exist yet |
+| `200` with HTML | The request hit IIS, not the gateway | Wrong port/host in `VITE_API_BASE` |
+| `401` / `403` with an empty body | An engine rejected the token/claims | Re-issue the token (401) or hide the action (403) |
+
+A `502` from one prefix while the others work is always the owning engine's site, not the gateway: check
+`Get-WebAppPoolState -Name OptimaFY-<Engine>` on the server (see
+[Deployment](11-Deployment#step-w6--harden-before-handing-uat-to-testers)).
+
+### What the gateway does not do
+
+- **No aggregation.** There is no "case 360" route that fans out; the SPA composes case + spokes + SLA +
+  insufficiencies + notifications with parallel requests.
+- **No caching, no response rewriting, no rate limiting.** ETags, `Cache-Control` and compression come from
+  each engine; throttling belongs in the IIS/proxy layer.
+- **No CORS.** Serve the SPA from the gateway origin (see the conventions table below).
+
+Fire the five calls of the case screen together and fail soft — a missing SLA or notification history is
+not a reason to blank the page:
+
+```ts
+const [caseFile, spokes, insufficiencies, timers, messages] = await Promise.all([
+  command<CaseResponse>(`/api/cases/${caseId}`, token),
+  list<unknown>(`/api/spokes/case/${caseId}`, token).catch(() => []),
+  list<unknown>(`/api/insufficiencies/case/${caseId}`, token).catch(() => []),
+  list<unknown>(`/api/sla/${caseId}`, token).catch(() => []),
+  list<unknown>(`/api/notifications/case/${caseId}`, token).catch(() => []),
+])
+```
+
+`command()` is defined below; `list()` is a plain fetch + `response.json()` for endpoints that return a bare
+array.
+
+### Known gaps at the edge
+
+- **`/api/notification-templates` is not routed.** There is no entry in `ReverseProxy:Routes`, so through the
+  gateway that path matches nothing and answers 404 from YARP. Until it is added, the template admin screen
+  must reach NotificationEngine on its own host (5085) or stay feature-flagged
+  ([08](14-Implementation-Guide/08-Templates-and-Messages)).
+- **No CORS**, as above: a browser on another origin fails preflight.
+- **Swagger is exposed on every host.** Block `/swagger` at the proxy for shared environments.
 
 ## Authentication
 
@@ -303,13 +404,14 @@ arrive, and use `windowEndsAt` only for absolute dates.
 
 | I am building… | Read |
 |---|---|
-| Sign-in, user admin, org tree, audit view | [14-1 Authentication and user admin](14-1-Authentication-and-User-Admin) |
-| Applicant submission, agent worklist, case detail, transitions | [14-2 Case engine](14-2-Case-Engine) |
-| The three-check panel (MRL gap, corrections, results) | [14-3 Spoke engine](14-3-Spoke-Engine) |
-| IMT worklist, follow-up log, call attempts, evidence | [14-4 Insufficiency engine](14-4-Insufficiency-Engine) |
-| SLA band chips and timers | [14-5 SLA engine](14-5-SLA-Engine) |
-| Template admin and message history | [14-6 Notification engine](14-6-Notification-Engine) |
-| Routing, `/gateway/routes`, environment config | [14-7 Gateway](14-7-Gateway) |
+| Sign-in, user admin, org tree, audit view | [01 User Management](14-Implementation-Guide/01-User-Management) |
+| Applicant submission, case detail, assignment, transitions | [02 Client Module](14-Implementation-Guide/02-Client-Module) |
+| The three-check panel (MRL gap, corrections, results) | [03 Check Creation](14-Implementation-Guide/03-Check-Creation) |
+| The landing screen for a role, badge counts | [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
+| IMT worklist, marks, follow-up log, call attempts | [05 Validation](14-Implementation-Guide/05-Validation) |
+| Evidence upload/download and the applicant loop | [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
+| SLA band chips and timers | [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
+| Template admin and message history | [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
 | Raw contract, every error code and message | [API reference](04-API-Reference) |
 | Which state may follow which | [Case lifecycle](03-Case-Lifecycle) |
 

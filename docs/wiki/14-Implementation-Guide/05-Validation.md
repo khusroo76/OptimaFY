@@ -1,13 +1,14 @@
-# Insufficiency engine — front-end implementation guide
+# 05 · Validation — insufficiencies, follow-ups and evidence
 
 > **Engine:** `OptimaFY.InsuffEngine` · **Gateway prefix:** `/api/insufficiencies`,
 > `/api/insufficiency-sla-profiles` · **Direct host (internal):** `http://127.0.0.1:5083` ·
 > **Swagger:** `/swagger`
 >
-> An insufficiency means "the applicant must supply something". It carries the 21-working-day response
-> window, a seven-step follow-up plan (email → email → call → call → call → sms → whatsapp), the evidence
-> the agent collected and an append-only audit trail. This is the busiest engine for the IMT worklist, so
-> most of this page is about that screen.
+> Business flow: while the checks run, the validation agent finds something missing and the case waits on
+> the applicant. That waiting period is an **insufficiency**: a 21-working-day response window, a
+> seven-step follow-up plan (email → email → call → call → call → sms → whatsapp), the evidence the agent
+> collected and an append-only audit trail. This is the busiest engine for the IMT worklist, so most of
+> this page is about that screen. Every route below is the real contract — request and response.
 
 ## Routes
 
@@ -64,6 +65,11 @@ create them from the UI.
 | `order` | string | `asc` / `desc` |
 | `page`, `pageSize` | int | Default from configuration (25); `pageSize=0` **or** `all=true` returns everything, up to `MaxWorklistRows` (1000) |
 | `all` | bool | Alias of `pageSize=0` |
+
+```http
+GET /api/insufficiencies?status=RaisedToApplicant&status=FollowUp1Issued&band=Amber&open=true&page=1&pageSize=25
+Authorization: Bearer eyJ...
+```
 
 ```json
 {
@@ -138,6 +144,11 @@ amber ≤ 13, red ≤ 17, purple ≤ 21 working days, black beyond.
 `GET /api/insufficiencies/clocks?customerId=CUST-9&includeClosed=false` → a **bare array** of
 `InsufficiencyClockResponse`:
 
+```http
+GET /api/insufficiencies/clocks?customerId=CUST-9&includeClosed=false
+Authorization: Bearer eyJ...
+```
+
 ```json
 [
   {
@@ -181,6 +192,11 @@ seven steps without another call.
 
 ### `GET /api/insufficiencies/{id}` — the aggregate
 
+```http
+GET /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b
+Authorization: Bearer eyJ...
+```
+
 Envelope with `InsufficiencyResponse` (abridged here; Swagger has every field):
 
 ```json
@@ -218,7 +234,22 @@ Envelope with `InsufficiencyResponse` (abridged here; Swagger has every field):
 
 `clock` is the same `InsufficiencyClockResponse` as the strip; `attempts` is the follow-up log array.
 
+### `GET /api/insufficiencies/{id}/clock` — the countdown card
+
+```http
+GET /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/clock
+Authorization: Bearer eyJ...
+```
+
+Envelope with the single `InsufficiencyClockResponse` (same object the clock strip returns for that row):
+`band`, `state`, `remainingWorkingDays`, `percentUsed`, `thresholds`, `followUpPlan`, `nextAttemptDueAt`.
+
 ### `GET /api/insufficiencies/{id}/detail` — the 360 view
+
+```http
+GET /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/detail?auditPageSize=10
+Authorization: Bearer eyJ...
+```
 
 ```json
 {
@@ -233,6 +264,13 @@ detail header's subtitle rather than re-deriving it in the browser. `?auditPageS
 head (default from configuration).
 
 ### `GET /api/insufficiencies/{id}/follow-ups` — the log
+
+```http
+GET /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/follow-ups
+Authorization: Bearer eyJ...
+```
+
+Bare object (no envelope):
 
 ```json
 {
@@ -271,6 +309,13 @@ head (default from configuration).
 ```
 
 ### `GET /api/insufficiencies/{id}/audit`
+
+```http
+GET /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/audit?action=assigned&action=marked&pageSize=50
+Authorization: Bearer eyJ...
+```
+
+Bare object with the trail, oldest first:
 
 ```json
 {
@@ -315,47 +360,79 @@ pane from the response instead of re-fetching.
 ### Assign and un-assign
 
 ```http
-POST /api/insufficiencies/{id}/assign
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/assign
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+```json
 { "agentId": "0b9f3a6e-2f4e-4c31-9c4d-6f2a9f6f1b21", "note": "Taking this one." }
 ```
 
-`note` is optional and lands in the audit trail. To clear: `DELETE /api/insufficiencies/{id}/assignment`
-(no body). Both answer 200 + item.
+`note` is optional and lands in the audit trail. To clear the owner:
+
+```http
+DELETE /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/assignment
+Authorization: Bearer eyJ...
+```
+
+Both answer 200 + the updated `InsufficiencyResponse`. `409 owner_unchanged` when it is already that agent,
+`409 conflict` when there is no assignment to clear — the code in `status.description` tells them apart.
 
 ### Triage mark
 
 ```http
-POST /api/insufficiencies/{id}/mark
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/mark
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+```json
 { "mark": "UnderReview", "note": "Chasing the employer by phone." }
 ```
 
-`mark` is one of `None`, `Acknowledged`, `UnderReview`, `Flagged`. `DELETE /api/insufficiencies/{id}/mark`
-clears it (409 `conflict` if nothing is marked — treat as success). The mark is an operator hint, not a
-state: it never changes `status`.
+```http
+DELETE /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/mark
+Authorization: Bearer eyJ...
+```
+
+`mark` is one of `None`, `Acknowledged`, `UnderReview`, `Flagged`. `DELETE` clears it (409 `conflict` if
+nothing is marked — treat as success). Both answer 200 + item. The mark is an operator hint, not a state:
+it never changes `status`. An unknown value is `400 validation_failed` (field `mark`).
 
 ### Record an attempt outcome
 
 ```http
-POST /api/insufficiencies/{id}/attempts
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/attempts
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+```json
 { "attemptNumber": 2, "outcome": "Answered", "notes": "Applicant will email the letter today." }
 ```
 
-`outcome` for an agent-recorded attempt: `Answered`, `NoAnswer`, `WrongNumber`, `PromisedToSubmit`.
-`attemptNumber` must be the **next** step in the plan:
+200 with the updated item; `attempts` now carries the new entry. Failures:
 
-| Outcome | Meaning |
+| HTTP | `status.description` |
 |---|---|
-| 409 `attempt_out_of_sequence` | Not the next step due |
-| 409 `attempt_already_performed` | That step was already recorded |
-| 400 `back_dating_not_allowed` | The claimed time is too far in the past |
-| 400 `insufficiency_closed` | The item is resolved/returned/expired |
+| 409 | `attempt_out_of_sequence: …` — not the next step due |
+| 409 | `attempt_already_performed: …` — that step was already recorded |
+| 400 | `back_dating_not_allowed: …` — the claimed time is too far in the past |
+| 400 | `insufficiency_closed: …` — the item is resolved/returned/expired |
+| 400 | `validation_failed` — `outcome` is not `Answered`, `NoAnswer`, `WrongNumber`, `PromisedToSubmit` |
 
 ### Issue the next follow-up now
 
-`POST /api/insufficiencies/{id}/follow-ups` — no body. Records the next planned attempt as performed and
-lets NotificationEngine send it (email/sms/whatsapp; a `Call` step has no transport, so it is scheduled for
-an agent). 409 `insufficiency_not_due` when the step is not due yet; 400 `insufficiency_closed` when the
-item is closed. Returns the updated item.
+```http
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/follow-ups
+Authorization: Bearer eyJ...
+```
+
+No body. Records the next planned attempt as performed and lets NotificationEngine send it
+(email/sms/whatsapp; a `Call` step has no transport, so it is scheduled for an agent). `409
+insufficiency_not_due` when the step is not due yet; `400 insufficiency_closed` when the item is closed.
+200 with the updated item.
 
 ### Telephone follow-up with evidence (multipart)
 
@@ -425,7 +502,80 @@ query string is exactly what we avoid).
 | Return | `POST /api/insufficiencies/{id}/return` | `applicant` | Applicant reports the documents are uploaded: `status: Returned` |
 | Hand to QA | `POST /api/insufficiencies/{id}/handover-to-qa` | `imt_agent`, `team_leader`, `admin` | Closes the plan and hands the case to QA early |
 
-All three take no body and return the updated item. `409 insufficiency_closed` when it is already closed.
+```http
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/resolve
+Authorization: Bearer eyJ...
+```
+
+```http
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/return
+Authorization: Bearer eyJ...
+```
+
+```http
+POST /api/insufficiencies/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/handover-to-qa
+Authorization: Bearer eyJ...
+```
+
+All three take no body and answer 200 with the updated item:
+
+```json
+{
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "id": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+    "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
+    "referenceNumber": "PSV-2026-000148",
+    "type": "MissingDocuments",
+    "reason": "Employment letter missing the employer stamp.",
+    "status": "Resolved",
+    "isOpen": false,
+    "raisedAt": "2026-11-18T07:10:00+00:00",
+    "windowEndsAt": "2026-12-09T17:00:00+00:00",
+    "resolvedAt": "2026-11-30T09:55:10+00:00",
+    "attemptCount": 2,
+    "nextAttemptDueAt": null,
+    "evidenceCount": 1
+  }
+}
+```
+
+`409 insufficiency_closed` when it is already closed; `422 status_not_allowed` when the item's current status
+cannot take that action. The case stage follows on the event hop — refetch the case afterwards.
+
+## Service-only routes (never from the browser)
+
+These three require the `internal` scheme (`X-Internal-Api-Key` + the `internal` role claim). CaseEngine
+calls the first; the clock sweeper inside the host calls the others. They are documented so an agent UI
+recognises them in Swagger and does not try.
+
+```http
+POST /api/insufficiencies/
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+Content-Type: application/json
+
+{
+  "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
+  "referenceNumber": "PSV-2026-000148",
+  "type": "MissingDocuments",
+  "reason": "Employment letter missing the employer stamp.",
+  "customerId": "CUST-9",
+  "applicantEmail": "noor@example.com",
+  "applicantPhone": "+966500000000",
+  "applicantName": "Noor Al-Harbi",
+  "locale": "en",
+  "ownerAgentId": "0b9f3a6e-2f4e-4c31-9c4d-6f2a9f6f1b21"
+}
+```
+
+**201** with the created `InsufficiencyResponse`; `409 insufficiency_already_open` when that case already
+has an open item.
+
+| Route | Body | Response |
+|---|---|---|
+| `POST /api/insufficiencies/{id}/expire` | — | 200 with the item: `HandedToQa` when the window has expired, `FulfilmentUnsuccessful` when the seven attempts ran out with time left; `400 insufficiency_not_due: The response window is still open.` otherwise |
+| `POST /api/insufficiencies/sweep` | — | 200 with a **bare integer**: the number of clock changes in that pass |
 
 ## Per-customer service levels
 
@@ -447,6 +597,47 @@ All three take no body and return the updated item. `409 insufficiency_closed` w
   "pauseWindowWhileReviewing": true
 }
 ```
+
+```http
+PUT /api/insufficiency-sla-profiles/CUST-9
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+```json
+{
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "id": "7d6c5b4a-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+    "customerId": "CUST-9",
+    "name": "CUST-9 standard",
+    "responseWindowWorkingDays": 21,
+    "thresholds": { "greenMax": 9, "amberMax": 13, "redMax": 17, "purpleMax": 21 },
+    "pauseWindowWhileReviewing": true,
+    "isActive": true,
+    "createdAt": "2026-11-01T08:00:00+00:00",
+    "updatedAt": "2026-11-30T09:41:02+00:00",
+    "followUpPlan": ["Email", "Email", "Call", "Call", "Call", "Sms", "WhatsApp"]
+  }
+}
+```
+
+```http
+GET /api/insufficiency-sla-profiles?includeInactive=false
+Authorization: Bearer eyJ...
+```
+
+Bare array of that object. `GET /api/insufficiency-sla-profiles/{customerId}` returns one in the envelope and
+answers **404 `sla_profile_not_found`** for an unknown customer.
+
+```http
+DELETE /api/insufficiency-sla-profiles/CUST-9
+Authorization: Bearer eyJ...
+```
+
+Deactivates (never deletes) the profile and answers 200 with it, `isActive: false`. Cases on that customer
+fall back to the default profile from then on.
 
 Validation: the maxima must ascend and stay inside the window, otherwise 400 `sla_profile_invalid` with the
 offending pair named.

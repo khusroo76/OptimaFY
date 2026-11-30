@@ -70,8 +70,8 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | [Deployment](11-Deployment) | Deployment note for the release plus the step-by-step guide for a deployment engineer |
 | [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) | The approved target architecture, what the code matches today, the debt register and the phased plan |
 | [OptimumCore](13-OptimumCore) | The platform service: roles and permissions as data, the five-level hierarchy (H1–H13), caseload ledger, audit trail and migrations |
-| [Implementation guide](14-Implementation-Guide) | **Front-end (React) guide**: auth, wire conventions, error handling and a typed client — then one sub-page per engine with request/response strings |
-| ↳ [Authentication and user admin](14-1-Authentication-and-User-Admin) · [Case engine](14-2-Case-Engine) · [Spoke engine](14-3-Spoke-Engine) · [Insufficiency engine](14-4-Insufficiency-Engine) · [SLA engine](14-5-SLA-Engine) · [Notification engine](14-6-Notification-Engine) · [Gateway](14-7-Gateway) | The per-engine pages of that guide |
+| [Implementation guide](14-Implementation-Guide) | **Front-end (React) API manual**: the gateway, the envelope, a typed client — then one chapter per business-flow step, each endpoint with its request and response strings |
+| ↳ [01 User Management](14-Implementation-Guide/01-User-Management) · [02 Client Module](14-Implementation-Guide/02-Client-Module) · [03 Check Creation](14-Implementation-Guide/03-Check-Creation) · [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) · [05 Validation](14-Implementation-Guide/05-Validation) · [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) · [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) · [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) | The eight chapters of that manual, in business-flow order |
 
 ## Status at a glance
 

@@ -1,11 +1,13 @@
-# SLA engine — front-end implementation guide
+# 07 · Timers & SLA — the two clocks on every case
 
 > **Engine:** `OptimaFY.CaseSlaEngine` · **Gateway prefix:** `/api/sla` · **Direct host (internal):**
 > `http://127.0.0.1:5084` · **Swagger:** `/swagger`
 >
-> Two clocks per case: **Validation** (measured in working hours) and **Insufficiency** (measured in
-> working days). The engine bands them green → amber → red → purple → black. The browser only reads them
-> and may ask for an immediate re-evaluation.
+> Business flow: from the moment a case is activated, the platform must prove how long it sat in
+> validation and how long it waited on the applicant. Two clocks per case: **Validation** (working hours)
+> and **Insufficiency** (working days). The engine bands each green → amber → red → purple → black; the
+> browser reads them and may ask for an immediate re-evaluation. The bands are contractual, so the server
+> — never the SPA — computes them.
 
 ## Routes
 
@@ -23,6 +25,11 @@
 ## Read the clocks
 
 `GET /api/sla/{caseId}` → a **bare array** (0–2 items):
+
+```http
+GET /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
+Authorization: Bearer eyJ...
+```
 
 ```json
 [
@@ -79,10 +86,81 @@ already uses. Insufficiencies with a per-customer profile can use different numb
 
 ## Recalculate
 
-`POST /api/sla/{caseId}/evaluate/{kind}` — no body. Recomputes `elapsed` and `band` against the working
-calendar and answers the updated timer in the envelope. Useful after an action that changes the elapsed
-time (a pause, a resume), when the case screen wants the chip to be exact without waiting for the sweeper.
-It is idempotent.
+```http
+POST /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/evaluate/Validation
+Authorization: Bearer eyJ...
+```
+
+No body; this one **is** browser-callable (any authenticated user). It recomputes `elapsed` and `band`
+against the working calendar and answers the timer in the envelope. Useful after an action that changes the
+elapsed time (a pause, a resume), when the case screen wants the chip to be exact without waiting for the
+sweeper. It is idempotent.
+
+```json
+{
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "id": "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d",
+    "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
+    "referenceNumber": "PSV-2026-000148",
+    "kind": "Validation",
+    "band": "Amber",
+    "state": "Running",
+    "elapsed": 9.75,
+    "startedAt": "2026-11-24T06:41:12+00:00",
+    "pausedAt": null,
+    "expiredAt": null,
+    "closedAt": null
+  }
+}
+```
+
+| HTTP | `status.description` |
+|---|---|
+| 404 | `not_found: No 'Validation' SLA clock exists for case {caseId}.` |
+| 400 | `validation_failed` — `{kind}` is not `Validation` / `Insufficiency` |
+| 403 | *(no body)* — the token has no case-staff claim |
+
+## Service-only routes (never from the browser)
+
+They require the `internal` scheme (`X-Internal-Api-Key` + the `internal` role claim). CaseEngine drives
+them as a consequence of case and insufficiency actions — which is exactly why the SPA must not.
+
+```http
+POST /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+Content-Type: application/json
+
+{ "referenceNumber": "PSV-2026-000148", "kind": "Validation" }
+```
+
+**201** with the created timer (same object as above, `state: "Running"`, `elapsed: 0`).
+
+```http
+POST /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/pause/Validation
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+```
+
+```http
+POST /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/resume/Validation
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+```
+
+```http
+POST /api/sla/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/close
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+```
+
+`pause` / `resume` / `close` take no body and answer 200 with the single updated timer (`state` becomes
+`Paused`, `Running`, `Closed`). Illegal state changes answer:
+
+```json
+{
+  "success": false,
+  "status": { "code": 409, "description": "conflict: The 'Validation' SLA clock cannot change state from 'Closed'." }
+}
+```
 
 ## What the UI should and should not do
 

@@ -1,12 +1,19 @@
-# Notification engine — front-end implementation guide
+# 08 · Templates & Messages — what the applicant is told
 
 > **Engine:** `OptimaFY.NotificationEngine` · **Gateway prefix:** `/api/notifications`,
 > `/api/notification-templates` · **Direct host (internal):** `http://127.0.0.1:5085` ·
 > **Swagger:** `/swagger`
 >
-> The engine owns the **wording**. A producer names a notification *type* (`templateKey`) and supplies the
-> data behind it; the engine renders the stored template, picks the channel and records every attempt. The
+> Business flow: every stage change has something to say to the applicant, and the wording is
+> **configuration, not code**. A producer names a notification *type* (`templateKey`) and supplies the data
+> behind it; the engine renders the stored template, picks the channel and records every attempt. The
 > front-end reads the resulting history and (as an administrator) edits the templates.
+
+> ⚠ **`/api/notification-templates` has no gateway route today.** YARP only maps
+> `/api/notifications/{**catch-all}`, so template calls through the gateway answer **404 from the router**,
+> not from the engine. Until the route is added ([10-Roadmap-and-Known-Gaps](../10-Roadmap-and-Known-Gaps)),
+> the template screens must call the engine directly (`http://127.0.0.1:5085`) or be feature-flagged off.
+> Everything under `/api/notifications` works through the gateway.
 
 > **Expectation for UAT:** this release only ships `SimulatedNotificationSender`. Messages are recorded
 > with `status: "Sent"` and a `providerMessageId` starting with `sim-`; **nothing leaves the server**. Do
@@ -33,9 +40,17 @@
 
 `GET /api/notifications/{notificationId}` → envelope:
 
+```http
+GET /api/notifications/1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+Authorization: Bearer eyJ...
+```
+
 ```json
 {
-  "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
   "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
   "recipientId": "APL-1",
   "recipient": "noor@example.com",
@@ -48,12 +63,18 @@
   "attempts": 1,
   "createdAt": "2026-11-18T08:00:03+00:00",
   "sentAt": "2026-11-18T08:00:04+00:00",
-  "providerMessageId": "sim-000123",
-  "lastError": null
+    "providerMessageId": "sim-000123",
+    "lastError": null
+  }
 }
 ```
 
 `GET /api/notifications/case/{caseId}` returns a **bare array** of the same objects, newest first.
+
+```http
+GET /api/notifications/case/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
+Authorization: Bearer eyJ...
+```
 
 | Field | UI use |
 |---|---|
@@ -66,15 +87,24 @@
 
 ### Retry a failed message
 
-`POST /api/notifications/{notificationId}/retry` — no body, returns the message in the envelope. 409
-`notification_not_retryable` when it is not `Failed`/`Abandoned`; 404 `notification_not_found`.
+```http
+POST /api/notifications/1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f/retry
+Authorization: Bearer eyJ...
+```
+
+No body; returns the message in the envelope with `attempts` incremented. `409
+notification_not_retryable` when it is not `Failed`/`Abandoned`; `404 notification_not_found`.
 
 ## Templates
 
 ### List
 
-`GET /api/notification-templates?key=insufficiency.raised&channel=Email&includeInactive=false` →
-**bare array**:
+```http
+GET /api/notification-templates?key=insufficiency.raised&channel=Email&includeInactive=false
+Authorization: Bearer eyJ...
+```
+
+**Bare array**:
 
 ```json
 [
@@ -100,6 +130,11 @@ from it instead of parsing `{{…}}` yourself.
 
 ```http
 POST /api/notification-templates
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+```json
 {
   "key": "insufficiency.raised",
   "channel": "Email",
@@ -110,22 +145,64 @@ POST /api/notification-templates
 }
 ```
 
-`PUT /api/notification-templates/{templateId}` takes the same body. Key + channel + locale are the identity
-of a template, so changing them is a create, not an update. Both return the stored template.
+**201** with the stored template:
 
-| Outcome | Meaning |
+```json
+{
+  "success": true,
+  "status": { "code": 201, "description": "OK" },
+  "value": {
+    "id": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
+    "key": "insufficiency.raised",
+    "channel": "Email",
+    "locale": "en",
+    "subject": "Action required on application {{referenceNumber}}",
+    "body": "Dear {{applicantName}},\n\nWe need one more document: {{reason}}",
+    "isActive": true,
+    "tokens": ["applicantName", "reason", "referenceNumber"],
+    "createdAt": "2026-11-30T09:41:02+00:00",
+    "updatedAt": "2026-11-30T09:41:02+00:00"
+  }
+}
+```
+
+```http
+PUT /api/notification-templates/9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+Same body, **200** with the stored template. Key + channel + locale are the identity of a template, so
+changing them is a create, not an update.
+
+| HTTP | `status.description` |
 |---|---|
-| 201 / 200 | Stored |
-| 409 `notification_template_exists` | That key + channel + locale already exists |
-| 400 `validation_failed` | Empty body, unknown channel, … |
+| 409 | `notification_template_exists: …` — that key + channel + locale already exists |
+| 404 | `notification_template_not_found: …` — unknown id on `PUT` |
+| 400 | `validation_failed` — empty body, unknown channel, … |
 
-`activate` / `deactivate` (no body) flip `isActive`. A deactivated template is skipped and the producer's
-`subject`/`body` fallback is used instead.
+```http
+POST /api/notification-templates/9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d/activate
+Authorization: Bearer eyJ...
+```
+
+```http
+POST /api/notification-templates/9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d/deactivate
+Authorization: Bearer eyJ...
+```
+
+No body; **200** with the template and the new `isActive`. A deactivated template is skipped and the
+producer's `subject`/`body` fallback is used instead.
 
 ### Preview
 
-`POST /api/notification-templates/{templateKey}/preview` — the key is in the **path**, the sample data in
-the body:
+```http
+POST /api/notification-templates/insufficiency.raised/preview
+Authorization: Bearer eyJ...
+Content-Type: application/json
+```
+
+The key is in the **path**, the sample data in the body:
 
 ```json
 {
@@ -142,15 +219,19 @@ the body:
 
 ```json
 {
-  "templateId": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
-  "templateKey": "insufficiency.raised",
-  "channel": "Email",
-  "locale": "en",
-  "tokens": ["referenceNumber", "applicantName", "reason", "windowEndsAt"],
-  "subject": "Action required on application PSV-2026-000148",
-  "body": "Dear Noor Al-Harbi,\n\nWe need one more document: Employment letter missing the employer stamp.",
-  "missingTokens": [],
-  "length": 118
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "templateId": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
+    "templateKey": "insufficiency.raised",
+    "channel": "Email",
+    "locale": "en",
+    "tokens": ["applicantName", "reason", "referenceNumber", "windowEndsAt"],
+    "subject": "Action required on application PSV-2026-000148",
+    "body": "Dear Noor Al-Harbi,\n\nWe need one more document: Employment letter missing the employer stamp.",
+    "missingTokens": [],
+    "length": 118
+  }
 }
 ```
 
@@ -162,6 +243,15 @@ active template matches the key/channel/locale.
 ## Sending (not from the browser)
 
 `POST /api/notifications` requires the `internal` key. Its body mirrors the Kafka command:
+
+```http
+POST /api/notifications
+X-Internal-Api-Key: <InternalAuth:ApiKey>
+Content-Type: application/json
+```
+
+**201** with the created `NotificationResponse` (already dispatched, or `Pending` if the sender is
+asynchronous).
 
 ```json
 {
