@@ -69,13 +69,14 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | [Roadmap and known gaps](10-Roadmap-and-Known-Gaps) | Deliberate shortcuts and the next steps |
 | [Deployment](11-Deployment) | Deployment note for the release plus the step-by-step guide for a deployment engineer |
 | [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis) | The approved target architecture, what the code matches today, the debt register and the phased plan |
+| [OptimumCore](13-OptimumCore) | The platform service: roles and permissions as data, the five-level hierarchy (H1–H13), caseload ledger, audit trail and migrations |
 
 ## Status at a glance
 
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 208 xUnit tests, all passing |
+| Tests | 242 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |

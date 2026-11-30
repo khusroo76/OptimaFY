@@ -17,6 +17,9 @@ public static class OptimaFyClaims
     public const string Branch = "branch";
 
     public const string EmployeeCode = "employee_code";
+
+    /// <summary>One claim per granted <see cref="Permissions"/> code.</summary>
+    public const string Permission = "permission";
 }
 
 public interface ICurrentUser

@@ -83,12 +83,23 @@ app listening on 5081). Every host also honours `ASPNETCORE_URLS`.
 ## 3. Database schemas
 
 `Database:EnsureCreated=true` (the default in `appsettings.json`) makes each host create its schema
-on startup through `DatabaseInitializer<TContext>`.
+on startup through `DatabaseInitializer<TContext>`. A failure never stops the host: it is logged as a
+warning and `/health/ready` reports the database check as unhealthy.
 
-- A failure never stops the host: it is logged as a warning and `/health/ready` reports the
-  database check as unhealthy.
-- This is a **local convenience only**. A deployed environment must run EF migrations instead —
-  see [Operations](08-Operations#schema-creation).
+OptimumCore is the exception and the pattern to follow: it sets `EnsureCreated=false` and
+`Migrate=true`, so the host applies its EF migrations on startup and a schema change actually reaches
+an existing database. Its CLI is pinned in the repository tool manifest:
+
+```bash
+dotnet tool restore
+dotnet tool run dotnet-ef migrations add <Name> --project src/OptimaFY.OptimumCore --output-dir Migrations
+```
+
+A database that an earlier `EnsureCreated` release created has no `__EFMigrationsHistory`; drop it once
+before the first migrated start (`OptimaFY_OptimumCore` only). See [OptimumCore](13-OptimumCore).
+
+- This is a **local convenience only** for the other hosts. A deployed environment must run EF
+  migrations instead — see [Operations](08-Operations#schema-creation).
 
 ## 4. First token
 
@@ -140,4 +151,4 @@ aggregate → `MarkSufficient` → `Finalise` (and the SLA engine closes the val
 dotnet test tests/OptimaFY.Tests
 ```
 
-Expected today: **208 passed**. See [Testing](09-Testing).
+Expected today: **242 passed**. See [Testing](09-Testing).

@@ -84,7 +84,8 @@ public static class SecurityExtensions
                 .RequireRole(Roles.ImtAgent, Roles.TeamLeader, Roles.Admin))
             .AddPolicy(Policies.Administrator, policy => policy
                 .RequireAuthenticatedUser()
-                .RequireRole(Roles.Admin));
+                .RequireRole(Roles.Admin))
+            .AddPermissionPolicies();
 
         return services;
     }

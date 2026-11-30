@@ -63,18 +63,38 @@ public static class ErrorCodes
     public const string NotificationTemplateExists = "notification_template_exists";
     public const string NotificationTemplateMissing = "notification_template_missing";
 
+    // OptimumCore: users, roles and the organisation hierarchy
+    public const string UserNotFound = "user_not_found";
+    public const string UserLeadsOrgUnit = "user_leads_org_unit";
+    public const string RoleNotFound = "role_not_found";
+    public const string RoleImmutable = "role_immutable";
+    public const string RoleInUse = "role_in_use";
+    public const string OrgUnitNotFound = "org_unit_not_found";
+    public const string OrgUnitCodeExists = "org_unit_code_exists";
+    public const string OrgUnitLevelInvalid = "org_unit_level_invalid";
+    public const string OrgUnitCycle = "org_unit_cycle";
+    public const string OrgUnitHasChildren = "org_unit_has_children";
+    public const string OrgUnitHasMembers = "org_unit_has_members";
+    public const string OrgUnitInactive = "org_unit_inactive";
+    public const string OrgUnitLeaderNotMember = "org_unit_leader_not_member";
+    public const string OrgUnitRootExists = "org_unit_root_exists";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
         ValidationFailed or ReasonRequired or BackDatingNotAllowed or ResultRequired
-            or SlaProfileInvalid or InsufficiencyNotDue => 400,
+            or SlaProfileInvalid or InsufficiencyNotDue or OrgUnitLevelInvalid => 400,
         Unauthorized => 401,
         Forbidden or InvalidSignature => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
-            or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound => 404,
+            or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
+            or UserNotFound or RoleNotFound or OrgUnitNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
-            or NotificationNotRetryable or NotificationTemplateExists => 409,
+            or NotificationNotRetryable or NotificationTemplateExists
+            or UserLeadsOrgUnit or RoleImmutable or RoleInUse or OrgUnitCodeExists
+            or OrgUnitCycle or OrgUnitHasChildren or OrgUnitHasMembers or OrgUnitInactive
+            or OrgUnitLeaderNotMember or OrgUnitRootExists => 409,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,
         // a duplicate handover…), so it answers 409 like the concurrency path in ApiExceptionMiddleware.
         Conflict => 409,

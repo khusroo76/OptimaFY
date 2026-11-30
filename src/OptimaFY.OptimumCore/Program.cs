@@ -4,6 +4,7 @@ using OptimaFY.Core.Security;
 using OptimaFY.Core.Web;
 using OptimaFY.OptimumCore.Application;
 using OptimaFY.OptimumCore.Endpoints;
+using OptimaFY.OptimumCore.Messaging;
 using OptimaFY.OptimumCore.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -24,7 +25,14 @@ builder.Services.AddOptions<AccessBootstrapOptions>()
 
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AgentDirectory>();
+builder.Services.AddScoped<UserAuditLog>();
+builder.Services.AddScoped<RoleCatalogService>();
+builder.Services.AddScoped<UserAdmin>();
+builder.Services.AddScoped<OrgUnitService>();
+builder.Services.AddScoped<CaseloadTracker>();
 builder.Services.AddHostedService<AccessBootstrap>();
+
+builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);
 
 var app = builder.Build();
 

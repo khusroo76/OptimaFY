@@ -240,7 +240,7 @@ container pods depending on load.
 | Workflow | Elsa 3.10.2 (`Elsa`, `.Http`, `.Scheduling`, `.Workflows.Api`, `.Persistence.EFCore.SqlServer`), optional behind `Workflows:Enabled` | `WorkflowExtensions` |
 | Gateway | YARP 2.3.0, config-driven routes and clusters, `/gateway/routes` introspection | `OptimaFY.Gateway` |
 | Security | HS256 JWT issued by OptimumCore, policy-based authorization, internal API key handler, HMAC webhook signature | `OptimaFY.Core/Security` |
-| Tests | xUnit 2.9.3 + EF Core InMemory provider, 208 tests in 10 folders | `tests/OptimaFY.Tests` |
+| Tests | xUnit 2.9.3 + EF Core InMemory provider, 242 tests in 10 folders | `tests/OptimaFY.Tests` |
 | Local infrastructure | `docker-compose.yml` — SQL Server 2022 (14334), Kafka 3.9.1 KRaft (29092), Kafka UI (8090) | `docker-compose.yml` |
 | Tooling | `scripts/dev-up.sh` (picks the arm64 overlay on Apple Silicon), `scripts/smoke.sh` (lifecycle against real SQL) | `scripts/` |
 
@@ -490,7 +490,7 @@ its single door and gives `OptimaWH` no door at all.
 | `SlaTimers` | CaseSlaEngine | SLA clocks, bands, breaches (one clock per case and kind) | `optimafy_sla` |
 | `NotificationTemplates`, `NotificationMessages` | NotificationEngine | Templates, rendered messages, delivery attempts | `optimafy_notification` |
 | `WebhookDeliveries`, `WebhookEndpoints` | **OptimaQB** | Delivery ledger — one row per attempt (endpoint, idempotency key, HTTP status, latency, correlation id, payload hash) — and the client/stage → endpoint routing table | `optimafy_qb` — DML on its own tables only |
-| `Agents`, `Applicants` (users, roles and org units land with the OptimumCore rollout) | OptimumCore | Roster and applicant accounts; roles, permissions, org units, clients, agreements and check definitions follow | `optimafy_core` |
+| `Agents`, `UserRoles`, `Applicants`, `Roles`, `Permissions`, `RolePermissions`, `OrgUnits`, `CaseloadEntries`, `UserAudit` | OptimumCore | Roster, role catalogue, five-level hierarchy, caseload ledger and audit trail (clients, agreements and check definitions follow in Phases 2–3); schema owned by EF migrations, not `EnsureCreated` | `optimafy_core` |
 | `Elsa.*` | Elsa runtime | Definitions, instances, bookmarks, execution log | `optimafy_workflow` |
 | `dbo.vw_*` (the ODS views) | nobody — read-only | Case status, document state, SLA state, insufficiency state as reporting and `OptimaQB` need them | `optimafy_read` — `SELECT` on `dbo.vw_*` only, held by ReportingEngine and `OptimaQB`. **`OptimaPI` and `OptimaWH` do not get this login** |
 | `OptimaFY_Analytics` | ReportingEngine | Facts, dimensions, report artifacts | its own database and login |
@@ -595,7 +595,7 @@ Recorded so the next reviewer does not relitigate them:
 
 Rules for every phase:
 
-- The build and the 208 tests stay green at the end of the increment, or the increment is not done.
+- The build and the 242 tests stay green at the end of the increment, or the increment is not done.
 - A phase is finished when its exit criterion is **observable in a running environment**, not when the
   code merges.
 - No phase silently changes an API or event contract; a contract change ships with the consumer that

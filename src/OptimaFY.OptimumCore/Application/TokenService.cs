@@ -29,6 +29,7 @@ public sealed class TokenService
         Guid subjectId,
         string subjectName,
         IReadOnlyCollection<string> roles,
+        IReadOnlyCollection<string> permissions,
         CaseActor actor,
         string? branch = null)
     {
@@ -40,6 +41,7 @@ public sealed class TokenService
         };
 
         claims.AddRange(roles.Select(role => new Claim(OptimaFyClaims.Role, role)));
+        claims.AddRange(permissions.Select(permission => new Claim(OptimaFyClaims.Permission, permission)));
 
         if (!string.IsNullOrWhiteSpace(branch))
         {

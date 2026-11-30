@@ -30,6 +30,11 @@ public sealed record AgentResponse(
     public static AgentResponse From(Agent agent) => new(
         agent.Id, agent.EmployeeCode, agent.Email, agent.FullName, agent.Branch,
         agent.Roles, agent.IsActive, agent.OpenCaseload);
+
+    /// <summary>Legacy view over the richer <see cref="UserResponse"/> the user module returns.</summary>
+    public static AgentResponse From(UserResponse user) => new(
+        user.Id, user.EmployeeCode, user.Email, user.FullName, user.Branch,
+        user.Roles, user.IsActive, user.OpenCaseload);
 }
 
 public sealed record AgentTokenRequest(string EmployeeCode);
@@ -48,78 +53,56 @@ public sealed class AgentDirectory
     private readonly OptimumCoreDbContext _db;
     private readonly ISystemClock _clock;
     private readonly TokenService _tokens;
+    private readonly UserAdmin _users;
+    private readonly RoleCatalogService _roles;
 
-    public AgentDirectory(OptimumCoreDbContext db, ISystemClock clock, TokenService tokens)
+    public AgentDirectory(
+        OptimumCoreDbContext db,
+        ISystemClock clock,
+        TokenService tokens,
+        UserAdmin users,
+        RoleCatalogService roles)
     {
         _db = db;
         _clock = clock;
         _tokens = tokens;
+        _users = users;
+        _roles = roles;
     }
 
     public async Task<Result<AgentResponse>> RegisterAsync(
         AgentRegistrationRequest request,
         CancellationToken cancellationToken = default)
     {
-        var roles = request.Roles
-            .Where(role => !string.IsNullOrWhiteSpace(role))
-            .Select(role => role.Trim().ToLowerInvariant())
-            .ToArray();
+        var result = await _users.RegisterAsync(
+            new RegisterUserRequest(
+                request.EmployeeCode, request.Email, request.FullName, request.Branch, request.Roles),
+            cancellationToken);
 
-        var unknown = roles.Where(role => !Roles.All.Contains(role)).ToArray();
-
-        if (unknown.Length > 0)
+        if (result.IsFailure)
         {
-            return Result<AgentResponse>.Fail(AppError.Validation(
-                nameof(request.Roles), $"Unknown role(s): {string.Join(", ", unknown)}."));
+            return Result<AgentResponse>.Fail(result.Error!);
         }
 
-        if (roles.Length == 0 || string.IsNullOrWhiteSpace(request.EmployeeCode))
-        {
-            return Result<AgentResponse>.Fail(AppError.Validation(
-                nameof(request.EmployeeCode), "An employee code and at least one role are required."));
-        }
+        await EnqueueAsync(EventTypes.IdentityAgentUpserted, result.Value, cancellationToken);
 
-        var now = _clock.UtcNow;
-
-        var agent = await _db.Agents
-            .FirstOrDefaultAsync(item => item.EmployeeCode == request.EmployeeCode, cancellationToken);
-
-        if (agent is null)
-        {
-            agent = Agent.Register(
-                request.EmployeeCode, request.Email, request.FullName, request.Branch, roles, now);
-
-            _db.Agents.Add(agent);
-        }
-        else
-        {
-            agent.Update(request.Email, request.FullName, request.Branch, roles);
-        }
-
-        Enqueue(EventTypes.IdentityAgentUpserted, agent, now);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return Result<AgentResponse>.Ok(AgentResponse.From(agent));
+        return Result<AgentResponse>.Ok(AgentResponse.From(result.Value));
     }
 
     public async Task<Result<AgentResponse>> DeactivateAsync(
         Guid agentId,
         CancellationToken cancellationToken = default)
     {
-        var agent = await _db.Agents.FirstOrDefaultAsync(item => item.Id == agentId, cancellationToken);
+        var result = await _users.DeactivateAsync(agentId, cancellationToken);
 
-        if (agent is null)
+        if (result.IsFailure)
         {
-            return Result<AgentResponse>.Fail(ErrorCodes.NotFound, $"Agent {agentId} does not exist.");
+            return Result<AgentResponse>.Fail(result.Error!);
         }
 
-        var now = _clock.UtcNow;
-        agent.Deactivate(now);
+        await EnqueueAsync(EventTypes.IdentityAgentDeactivated, result.Value, cancellationToken);
 
-        Enqueue(EventTypes.IdentityAgentDeactivated, agent, now);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return Result<AgentResponse>.Ok(AgentResponse.From(agent));
+        return Result<AgentResponse>.Ok(AgentResponse.From(result.Value));
     }
 
     public async Task<IReadOnlyList<AgentResponse>> ListAsync(
@@ -134,13 +117,17 @@ public sealed class AgentDirectory
             query = query.Where(agent => agent.IsActive);
         }
 
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            var roleCode = role.Trim().ToLowerInvariant();
+
+            query = query.Where(agent =>
+                _db.UserRoles.Any(row => row.AgentId == agent.Id && row.RoleCode == roleCode));
+        }
+
         var agents = await query.OrderBy(agent => agent.OpenCaseload).ToArrayAsync(cancellationToken);
 
-        return agents
-            .Where(agent => string.IsNullOrWhiteSpace(role)
-                            || agent.Roles.Contains(role, StringComparer.OrdinalIgnoreCase))
-            .Select(AgentResponse.From)
-            .ToArray();
+        return agents.Select(AgentResponse.From).ToArray();
     }
 
     /// <summary>Auto-assignment: the active agent holding the role with the smallest open caseload.</summary>
@@ -148,15 +135,15 @@ public sealed class AgentDirectory
         string role,
         CancellationToken cancellationToken = default)
     {
-        var agents = await _db.Agents
+        var roleCode = (role ?? string.Empty).Trim().ToLowerInvariant();
+
+        var candidate = await _db.Agents
             .AsNoTracking()
-            .Where(agent => agent.IsActive)
+            .Where(agent => agent.IsActive
+                            && _db.UserRoles.Any(row => row.AgentId == agent.Id && row.RoleCode == roleCode))
             .OrderBy(agent => agent.OpenCaseload)
             .ThenBy(agent => agent.CreatedAt)
-            .ToArrayAsync(cancellationToken);
-
-        var candidate = agents.FirstOrDefault(agent =>
-            agent.Roles.Contains(role, StringComparer.OrdinalIgnoreCase));
+            .FirstOrDefaultAsync(cancellationToken);
 
         return candidate is null
             ? Result<AgentResponse>.Fail(ErrorCodes.NoAgentAvailable,
@@ -184,9 +171,10 @@ public sealed class AgentDirectory
         }
 
         var actor = CaseActorRoles.ToActor(agent.Roles);
+        var permissions = await _roles.PermissionsForRolesAsync(agent.Roles, cancellationToken);
 
         return Result<TokenResponse>.Ok(
-            _tokens.Issue(agent.Id, agent.FullName, agent.Roles, actor, agent.Branch));
+            _tokens.Issue(agent.Id, agent.FullName, agent.Roles, permissions, actor, agent.Branch));
     }
 
     public async Task<Result<TokenResponse>> IssueApplicantTokenAsync(
@@ -215,11 +203,15 @@ public sealed class AgentDirectory
         }
 
         return Result<TokenResponse>.Ok(_tokens.Issue(
-            applicant.Id, applicant.FullName, [Roles.Applicant], CaseActor.Applicant));
+            applicant.Id, applicant.FullName, [Roles.Applicant], [], CaseActor.Applicant));
     }
 
-    private void Enqueue(string eventType, Agent agent, DateTimeOffset now) =>
+    private async Task EnqueueAsync(string eventType, UserResponse user, CancellationToken cancellationToken)
+    {
         _db.Enqueue(Topics.IdentityEvents, eventType,
-            new IdentityEventPayload(agent.Id, agent.EmployeeCode, agent.Email, agent.Roles, agent.IsActive),
-            now, EventContext.System);
+            new IdentityEventPayload(user.Id, user.EmployeeCode, user.Email, user.Roles, user.IsActive),
+            _clock.UtcNow, EventContext.System);
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
 }

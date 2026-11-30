@@ -12,6 +12,10 @@ public static class OptimumCoreEndpoints
     {
         endpoints.MapTokenEndpoints();
         endpoints.MapAgentEndpoints();
+        endpoints.MapUserEndpoints();
+        endpoints.MapRoleEndpoints();
+        endpoints.MapOrgUnitEndpoints();
+        endpoints.MapAuditEndpoints();
 
         return endpoints;
     }

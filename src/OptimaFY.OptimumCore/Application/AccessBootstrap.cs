@@ -23,6 +23,11 @@ public sealed class AccessBootstrapOptions
     public string FullName { get; set; } = "OptimaFY Administrator";
 
     public string Branch { get; set; } = "HQ";
+
+    /// <summary>Code of the level-1 organisation unit; created once, before the first administrator.</summary>
+    public string RootCode { get; set; } = "HQ";
+
+    public string RootName { get; set; } = "OptimaFY";
 }
 
 /// <summary>
@@ -60,19 +65,34 @@ public sealed class AccessBootstrap : IHostedService
         {
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
+            var orgUnits = scope.ServiceProvider.GetRequiredService<OrgUnitService>();
+
+            var root = await orgUnits.EnsureRootAsync(_options.RootCode, _options.RootName, cancellationToken);
+
+            if (root.IsFailure)
+            {
+                _logger.LogWarning("Bootstrap root unit skipped: {Reason}", root.Error!.Message);
+
+                return;
+            }
 
             if (await db.Agents.AnyAsync(cancellationToken))
             {
                 return;
             }
 
-            db.Agents.Add(Agent.Register(
+            var admin = Agent.Register(
                 _options.EmployeeCode,
                 _options.Email,
                 _options.FullName,
                 _options.Branch,
                 [Roles.Admin],
-                _clock.UtcNow));
+                _clock.UtcNow);
+
+            admin.SetOrgUnit(root.Value.Id);
+
+            db.Agents.Add(admin);
+            db.UserRoles.Add(UserRole.Grant(admin.Id, Roles.Admin));
 
             await db.SaveChangesAsync(cancellationToken);
 

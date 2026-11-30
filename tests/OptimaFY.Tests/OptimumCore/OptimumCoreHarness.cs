@@ -1,0 +1,142 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using OptimaFY.Core.Domain.Cases;
+using OptimaFY.Core.Security;
+using OptimaFY.Core.Time;
+using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
+using Xunit;
+
+namespace OptimaFY.Tests.OptimumCore;
+
+/// <summary>An authenticated caller for the audit trail, without an HTTP request.</summary>
+internal sealed class TestCurrentUser : ICurrentUser
+{
+    private const string AdministratorRole = OptimaFY.Core.Security.Roles.Admin;
+
+    public static readonly TestCurrentUser Administrator = new("Test Administrator");
+
+    private TestCurrentUser(string name)
+    {
+        SubjectId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        SubjectName = name;
+    }
+
+    public Guid SubjectId { get; }
+
+    public string SubjectName { get; }
+
+    public CaseActor Actor => CaseActor.Admin;
+
+    public IReadOnlyCollection<string> Roles { get; } = new[] { AdministratorRole };
+
+    public bool IsInRole(string role) => role == AdministratorRole;
+
+    public bool IsAuthenticated => true;
+}
+
+/// <summary>
+/// In-memory OptimumCore: the real services over an InMemory database, so the tests exercise the
+/// validators, the audit trail and the caseload ledger rather than a stub of them. Creating the
+/// database also applies the <c>HasData</c> catalogue, exactly like a migration would.
+/// </summary>
+internal sealed class OptimumCoreHarness : IAsyncDisposable
+{
+    public static readonly DateTimeOffset Now = new(2026, 4, 1, 8, 0, 0, TimeSpan.Zero);
+
+    private readonly ServiceProvider _provider;
+
+    private OptimumCoreHarness(ServiceProvider provider) => _provider = provider;
+
+    public static async Task<OptimumCoreHarness> CreateAsync(
+        ICurrentUser? actor = null,
+        DateTimeOffset? now = null)
+    {
+        var services = new ServiceCollection();
+        var database = $"optimum-core-{Guid.NewGuid():N}";
+        services.AddLogging();
+        services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton<ISystemClock>(new FixedSystemClock(now ?? Now));
+        services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
+        services.AddScoped<UserAuditLog>();
+        services.AddScoped<RoleCatalogService>();
+        services.AddScoped<UserAdmin>();
+        services.AddScoped<OrgUnitService>();
+        services.AddScoped<CaseloadTracker>();
+        services.AddSingleton<IOptions<JwtOptions>>(Options.Create(new JwtOptions
+        {
+            Issuer = "optima-fy-optimum-core",
+            Audience = "optima-fy",
+        }));
+        services.AddScoped<TokenService>();
+        services.AddScoped<AgentDirectory>();
+
+        var provider = services.BuildServiceProvider();
+
+        using (var scope = provider.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
+        }
+
+        return new OptimumCoreHarness(provider);
+    }
+
+    public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)
+    {
+        using var scope = _provider.CreateScope();
+
+        return await work(scope.ServiceProvider);
+    }
+
+    public async Task WriteAsync(Func<IServiceProvider, Task> work)
+    {
+        using var scope = _provider.CreateScope();
+
+        await work(scope.ServiceProvider);
+    }
+
+    public Task<T> WriteAsync<T>(Func<IServiceProvider, Task<T>> work) => ReadAsync(work);
+
+    /// <summary>The level-1 unit the bootstrap creates.</summary>
+    public Task<OrgUnit> RootAsync() => WriteAsync(async services =>
+    {
+        var result = await services.GetRequiredService<OrgUnitService>()
+            .EnsureRootAsync("HQ", "OptimaFY", CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+
+        return result.Value;
+    });
+
+    /// <summary>HQ → RYD (Region) → VAL (Department) → SEC (Section) → TEAM (Team).</summary>
+    public async Task<OrgUnit[]> ChainAsync()
+    {
+        var root = await RootAsync();
+        var units = new List<OrgUnit> { root };
+        var parent = root;
+
+        foreach (var (code, name) in new[] { ("RYD", "Riyadh"), ("VAL", "Validation"), ("SEC", "Section A"), ("TEAM", "Team One") })
+        {
+            var createdBy = parent;
+
+            parent = await WriteAsync(async services =>
+            {
+                var result = await services.GetRequiredService<OrgUnitService>()
+                    .CreateAsync(new CreateOrgUnitRequest(code, name, createdBy.Id), CancellationToken.None);
+
+                Assert.True(result.IsSuccess, result.Error?.Message);
+
+                return await services.GetRequiredService<OptimumCoreDbContext>()
+                    .OrgUnits.SingleAsync(unit => unit.Id == result.Value.Id);
+            });
+
+            units.Add(parent);
+        }
+
+        return units.ToArray();
+    }
+
+    public ValueTask DisposeAsync() => _provider.DisposeAsync();
+}

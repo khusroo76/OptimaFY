@@ -40,10 +40,14 @@ public static class DatabaseExtensions
             });
         });
 
-        services.AddHostedService<OutboxDispatcher<TContext>>();
+        // Schema first: the outbox dispatcher polls its table on start-up, so the initializer must
+        // have had the chance to migrate or create the database before it connects.
+        services.AddOptions<DatabaseOptions>()
+            .Configure<IConfiguration>((options, configuration) =>
+                configuration.GetSection(DatabaseOptions.SectionName).Bind(options));
 
-        services.AddOptions<DatabaseOptions>();
         services.AddHostedService<DatabaseInitializer<TContext>>();
+        services.AddHostedService<OutboxDispatcher<TContext>>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<TContext>("database", HealthStatus.Unhealthy, ["ready"]);
@@ -90,7 +94,7 @@ internal sealed class DatabaseInitializer<TContext> : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!_options.EnsureCreated)
+        if (!_options.Migrate && !_options.EnsureCreated)
         {
             return;
         }
@@ -99,6 +103,14 @@ internal sealed class DatabaseInitializer<TContext> : IHostedService
         {
             using var scope = _scopeFactory.CreateScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
+
+            if (_options.Migrate)
+            {
+                await dbContext.Database.MigrateAsync(cancellationToken);
+
+                _logger.LogInformation("{Context}: migrations applied", typeof(TContext).Name);
+                return;
+            }
 
             await dbContext.Database.EnsureCreatedAsync(cancellationToken);
 

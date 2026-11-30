@@ -98,7 +98,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 208, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 242, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -657,7 +657,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `208` tests passed.
+- [ ] Release commit recorded; build clean; `242` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.

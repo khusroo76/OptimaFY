@@ -23,6 +23,9 @@ public sealed class Agent
 
     public int OpenCaseload { get; private set; }
 
+    /// <summary>Owning organisation unit (H12: at most one). Set through <c>OrgUnitService</c>.</summary>
+    public Guid? OrgUnitId { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? DeactivatedAt { get; private set; }
@@ -56,6 +59,12 @@ public sealed class Agent
         Branch = branch;
         RolesCsv = string.Join(',', roles.Distinct(StringComparer.OrdinalIgnoreCase));
     }
+
+    /// <summary>Rewrites the denormalised role list; <see cref="UserRole"/> rows are the record of truth.</summary>
+    public void SetRoles(IEnumerable<string> roles) =>
+        RolesCsv = string.Join(',', roles.Distinct(StringComparer.OrdinalIgnoreCase));
+
+    public void SetOrgUnit(Guid? orgUnitId) => OrgUnitId = orgUnitId;
 
     public void Deactivate(DateTimeOffset now)
     {

@@ -21,7 +21,7 @@ dotnet build OptimaFY.slnx
 dotnet run --project src/OptimaFY.OptimumCore --urls http://localhost:5087
 dotnet run --project src/OptimaFY.CaseEngine  --urls http://localhost:5081
 ./scripts/smoke.sh                                    # full lifecycle
-dotnet test tests/OptimaFY.Tests                      # 208 tests
+dotnet test tests/OptimaFY.Tests                      # 242 tests
 ```
 
 ## Documentation
@@ -42,6 +42,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 | [Roadmap](docs/wiki/10-Roadmap-and-Known-Gaps.md) | Migrations, live adapters, observability |
 | [Deployment](docs/wiki/11-Deployment.md) | Deployment note and the step-by-step guide for a deployment engineer |
 | [Target architecture and gap analysis](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md) | Approved target architecture, compliance against the eight decisions, debt register, phased roadmap |
+| [OptimumCore](docs/wiki/13-OptimumCore.md) | Roles and permissions as data, the five-level hierarchy, caseload, audit trail, migrations |
 
 ## Repository layout
 
@@ -101,7 +102,7 @@ reviewable copy — if the two disagree, the Mermaid version is the one that get
 
 ## Status
 
-- Build clean, 208 tests passing.
+- Build clean, 242 tests passing.
 - Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
   see the roadmap.
 - One **shared** `OptimaFY` database, which is also the operational data store, is the approved target

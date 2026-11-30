@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 208 tests, all green
+dotnet test tests/OptimaFY.Tests          # 242 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -28,6 +28,12 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Workflow timeline | `Workflows/WorkflowTimelineTests` | Padded calendar delays stay inside the BRD working-day window |
 | Registration | `Workflows/WorkflowRegistrationTests`, `Messaging/MessageBusRegistrationTests` | Elsa on/off descriptors; in-process bus selection and its startup notice |
 | Identity bootstrap | `OptimumCore/AccessBootstrapTests` | One administrator for an empty roster, nothing when the roster is populated, `Enabled=false` respected |
+| Role catalogue | `OptimumCore/RoleCatalogTests` | Seeded roles and permissions, admin holds every grant, admin bundle immutable, unknown permission rejected, widened bundle reaches the token |
+| Organisation hierarchy | `OptimumCore/OrgUnitHierarchyTests` | One root, levels derived from the parent, level five is a leaf, unique codes, active-parent rule, subtree re-pathing on a move, cycle and cross-level moves refused |
+| Organisation lifecycle | `OptimumCore/OrgUnitLifecycleTests` | Deactivation blocked by active children/members, reactivation needs an active parent, leader must be a member, member and child counts |
+| Roster | `OptimumCore/UserAdminTests` | `UserRoles` rows beside `RolesCsv`, machine roles refused, paging/search/role/unit filters, duplicate email conflict, leader deactivation blocked, membership audit |
+| Caseload | `OptimumCore/CaseloadTrackerTests` | Assignment opens, reassignment moves, finalisation closes, unknown agent ids ignored, full recount repairs counters |
+| Permission claims | `OptimumCore/TokenPermissionTests` | Admin token carries every permission, a validation agent only its bundle, a widened bundle reaches the next token |
 
 `CaseServiceTests` deserves a note: it runs the real `CaseDbContext` model on the in-memory provider,
 so it doubles as an aggregate-mapping test — owned spoke checks, enum conversions and outbox enqueue

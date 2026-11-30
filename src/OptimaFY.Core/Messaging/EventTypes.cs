@@ -98,4 +98,7 @@ public static class ConsumerGroups
     public const string Sla = "fy-sla";
     public const string Notification = "fy-notification";
     public const string Identity = "fy-identity";
+
+    /// <summary>OptimumCore's caseload ledger follows the case lifecycle.</summary>
+    public const string Core = "fy-core";
 }

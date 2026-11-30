@@ -451,8 +451,26 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 | GET | `/api/agents/` | BusinessUser | List (`?role=`, `?includeInactive=`) |
 | POST | `/api/agents/{agentId}/deactivate` | Administrator | Deactivate |
 | GET | `/api/agents/next?role=` | InternalService | Lowest open caseload, used for auto-assignment |
+| POST | `/api/core/users` | `users.write` | Register or upsert a user (employee code is the key) |
+| GET | `/api/core/users` | `users.read` | Paged roster (`?search=&role=&orgUnitId=&includeInactive=&page=&pageSize=`) |
+| GET | `/api/core/users/{id}` | `users.read` | One user |
+| POST | `/api/core/users/{id}/deactivate` | `users.deactivate` | Deactivate (refused while leading a unit) |
+| PUT | `/api/core/users/{id}/org-unit` | `users.write` | Set or clear the membership |
+| GET | `/api/core/roles` | `roles.read` | Roles with their permission bundles |
+| PUT | `/api/core/roles/{code}` | `roles.write` | Create a role or replace its bundle |
+| GET | `/api/core/permissions` | `roles.read` | Permission vocabulary |
+| GET | `/api/core/org-units` | `org.read` | Paged (`?parentId=&level=&search=&includeInactive=`) |
+| GET | `/api/core/org-units/{id}` | `org.read` | One unit with member and child counts |
+| POST | `/api/core/org-units` | `org.write` | Create a child unit |
+| PUT | `/api/core/org-units/{id}` | `org.write` | Rename and/or set the leader |
+| POST | `/api/core/org-units/{id}/move` | `org.write` | Re-parent; descendant paths follow |
+| POST | `/api/core/org-units/{id}/deactivate` · `/activate` | `org.write` | Lifecycle |
+| GET | `/api/core/audit` | `audit.read` | Paged audit trail (`?entityType=&entityId=&action=`) |
 
-Token responses carry `accessToken`, `tokenType`, `expiresAt`, `subject` and `roles`. OptimumCore
+Token responses carry `accessToken`, `tokenType`, `expiresAt`, `subject` and `roles`, plus one
+`permission` claim per grant the roles resolve to (see [OptimumCore](13-OptimumCore)). The `/api/core/*`
+routes require a permission rather than a role; `/api/auth/*` and `/api/agents*` keep their original
+contracts. OptimumCore
 signs with `Jwt:SigningKey` (HS256, key ≥ 32 bytes); every other host validates with the same settings,
 so there is no introspection round trip on the hot path.
 

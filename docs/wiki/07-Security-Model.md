@@ -40,6 +40,16 @@ first, so a multi-role token behaves predictably.
 | `policy.quality-assurance` | `imt_agent`, `team_leader` or `admin` |
 | `policy.administrator` | `admin` |
 
+### Permission policies
+
+OptimumCore stores role-to-permission grants as data and puts one `permission` claim per grant in the
+token. `AddOptimaFyAuthentication` registers a `policy.permission.{code}` policy for every code in
+`Permissions.All`, and endpoints require it with `.RequirePermission(Permissions.UsersRead)`. The check
+is a claim lookup — no database round trip — and the `admin` role passes every permission policy.
+Role policies above stay in place for the case workflow; the two vocabularies are additive, so a
+`validation_agent` token can satisfy `policy.validation-agent` and, separately, `users.read`.
+See [OptimumCore](13-OptimumCore) for the catalogue and the seeded bundles.
+
 Policies do not replace the state machine: a valid `validation_agent` token can still be refused by
 `CaseStateMachine.Validate` if the actor is wrong for that stage or the case has no owner. Transport
 authorisation and business authorisation are separate checks on purpose.
@@ -51,6 +61,7 @@ authorisation and business authorisation are separate checks on purpose.
   "sub": "<agent or applicant id>",
   "name": "Katherine Johnson",
   "role": ["validation_agent"],
+  "permission": ["org.read", "users.read"],
   "actor": "ValidationAgent",
   "branch": "Riyadh",
   "iss": "optima-fy-identity",

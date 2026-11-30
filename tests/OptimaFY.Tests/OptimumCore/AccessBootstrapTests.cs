@@ -28,6 +28,10 @@ public sealed class AccessBootstrapTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton<ISystemClock>(new FixedSystemClock(Now));
+        services.AddSingleton<ICurrentUser>(TestCurrentUser.Administrator);
+        services.AddScoped<UserAuditLog>();
+        services.AddScoped<OrgUnitService>();
 
         return services.BuildServiceProvider();
     }

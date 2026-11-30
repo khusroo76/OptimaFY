@@ -9,4 +9,11 @@ public sealed class DatabaseOptions
     public const string SectionName = "Database";
 
     public bool EnsureCreated { get; set; } = true;
+
+    /// <summary>
+    /// Apply the assembly's EF migrations on startup. Takes precedence over
+    /// <see cref="EnsureCreated"/>, which never alters an existing database and therefore cannot
+    /// deliver a schema change. OptimumCore runs this way from its first release.
+    /// </summary>
+    public bool Migrate { get; set; }
 }
