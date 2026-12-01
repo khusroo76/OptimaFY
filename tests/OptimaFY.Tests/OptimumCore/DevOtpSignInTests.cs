@@ -84,6 +84,20 @@ public sealed class DevOtpSignInTests
     }
 
     [Fact]
+    public async Task A_user_type_without_a_password_flow_answers_not_implemented_even_with_isDev()
+    {
+        // Flag off on purpose: a PRO cannot sign in at all, so "not built" is the useful answer and the
+        // dev-flag 403 must not mask it.
+        await using var harness = await OptimumCoreHarness.CreateAsync();
+
+        var result = await SignInAsync(harness,
+            new LoginRequest("Pro", "PRO-1001", "Optima#2026-dev", IsDev: 1));
+
+        Assert.Equal(ErrorCodes.NotImplemented, result.Error!.Code);
+        Assert.Equal(501, ErrorCodes.ToStatusCode(result.Error.Code));
+    }
+
+    [Fact]
     public async Task With_the_host_flag_isDev_echoes_a_real_single_use_challenge()
     {
         await using var harness = await OptimumCoreHarness.CreateAsync(authOptions: DevEnabled);

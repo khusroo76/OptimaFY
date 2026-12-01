@@ -124,6 +124,15 @@ public sealed class PasswordSignIn
             return Validation("password", "A password is required.");
         }
 
+        // A user type with no password flow answers first: the dev flag is irrelevant to a principal
+        // who cannot sign in at all, and "not built" is the more useful answer than "a setting is off".
+        if (userType != UserType.Internal)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
+                $"{userType} sign-in ships with the OTP challenge, which is not built yet. "
+                + "Use POST /api/auth/applicant-token for applicants until it lands.");
+        }
+
         // The dev echo is decided before any credential work: a host that does not expose codes must
         // not pay for a hash just to say no, and the answer must not depend on whether the password
         // happened to be right.
@@ -134,13 +143,6 @@ public sealed class PasswordSignIn
             return Result<SignInResult>.Fail(ErrorCodes.DevOtpNotEnabled,
                 "This host does not return one-time codes. Set OptimumCore:Auth:AllowDevOtpResponse "
                 + "to true on a development host and send isDev: 1 again.");
-        }
-
-        if (userType != UserType.Internal)
-        {
-            return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
-                $"{userType} sign-in ships with the OTP challenge, which is not built yet. "
-                + "Use POST /api/auth/applicant-token for applicants until it lands.");
         }
 
         var credential = await _credentials.FindAsync(userType, request.Identifier, cancellationToken);
