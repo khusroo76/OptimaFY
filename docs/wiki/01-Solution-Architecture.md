@@ -97,7 +97,7 @@ over Kafka. Second, `InsuffEngine` both publishes to and consumes from the notif
 | `OptimaFY.InsuffEngine` | 5083 | `/api/insufficiencies`, `/api/insufficiency-sla-profiles` | `OptimaFY_InsuffEngine` | `fy.case.events`, `fy.notification.events` | `fy.insuff.events`, `fy.notification.commands` |
 | `OptimaFY.CaseSlaEngine` | 5084 | `/api/sla` | `OptimaFY_CaseSlaEngine` | `fy.case.events` | `fy.sla.events` |
 | `OptimaFY.NotificationEngine` | 5085 | `/api/notifications`, `/api/notification-templates` | `OptimaFY_NotificationEngine` | `fy.notification.commands` | `fy.notification.events` |
-| `OptimaFY.OptimumCore` | 5087 | `/api/auth`, `/api/agents`, `/api/core/{users,roles,permissions,org-units,audit}`, `/api/v1/core/auth` | `OptimaFY_OptimumCore` | `fy.case.events` | `fy.identity.events` |
+| `OptimaFY.OptimumCore` | 5087 | `/api/auth`, `/api/agents`, `/api/core/{users,roles,permissions,org-units,audit}`, `/api/v1/core/{auth,users,roles,permissions,audit}` | `OptimaFY_OptimumCore` | `fy.case.events` | `fy.identity.events` |
 
 Gateway is the only host with no database and no consumer. It authenticates and forwards; it owns no
 domain state, so it can be restarted without losing anything. Its nine route prefixes live in
@@ -105,8 +105,10 @@ domain state, so it can be restarted without losing anything. Its nine route pre
 `case-insufficiencies`, `case-sla`, `notifications`, `auth`, `agents`, `core`, `v1` — and each one names a
 cluster whose destination address is in the same file. Two prefixes a service *does* serve are absent
 from that table, so they are reachable service-direct only: `/api/notification-templates` (5085) and
-`/api/insufficiency-sla-profiles` (5083). `v1` covers sign-in only (`/api/v1/core/auth/login`); the rest of
-the planned v1 surface is not mapped, so those paths answer 404 from the host.
+`/api/insufficiency-sla-profiles` (5083). `v1` carries the whole signed-in surface the SPA uses —
+`/api/v1/core/auth` (sign-in, the second step, the password policy), `/api/v1/core/users`,
+`/api/v1/core/roles`, `/api/v1/core/permissions` and `/api/v1/core/audit` — and forwards to the same
+cluster as `/api/core`, so a screen can move to the v1 envelope without a second host.
 
 
 Background work inside the hosts — these are `IHostedService`s, not separate processes:
@@ -340,13 +342,13 @@ graph TB
         R1["/health/live and /health/ready"]
         R2["/swagger/v1/swagger.json"]
         R3["/gateway/routes"]
-        R4["/api/v1/core/auth/login,<br/>/api/auth/applicant-token"]
+        R4["/api/v1/core/auth/<br/>(login, verify-otp, password-policy),<br/>/api/auth/applicant-token"]
     end
     subgraph user["Bearer JWT - any signed-in principal"]
-        R5["/api/cases, /api/spokes, /api/sla,<br/>/api/notifications, /api/core/roles"]
+        R5["/api/cases, /api/spokes, /api/sla,<br/>/api/notifications, /api/core/roles,<br/>/api/v1/core/roles"]
     end
     subgraph perm["Bearer JWT + permission claim"]
-        R6["/api/core/users, /api/core/org-units,<br/>/api/core/audit, /api/agents"]
+        R6["/api/core/users, /api/core/org-units,<br/>/api/core/audit, /api/agents,<br/>/api/v1/core/users, /api/v1/core/audit"]
     end
     subgraph internal["X-Internal-Api-Key"]
         R7["/internal/cases/{id}/spokes/{spoke}/result"]

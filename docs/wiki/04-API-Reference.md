@@ -1161,8 +1161,9 @@ SMS template. Transports are simulated: `SimulatedNotificationSender` logs the m
 `isDev` is a hint, not an authority: send `1` and the host returns the code it just issued, for a front end
 being wired up against a host with no SMS gateway. Anything else (or omitting it) is an ordinary sign-in.
 The code is a **real** challenge — six digits from the cryptographic RNG, stored only as a salted SHA-256
-hash in `CoreOtpChallenges`, single use, `OptimumCore:Auth:Otp:ExpirySeconds` seconds of life (default 300)
-and `OtpMaxAttempts` wrong tries (default 5) before it burns.
+hash in `CoreOtpChallenges`, single use, `OptimumCore:Auth:OtpExpirySeconds` seconds of life (default 300)
+and `OtpMaxAttempts` wrong tries (default 5) before it burns. It is `int?` on the request, so only `1`
+opts in — `true` is a `validation_failed` rather than a silent opt-in.
 
 ```json
 POST /api/v1/core/auth/login
@@ -1191,7 +1192,10 @@ POST /api/v1/core/auth/verify-otp
 `verify-otp` answers the same envelope **without** `otp`; `otp` is omitted (not `null`) on every response
 that has no code to hand back, so an ordinary sign-in cannot be mistaken for a second factor. The token is
 minted by the password step in both cases — the challenge is the second step of the flow, not a substitute
-for the first.
+for the first. Read that as the current state, not the target: because step 1 already returned a usable
+token, a client that skips `verify-otp` still signs in. Making the code a **gate** (step 1 returns a
+challenge, step 2 returns the token) needs a delivery channel first and is
+[roadmap item 12](10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it).
 
 ```json
 { "id": "…", "employeeCode": "EMP-1001", "email": "katherine@example.com",
@@ -1289,7 +1293,7 @@ so the policy is always evaluated by the owning engine.
 | Situation | Code · HTTP | Message |
 |---|---|---|
 | `login` with an unknown identifier **or** a wrong password | `invalid_credentials` · **401** | `The identifier or password is incorrect.` — the same code and message either way, so the form cannot enumerate staff |
-| `login` with the right password but a deactivated agent | `account_inactive` · 403 | `This account is deactivated. Contact an administrator.` |
+| `login` on a deactivated agent | `account_inactive` · 403 | `This account is deactivated. Contact an administrator.` — the account state is checked **before** the password, so a disabled employee never reaches the hash |
 | `login` after 5 consecutive failures (`MaxFailedAttempts`) | `account_locked` · 403 | `Too many failed sign-in attempts. Try again after …` |
 | `login` without `userType`, or with an unknown one | `validation_failed` · 400 | `errors: [{ "field": "userType", "code": "validation_failed", "message": "A user type is required: Internal, Pro or Applicant." }]` |
 | `login` with `userType: Pro` or `Applicant` | `not_implemented` · **501** | `… sign-in ships with the OTP challenge, which is not built yet. …` |

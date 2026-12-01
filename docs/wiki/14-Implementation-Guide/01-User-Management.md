@@ -41,6 +41,11 @@ keeps returning to:
 > **OTP is required when `userType` is `Pro` or `Applicant`, or when a staff member holds the `admin`
 > role. Internal staff never see an OTP screen.**
 
+> **That is the target rule, not the shipped behaviour.** In this build the code is *issued* on request
+> (`isDev: 1`) and redeemable through `verify-otp`, but the password step already returns a working token,
+> so the OTP is demonstrable rather than enforced — see
+> [roadmap 12](../10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it).
+
 There is no `reportingToUserId` anywhere, and no manager column. The reporting line **is** the
 organisation tree: a user's manager is the `leaderAgentId` of the unit the user belongs to. Read it from
 `GET /api/core/org-units`, and set it with `PUT /api/core/org-units/{unitId}` — see
@@ -256,6 +261,11 @@ a client; it is read from the staff member's role bundle.
 with the flag off and the answer is **403 `dev_otp_not_enabled`**, naming the setting, rather than a token with
 a field the caller was not supposed to see.
 
+The two refusals have a deliberate order: **501 wins over 403**. A `Pro`/`Applicant` body answers
+`not_implemented` even when it also carries `isDev: 1` on a host whose flag is off — a principal who cannot
+sign in at all should be told the flow is missing, not that a setting needs flipping. The checks therefore
+run: shape → user type → capability → configuration → credential.
+
 ```http
 POST /api/v1/core/auth/login
 Content-Type: application/json
@@ -336,8 +346,9 @@ A wrong identifier and a wrong password answer **identically**, on purpose:
 ```
 
 Message and code stay the same whether the code exists or not, so the sign-in form cannot be used to
-enumerate staff. **403 `account_inactive`** is only reached *after* a correct password, which is why it is
-allowed to be specific. A body that omits `userType` is **400 `validation_failed`** with field `userType`.
+enumerate staff. **403 `account_inactive`** is decided *before* the password is compared — the account state
+is checked first, so a deactivated principal never reaches the hash — which is why that answer is allowed to
+name the state. A body that omits `userType` is **400 `validation_failed`** with field `userType`.
 
 ### `POST /api/v1/core/auth/verify-otp` — the second factor (implemented for staff)
 
@@ -1677,12 +1688,19 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 
 | HTTP | Code | When |
 |---|---|---|
-| 400 | `validation_failed` | A field failed: `validationErrors[]` names it (`EmployeeCode`, `Email`, `Roles`, `Permissions`, …) |
+| 400 | `validation_failed` | A field failed: `validationErrors[]` names it (`employeeCode`, `email`, `roleCodes`, `gender`, `userType`, `identifier`, `password`, `newPassword`, `orgUnitId`, …) |
+| 401 | `invalid_credentials` | Wrong identifier **or** wrong password — one message for both, and the unknown-identifier path still runs a hash against a decoy, so the timing matches too |
+| 403 | `account_inactive` | A deactivated principal. `IsActive` is decided **before** the password, so a disabled employee learns nothing about their password |
+| 403 | `account_locked` | `FailedAttempts ≥ MaxFailedAttempts`; the message carries `LockedUntil`. Also decided before the hash |
+| 403 | `dev_otp_not_enabled` | `isDev: 1` on a host whose `AllowDevOtpResponse` is off — named so an operator can find the setting |
+| 501 | `not_implemented` | `userType: Pro` / `Applicant` on `login`. **Checked before the `isDev` gate**, so a flow that does not exist is never reported as a setting that is off |
+| 400 | `otp_invalid`, `otp_expired`, `otp_already_used` | `verify-otp`: unknown challenge id **or** wrong code (one answer for both), past `OtpExpirySeconds`, already redeemed |
+| 429 | `otp_attempts_exceeded` | `verify-otp` after `OtpMaxAttempts` wrong codes — a throttle, so the challenge is burned |
 | 404 | `user_not_found` | Unknown user id |
-| 404 | `not_found` | An employee code that never existed (sign-in), or an unknown agent id |
-| 403 | `forbidden` | Signing in with a deactivated employee code |
-| 404 | `role_not_found`, `org_unit_not_found` | Unknown user role / org unit id (role editing is an upsert, so it does not raise `role_not_found`) |
-| 409 | `conflict` | Duplicate email, or deactivating twice |
+| 404 | `not_found`, `role_not_found`, `org_unit_not_found` | An unknown agent id, role code or org unit (role editing is an upsert, so it does not raise `role_not_found`) |
+| 409 | `conflict` | Duplicate email on the v0 upsert, or deactivating/activating twice |
+| 409 | `duplicate_employee_code`, `duplicate_email` | A v1 create that would collide — the reason `POST /api/v1/core/users` is create-only |
+| 409 | `cannot_deactivate_self`, `last_super_admin` | The deactivation would leave nobody able to administer |
 | 409 | `user_leads_org_unit` | Deactivation blocked: the user leads a unit |
 | 409 | `role_immutable` | Editing `admin` / `internal` — their grants are code, not data |
 | 409 | `org_unit_code_exists`, `org_unit_cycle`, `org_unit_has_children`, `org_unit_has_members`, `org_unit_inactive`, `org_unit_leader_not_member`, `org_unit_root_exists` | The hierarchy rules (H1–H13) refusing the change |
@@ -1692,16 +1710,11 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 
 | HTTP | Code | When |
 |---|---|---|
-| 401 | `invalid_credentials` | Wrong identifier **or** wrong password — one message for both, so the form cannot enumerate staff |
-| 403 | `account_inactive` | Correct password on a deactivated principal; reached only after the password check |
-| 401 | `token_revoked` | The `jti` is in `CoreTokenDenylist` (logout, password change, deactivation) |
-| 409 | `duplicate_employee_code`, `duplicate_pro_code` | Uniqueness on the v1 create routes |
-| 409 | `duplicate_email` | The address belongs to another principal, staff or PRO |
-| 409 | `cannot_deactivate_self`, `last_super_admin` | The deactivation would leave nobody able to administer |
-| 400 | `invalid_role` | The picker sent a role code that is unknown or inactive |
-| 400 | `password_too_short`, `password_needs_digit`, `password_needs_special`, `password_reused` | One entry per unmet policy rule |
-| 400 | `otp_invalid`, `otp_expired`, `otp_already_used` | The second factor did not pass |
-| 429 | `otp_attempts_exceeded`, `otp_resend_too_soon`, `sign_in_rate_limited` | Throttles |
+| 401 | `token_revoked` | The `jti` is in `CoreTokenDenylist` (logout, password change, deactivation) — needs the session step ([roadmap 11](../10-Roadmap-and-Known-Gaps#11-sign-in-has-no-session-step)) |
+| 409 | `duplicate_pro_code` | Uniqueness on the PRO create route, once a `Pros` projection and `/api/v1/core/pros` exist |
+| 400 | `invalid_role` | The picker sent a role code that is unknown or inactive (today an unknown role answers `validation_failed` on `roleCodes`) |
+| 400 | `password_too_short`, `password_needs_digit`, `password_needs_special`, `password_reused` | One entry per unmet policy rule. Today the policy is a single length rule and answers `validation_failed` on `newPassword` |
+| 429 | `otp_resend_too_soon`, `sign_in_rate_limited` | Throttles beyond the per-challenge attempt cap — the challenge burns, but the *route* is not rate-limited yet |
 
 ## React notes
 

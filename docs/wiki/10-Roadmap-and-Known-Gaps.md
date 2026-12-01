@@ -151,6 +151,37 @@ static, code-first activities; moving both means publishing the agreement (or th
 escalation workflow takes its delay from the insufficiency's `NextAttemptDueAt` instead of the fixed
 plan.
 
+## 11. Sign-in has no session step
+
+**Now:** `POST /api/v1/core/auth/login` mints a 480-minute bearer token and nothing else — no refresh
+token, no `CoreUserSessions` row, no `jti` denylist. Deactivating a user or resetting their password stops
+the *next* sign-in, not the token already in flight: it stays valid until `exp`.
+
+**Why it was left:** revocation only means something once **every** host consults the same list, and that
+is a change in the shared JWT validation in `OptimaFY.Core/Security`, not in OptimumCore alone. Half of it
+would be worse than none: an operator would believe a deactivation had landed.
+
+**Done when:** `CoreUserSessions` holds one row per sign-in (refresh-token hash, `createdAt`,
+`revokedAtUtc`, `jti`), `POST /api/v1/core/auth/refresh` rotates it, and `logout`, a password change and a
+deactivation write the `jti` to `CoreTokenDenylist`, which the shared validation consults — so a revoked
+token answers **401 `token_revoked`** on every engine, not just the one that issued it.
+
+## 12. The second factor is issued but not required, and nothing delivers it
+
+**Now:** `isDev: 1` on a dev host returns a real single-use code and `POST /api/v1/core/auth/verify-otp`
+redeems it for a second token — but the password step has *already* returned a usable token, so a client
+that ignores `data.otp` signs in anyway. There is no SMS or email template for a sign-in code, and `Pro`
+sign-in answers **501 `not_implemented`**.
+
+**Why it was left:** making the code a gate changes the sign-in contract the SPA is being built against
+(step 1 returns a challenge, not a token), and that needs a delivery channel first — a code the user
+cannot receive is worse than no second factor.
+
+**Done when:** step 1 answers `{ challengeId, expiresInSeconds, deliveryHint }` and no token, a
+NotificationEngine template delivers the code on the user's channel, step 2 returns the token, `Pro` and
+`Applicant` sign in through the same two steps off a `Pros` projection, and `AllowDevOtpResponse` is off
+everywhere except a throwaway demo.
+
 ## Priority order
 
 The order that matters is the phased roadmap in
@@ -162,6 +193,8 @@ this list only maps today's items onto it:
 | 1. EF migrations | **R1** — first, because it blocks any real deployment |
 | 4. End-to-end automation | **R2** — the pipeline and the integration test project |
 | 7. First-run credentials, 8. Gateway hardening | **R3** |
+| 11. Sign-in has no session step | **R3** — token revocation is part of hardening, not a later feature |
+| 12. The second factor | **R3** for the contract, then **R5** for the code's delivery channel |
 | 6. Observability | **R4** |
 | 3. Channel adapters (email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |
 | 2. Elsa runtime, 3a. QA handover consumer | **R7** |

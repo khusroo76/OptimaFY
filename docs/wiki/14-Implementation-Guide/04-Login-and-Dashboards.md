@@ -46,9 +46,34 @@ else mints a token. `POST /api/auth/agent-token` is the old code-only route and 
 host turns `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` back on — do not ship a form against it.
 
 Applicants use `POST /api/auth/applicant-token` with `{ "externalId", "email", "fullName" }` and receive
-`roles: ["applicant"]` with no permissions; `Pro`/`Applicant` through the password route answer
-**501 `not_implemented`** until the OTP challenge lands, so build the two-step (password → OTP) layout
-behind a flag rather than against a live endpoint.
+`roles: ["applicant"]` with no permissions. `Pro`/`Applicant` through the password route answer
+**501 `not_implemented`** — that answer comes back before the `isDev` gate, so a caller is told the flow is
+missing rather than that a host setting is off.
+
+### The second step (optional in this build)
+
+`POST /api/v1/core/auth/verify-otp` is live: send `{ "challengeId", "otp" }` and it answers with the same
+`data` shape as the password step. The challenge exists only on a host that lets the sign-in echo it:
+
+```http
+POST /api/v1/core/auth/login
+{ "userType": "Internal", "identifier": "EMP-3001", "password": "Str0ng!Passphrase", "isDev": 1 }
+```
+
+```json
+"data": {
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "otp": { "challengeId": "otp_dfcbed61", "code": "659057", "expiresAt": "2026-12-01T09:05:00+00:00", "expiresInSeconds": 300 }
+}
+```
+
+Build the SPA as two screens — identifier/password, then the code — because that is the eventual shape.
+Two warnings for the wiring: `data.otp` is **absent** (not `null`) unless the caller sent `isDev: 1` *and*
+the host sets `OptimumCore:Auth:AllowDevOtpResponse` (off by default, 403 `dev_otp_not_enabled` otherwise);
+and the password step already returned a usable token, so skipping the second screen still signs a user in.
+The code is a real single-use challenge — hashed, 300 s, five attempts — but it is not yet a gate
+([Security](07-Security-Model#the-isdev-echo--and-what-it-is-not),
+[Roadmap](10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it)).
 
 ### What the token tells the SPA
 

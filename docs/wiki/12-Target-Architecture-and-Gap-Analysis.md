@@ -239,8 +239,8 @@ container pods depending on load.
 | Messaging | Confluent.Kafka 2.16.0, `KafkaEventBus`, `KafkaConsumerBase`, transactional outbox + inbox; in-memory bus fallback | `OptimaFY.Core/Messaging` |
 | Workflow | Elsa 3.10.2 (`Elsa`, `.Http`, `.Scheduling`, `.Workflows.Api`, `.Persistence.EFCore.SqlServer`), optional behind `Workflows:Enabled` | `WorkflowExtensions` |
 | Gateway | YARP 2.3.0, config-driven routes and clusters, `/gateway/routes` introspection | `OptimaFY.Gateway` |
-| Security | HS256 JWT issued by OptimumCore, policy-based authorization, internal API key handler, HMAC webhook signature | `OptimaFY.Core/Security` |
-| Tests | xUnit 2.9.3 + EF Core InMemory provider, 242 tests in 10 folders | `tests/OptimaFY.Tests` |
+| Security | HS256 JWT issued by OptimumCore, PBKDF2 password sign-in with lockout and a single-use OTP challenge, policy-based authorization, internal API key handler | `OptimaFY.Core/Security`, `OptimaFY.OptimumCore/Application` |
+| Tests | xUnit 2.9.3 + EF Core InMemory provider, 295 tests in 10 folders | `tests/OptimaFY.Tests` |
 | Local infrastructure | `docker-compose.yml` — SQL Server 2022 (14334), Kafka 3.9.1 KRaft (29092), Kafka UI (8090) | `docker-compose.yml` |
 | Tooling | `scripts/dev-up.sh` (picks the arm64 overlay on Apple Silicon), `scripts/smoke.sh` (lifecycle against real SQL) | `scripts/` |
 
@@ -331,7 +331,12 @@ Ordered by what breaks first in production, not by effort.
 | T23 | ~~`case.status-changed` carries `CaseId, From, To, Status, PortalStatus, ChangedAt` — no `ReferenceNumber`, `CustomerId` or applicant identity~~ | **Withdrawn 2026-11-29.** The reader of the event is now `OptimaQB`, which retrieves reference and customer from the ODS views (step 4 of Flow A), so the event no longer has to carry identity for the client path. Enriching the payload was a prerequisite of the *old* design, where a third-party consumer had no ODS access | `CaseEventPayloads.CaseStatusChangedPayload`, raised in `CaseFile.MoveTo`; `case.submitted` carries `ReferenceNumber` and `ApplicantId` | None — the payload stays as it is. If a future consumer ever needs identity without ODS access, that is a new debt row and a new event version, not a silent widening of this one |
 | T24 | No outbound webhook adapter: the `OptimaWH` push exists as three event constants and nothing else — no HTTP client, no idempotency key, no retry policy, no delivery ledger | A 20-second `OptimaWH` outage silently loses a client notification; a retry re-sends an update whose acceptance nobody recorded; "did client X ever get told?" can only be answered by grepping logs | `EventTypes.IntegrationWhPushRequested` / `-WhPushed` / `-WhFailed` have no publisher and no handler; the one host that held an outbound HTTP client (`IntegrationEngine`'s `CsgGateway`) was deleted in C0 and nothing replaced it; no `WebhookDeliveries` table exists | R14 — `OptimaQB` host, `HttpClient` + resilience pipeline, idempotency key, `WebhookDeliveries` ledger, DLQ and replay |
 
-T2–T5 are one afternoon of work each and they are the ones an auditor will ask about first. T1 and T21
+| T25 | Sign-in has no session step: a token is self-contained for 480 minutes, with no refresh row and no `jti` denylist | Deactivating a user, resetting their password or removing a role does not revoke the token already in their browser — it stays valid until `exp`, on every host, because nothing consults a list | no `CoreUserSessions`, no `CoreTokenDenylist`, `TokenService.Issue` writes no `jti`; deactivation only touches `CoreCredentials`/`Agents.IsActive` | R3 — a session row per sign-in, a `jti` denylist written by deactivate/password-change/logout, and the check inside the shared JWT validation so all seven hosts honour it |
+| T26 | `OptimumCore:Auth:AllowDevOtpResponse` ships as `true` in the development `appsettings.json`, and the one-time code is issued *after* a successful password sign-in rather than in place of it | A host deployed with the development file lets any caller read a live one-time code out of the sign-in response — and even with the flag off, the code is decorative because the password step already returned a working token | `AuthOptions.AllowDevOtpResponse`, `PasswordSignIn.SignInAsync`, `appsettings.json`; `verify-otp` is the only consumer of a challenge | R3 — `false` everywhere but a demo (it is in the go-live checklist), and step 1 returns a challenge instead of a token once a delivery channel exists ([Roadmap](10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it)) |
+
+T2–T5 are one afternoon of work each and they are the ones an auditor will ask about first. T25 and T26
+join them: "we deactivated the user" and "sign-in needs a second factor" are both claims a reviewer will
+test by asking an ex-employee to keep using their browser tab. T1 and T21
 are the pair that gates everything else: **no consolidation and no first schema change is safe until
 both are closed**, and both are R1. T22 and T24 are the client-path pair: the store is new and the
 egress does not exist, so neither can be deferred past the first integrated client — and T24 is the one
@@ -595,7 +600,7 @@ Recorded so the next reviewer does not relitigate them:
 
 Rules for every phase:
 
-- The build and the 242 tests stay green at the end of the increment, or the increment is not done.
+- The build and the 295 tests stay green at the end of the increment, or the increment is not done.
 - A phase is finished when its exit criterion is **observable in a running environment**, not when the
   code merges.
 - No phase silently changes an API or event contract; a contract change ships with the consumer that

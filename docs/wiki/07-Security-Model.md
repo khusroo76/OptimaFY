@@ -14,6 +14,70 @@ The internal key handler issues a principal with the `internal` role, so interna
 (`Policies.InternalService`) can never be reached with a user token that happens to be valid, and
 vice versa.
 
+## Credentials and sign-in
+
+`POST /api/v1/core/auth/login` is the only route that turns an identifier plus a verified password into a
+token. The credential is a row in `CoreCredentials`, one per principal, unique inside its own `userType`
+namespace, and the clear text is never stored anywhere:
+
+```
+pbkdf2-sha256$210000$<base64 16-byte salt>$<base64 32-byte hash>
+```
+
+`PasswordHasher` derives with `Rfc2898DeriveBytes` (no third-party dependency) and compares in constant
+time. The format is self-describing, so raising the work factor is a code change plus a rehash on the
+next sign-in, not a migration. `FailedAttempts`, `LockedUntilUtc` and `LastSignInAt` are the bookkeeping;
+`firstLoginRequired` on the roster is **derived** from `LastSignInAt is null`, never stored.
+
+| Rule | Why |
+|---|---|
+| An unknown identifier and a wrong password both answer **`invalid_credentials`** (401) | A distinguishable answer is a roster oracle. The unknown path still verifies against a decoy hash, so it costs the same time as a wrong password |
+| Five consecutive failures lock the account for 15 minutes (`MaxFailedAttempts`, `LockoutDuration`) | `account_locked` (403) is decided **before** the hash is compared, so a locked account is not a password oracle either |
+| A deactivated user answers `account_inactive` | `IsActive` is checked before the password, so a wrong password on a disabled account is indistinguishable from a right one. The trade-off is deliberate: the account's state is observable to anyone who knows the identifier, which is the smaller leak |
+| A stale hash is upgraded on a successful sign-in | The work factor moves forward without invalidating existing rows |
+| Claims come from the roster and the role catalogue, never from the request body | A caller cannot widen its own permission bundle by signing in |
+
+`GET /api/v1/core/auth/password-policy` publishes the minimum length (`MinPasswordLength`, floor 8,
+default 10) so the form and the server cannot disagree; `PasswordPolicy.Validate` is the one place a
+password is judged, so registration, an administrator reset and the bootstrap all apply the same rule.
+
+### One-time codes
+
+The second factor is a real challenge in `CoreOtpChallenges`, not a placeholder:
+
+| Property | Value |
+|---|---|
+| Code | 6 digits from `RandomNumberGenerator` — never `Random`, never derived from the identifier |
+| Stored | `SHA-256(salt + code)` with a 16-byte per-challenge salt. The clear code leaves the process exactly once, in the response |
+| Lifetime | 300 s (`OtpExpirySeconds`, minimum 30 s) |
+| Attempts | 5 (`OtpMaxAttempts`), then **429 `otp_attempts_exceeded`** — a throttling answer, not a validation one |
+| Reuse | Single use: `ConsumedAtUtc` is stamped, and a second redemption answers **`otp_already_used`** (400) |
+| Re-issue | Issuing a code deletes **every** earlier challenge for that subject and purpose, so codes cannot be accumulated or replayed later |
+| Unknown challenge id | Answers `otp_invalid`, exactly like a wrong code — the endpoint cannot be probed for which challenges exist |
+
+`POST /api/v1/core/auth/verify-otp` redeems `{ "challengeId", "otp" }` for the token and re-checks that
+the subject is still active, so a code issued before a deactivation cannot resurrect the account.
+
+### The `isDev` echo — and what it is not
+
+`isDev: 1` in the sign-in body asks the host to return the code it just issued, as
+`data.otp = { challengeId, code, expiresAt, expiresInSeconds }`. It is an `int?` on the request record —
+only `1` opts in, so `true` is a validation error rather than a silent opt-in. It is a hint, not a switch:
+
+- It is gated by `OptimumCore:Auth:AllowDevOtpResponse`, **`false` by default** (the development
+  `appsettings.json` sets `true`). A host with the flag off answers **403 `dev_otp_not_enabled`** naming
+  the setting, and the check runs before any hashing — so the answer never depends on whether the
+  password happened to be right.
+- It changes **only** whether the caller may see the code. The challenge is generated, hashed, expired
+  and burned identically either way.
+- On an ordinary sign-in `data.otp` is **absent**, not `null`, so no response can be mistaken for a second
+  factor being delivered for free.
+
+> **The code is issued, not yet required.** The password step returns a usable token and *then* issues a
+> challenge, and `verify-otp` mints a second token for the same principal. Nothing rejects the first
+> token and no delivery channel exists, so two-step sign-in is demonstrable but not enforced — that gap is
+> [recorded in the roadmap](10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it).
+
 ## Roles
 
 | Role slug | BRD actor | Can |
@@ -100,6 +164,8 @@ ledger, not as a bare HMAC check.
 | `OptimumCore:Bootstrap` | seeds `EMP-1001` as admin | Disable once real admins exist |
 | `OptimumCore:Bootstrap:SeedPassword` | `OptimaFY#2026` — the seeded administrator's sign-in password | A secret from the vault, changed on first sign-in |
 | `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` | `false` | Keep `false`: an employee code is not a credential |
+| `OptimumCore:Auth:AllowDevOtpResponse` | `true` in the development `appsettings.json`, `false` in the options class | Keep `false` anywhere real: it decides whether a caller may read a one-time code out of the sign-in response |
+
 | `ConnectionStrings:*` | `sa` / `OptimaFY!2026` | A least-privilege login per database |
 
 None of these are safe defaults for anything but a local stack; they are grouped here so a code

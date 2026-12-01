@@ -18,7 +18,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | Section | Keys | Notes |
 |---|---|---|
 | `ConnectionStrings` | one entry per service (named after the host), `Workflows` when Elsa is on | SQL Server. The approved target is a single `OptimaFY` entry for every host (R1) — [§B4](12-Target-Architecture-and-Gap-Analysis#b4-database-organisation). `Workflows` is `OptimaWF_DB` (see [Workflows](06-Workflows-Elsa#where-the-engine-lives)) |
-| `Database` | `EnsureCreated` | Dev-only schema bootstrap; default `true` |
+| `Database` | `EnsureCreated`, `Migrate` | Dev-only schema bootstrap; default `true`. OptimumCore sets `EnsureCreated=false` + `Migrate=true`, so its EF migrations apply at start-up |
 | `Kafka` | `Enabled`, `BootstrapServers`, `ClientId`, `SchemaRegistryUrl` | `localhost:29092` locally |
 | `Messaging` | `UseInMemory`, `TopicPrefix` | `UseInMemory=true` implies the in-process bus |
 | `Outbox` | `Enabled`, `BatchSize`, `PollInterval`, `MaxAttempts` | See [Messaging](05-Messaging-and-Outbox) |
@@ -28,6 +28,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Sla` | `SweepInterval` | CaseSlaEngine background sweep, default `00:05:00` |
 | `Assignment` | `AutoAssign`, `DefaultAgentId` | Fallback owner when Identity has no candidate |
 | `Identity` | `BaseUrl`, `InternalApiKey`, `Bootstrap:*` | Roster client and first administrator |
+| `OptimumCore:Auth` | `AllowLegacyEmployeeCodeTokens`, `AllowApplicantExternalIdTokens`, `AllowDevOtpResponse`, `OtpExpirySeconds`, `OtpMaxAttempts`, `MaxFailedAttempts`, `LockoutDuration`, `MinPasswordLength` | Sign-in policy — see [Security](07-Security-Model#credentials-and-sign-in). `AllowDevOtpResponse` is `true` in the development file and must be `false` anywhere real |
 | `Workflows` | `Enabled`, `ConnectionStringName`, `Endpoints:*` | See [Workflows](06-Workflows-Elsa#where-the-engine-lives) |
 | `Insufficiency` | `SweepInterval`, `ResponseWindowWorkingDays`, band thresholds, `FollowUpChannels`, `EvidencePath`, `MaxEvidenceBytes`, `MaxEvidencePerAttempt`, `AllowedEvidenceTypes`, `EscalationRecipient`, `DefaultPageSize`, `MaxPageSize`, `MaxWorklistRows`, `DefaultAuditPageSize` | House default agreement, follow-up plan, evidence store, escalation and the worklist/audit paging caps (InsuffEngine) |
 
@@ -136,6 +137,13 @@ A shared environment is deployed from published output and a process supervisor;
 | A cross-service flow stops after one step | `Kafka:Enabled=false`: the in-process bus cannot reach the other service |
 | `401` on an internal endpoint | The key is not `InternalAuth:ApiKey`, or the endpoint requires a user role |
 | `403` with a valid token | The policy needs a different role, or the state machine refused the actor |
+| A user cannot sign in and the answer is **`account_locked`** | Five consecutive wrong passwords; the message carries `LockedUntil`. Wait out `LockoutDuration` (15 min) or clear it: `UPDATE CoreCredentials SET FailedAttempts = 0, LockedUntil = NULL WHERE Identifier = 'EMP-1001'` |
+| `401 invalid_credentials` for an account that certainly exists | The identifier must be the **employee code** for `Internal` (not the email, not the user id), and an unknown identifier answers exactly like a wrong password on purpose |
+| A password reset is refused | `PUT /api/v1/core/users/{id}/password` answers **403** for a deactivated account (reactivate it first) and **400** when the new password misses `PasswordPolicy` (`MinPasswordLength`, floor 8). The bootstrap's `SeedPassword` only seeds a credential when none exists, so a restart never undoes a reset |
+| `403 dev_otp_not_enabled` on a sign-in that sent `isDev: 1` | `OptimumCore:Auth:AllowDevOtpResponse` is `false` on that host, which is correct outside development. The flag is decided **before** any credential work, so the password was never even compared |
+| A sign-in response has no `otp` field | Expected: it is omitted (not `null`) unless `isDev: 1` is sent **and** the host allows it |
+| A code is refused as **`otp_already_used`** / **`otp_expired`** | Single use and 300 s are the contract (`OtpExpirySeconds`). Sign in again for a fresh challenge |
+| `CoreOtpChallenges` grows without bound | It should not: issuing a code deletes that principal's earlier challenges and the endpoints are the only writers. Growth means the sign-in is failing before the prune commits — read the OptimumCore log |
 | Notifications stay `Pending` | No transport attempted: `NotificationChannelRouter` found no sender for that channel |
 | A message is `Failed` with `notification_template_missing` | No active template for that key/channel/locale — check `/api/notification-templates?includeInactive=true` and `Notifications:SeedTemplates` |
 | Sends succeed but nothing leaves the machine | Every channel is served by `SimulatedNotificationSender` until SMTP/Graph/SMS credentials exist |

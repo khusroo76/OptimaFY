@@ -157,7 +157,7 @@ Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return
 
 Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
 prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
-run fails, so an artifact that exists is an artifact that passed `242` tests.
+run fails, so an artifact that exists is an artifact that passed `295` tests.
 
 **Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
 `SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
@@ -293,7 +293,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 242, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 295, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -611,6 +611,8 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `OptimumCore__Bootstrap__Enabled` | `true` | `false` after Step 10 |
 | `OptimumCore__Bootstrap__SeedPassword` | `OptimaFY#2026` | Empty, or a secret from the vault — the seeded administrator's sign-in password |
 | `OptimumCore__Auth__AllowLegacyEmployeeCodeTokens` | `false` | `false`; `true` only for a demo whose clients have not moved to `/api/v1/core/auth/login` |
+| `OptimumCore__Auth__AllowDevOtpResponse` | `true` in the committed development file, `false` in `AuthOptions` | **`false`.** Only a throwaway demo sets `true`: it lets a caller read a one-time code out of the sign-in response |
+| `OptimumCore__Auth__OtpExpirySeconds` / `OtpMaxAttempts` | `300` / `5` | The demo defaults; a delivered code (once a channel exists) usually wants 300 s or less |
 | `OptimumCore__Auth__AllowApplicantExternalIdTokens` | `true` | `true` while IMS mints applicant tokens |
 | `Insufficiency__EvidencePath` | `evidence/insufficiencies` (relative) | Absolute path on the persistent volume |
 | `WorkingDay__Holidays` | `[]` | The year's public holidays |
@@ -875,12 +877,14 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `242` tests passed.
+- [ ] Release commit recorded; build clean; `295` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.
 - [ ] `Jwt:SigningKey` and `InternalAuth:ApiKey` generated, stored, identical where required.
 - [ ] No `optimafy-development-*` value reachable in the deployed configuration.
+- [ ] `OptimumCore__Auth__AllowDevOtpResponse=false` on every host: a sign-in must not be able to read a
+      one-time code back out of the response.
 - [ ] `Kafka:Enabled=true` and `Messaging:UseInMemory=false` on every host.
 - [ ] `ReverseProxy` cluster addresses point at real hosts, each ending with `/`.
 - [ ] Evidence volume mounted, writable by the service account, included in the backup job.

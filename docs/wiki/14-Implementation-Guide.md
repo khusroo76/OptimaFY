@@ -134,10 +134,11 @@ array.
   gateway that path matches nothing and answers 404 from YARP. Until it is added, the template admin screen
   must reach NotificationEngine on its own host (5085) or stay feature-flagged
   ([08](14-Implementation-Guide/08-Templates-and-Messages)).
-- **`/api/v1` is routed for sign-in only.** `POST /api/v1/core/auth/login` is mapped by OptimumCore and
-  forwarded by YARP (`v1` → `optimum-core`). The rest of the v1 surface in chapter
-  [01](14-Implementation-Guide/01-User-Management) is still a target contract: those paths answer 404 from
-  the host. `Pro` and `Applicant` sign-in answer **501 `not_implemented`** until the OTP challenge lands.
+- **`/api/v1` is routed in full.** YARP forwards `/api/v1/{**catch-all}` to `optimum-core`, and the host
+  maps every path chapter [01](14-Implementation-Guide/01-User-Management) documents: sign-in, the second
+  step, the roster, roles, permissions and the audit trail. Two things are still *not* built:
+  `Pro`/`Applicant` sign-in answers **501 `not_implemented`**, and `/api/v1/core/pros` does not exist
+  (there is no `Pros` table yet).
 - **No CORS**, as above: a browser on another origin fails preflight.
 - **Swagger is exposed on every host.** Block `/swagger` at the proxy for shared environments.
 
@@ -148,7 +149,14 @@ Staff sign in with a password. The sign-in route is **anonymous** — a caller w
 | Who | Call | Body |
 |---|---|---|
 | Staff (agent, IMT, team leader, admin) | `POST /api/v1/core/auth/login` | `{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}` |
+| Second step (dev hosts) | `POST /api/v1/core/auth/verify-otp` | `{"challengeId":"otp_dfcbed61","otp":"659057"}` |
 | Applicant (IMS portal) | `POST /api/auth/applicant-token` | `{"externalId":"APL-1","email":"noor@example.com","fullName":"Noor Al-Harbi"}` |
+
+Send `"isDev": 1` on a host whose `OptimumCore:Auth:AllowDevOtpResponse` is on to get the freshly issued
+code back in `data.otp`; every other sign-in omits the field entirely and a host with the flag off answers
+**403 `dev_otp_not_enabled`**. The code is single use and burns on redemption — and because the password
+step already returns a token, the second step is demonstrable but not yet enforced
+([Security](07-Security-Model#the-isdev-echo--and-what-it-is-not)).
 
 `POST /api/auth/agent-token` — the employee-code-only route — still exists but answers **403 `forbidden`**
 unless the host sets `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens`. An employee code is not a

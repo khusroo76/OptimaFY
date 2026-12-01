@@ -12,12 +12,27 @@ properties. One database per service still holds.
 | Concern | Table(s) | Notes |
 |---|---|---|
 | Staff roster | `Agents`, `UserRoles` | `Agents.RolesCsv` is a denormalised cache kept in step with `UserRoles`, so existing token and assignment queries keep working |
+| Sign-in credential | `CoreCredentials` | One PBKDF2 row per principal, unique on `{UserType, Identifier}` and on `{UserType, SubjectId}`, with its failure counter, lockout window and last sign-in. `Agents.Gender` is the one roster column the v1 create form needed |
+| One-time codes | `CoreOtpChallenges` | Salted hashes only, single use, superseded on re-issue ([Security](07-Security-Model#one-time-codes)) |
 | Role catalogue | `Roles`, `Permissions`, `RolePermissions` | seeded with `HasData`, so the vocabulary ships with the migration |
 | Organisation | `OrgUnits` | five levels, materialised `Path` |
 | Caseload | `CaseloadEntries` | one row per case; open rows are the caseload |
 | Audit | `UserAudit` | append-only |
 | Applicants | `Applicants` | IMS projection, unchanged |
 | Messaging | `OutboxMessages`, `InboxMessages` | from `ServiceDbContext` |
+
+## Sign-in
+
+`POST /api/v1/core/auth/login` is the only route that mints a staff token: `{ userType, identifier,
+password }` in, `{ accessToken, tokenType, expiresAt, user }` inside the v1 envelope. The credential is a
+PBKDF2 hash in `CoreCredentials`, the policy lives in `AuthOptions` (`OptimumCore:Auth`), and the rules —
+one indistinguishable `invalid_credentials`, lockout before hashing, rehash on success — are on
+[Security](07-Security-Model#credentials-and-sign-in). The two other routes on the same prefix are
+`verify-otp` (redeem a challenge) and `password-policy` (advertise the minimum length).
+
+A `Pro` or `Applicant` body answers **501 `not_implemented`** until the OTP challenge lands for those user
+types, and it answers that *before* the `isDev` gate — a caller who cannot sign in at all is told the real
+reason, not that a host setting is off.
 
 ## Roles and permissions
 
@@ -87,6 +102,10 @@ from the open rows after every change, so a re-delivery or a repair converges in
 
 ## API
 
+The routes below are the v0 surface (paths under `/api/core`, `/api/auth`, `/api/agents`). The v1 surface
+the SPA is built against lives on `/api/v1/core/...` and answers in the
+`{ success, message, data | errors }` envelope — see the table after this one.
+
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | POST | `/api/core/users` | `users.write` | Register or upsert a user (`employeeCode` is the key) |
@@ -105,8 +124,41 @@ from the open rows after every change, so a re-delivery or a repair converges in
 | POST | `/api/core/org-units/{id}/deactivate` · `/activate` | `org.write` | Lifecycle |
 | GET | `/api/core/audit` | `audit.read` | Paged (`?entityType=&entityId=&action=`) |
 
+### v1 — the surface the SPA calls
+
+Anonymous (a sign-in cannot need a token):
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/core/auth/login` | `{ userType, identifier, password }` → token (+ `otp` only on `isDev: 1`) |
+| POST | `/api/v1/core/auth/verify-otp` | `{ challengeId, otp }` → token |
+| GET | `/api/v1/core/auth/password-policy` | `{ minLength }` |
+
+Permission-checked, one claim lookup each:
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/core/users` | `users.read` |
+| POST | `/api/v1/core/users` | `users.write` |
+| GET · PUT | `/api/v1/core/users/{userId}` | `users.read` · `users.write` |
+| PUT | `/api/v1/core/users/{userId}/roles` | `users.write` |
+| PUT | `/api/v1/core/users/{userId}/password` | `users.write` |
+| PUT | `/api/v1/core/users/{userId}/org-unit` | `users.write` |
+| PATCH | `/api/v1/core/users/{userId}/activate` · `/deactivate` | `users.deactivate` |
+| GET | `/api/v1/core/roles` | `roles.read` |
+| PUT | `/api/v1/core/roles/{code}` | `roles.write` |
+| GET | `/api/v1/core/permissions` | `roles.read` |
+| GET | `/api/v1/core/audit` | `audit.read` |
+
+Two behaviours belong to the v1 layer rather than the services underneath it, because they are about the
+*caller* and not the record: `POST /users` is **create-only** (a replayed HR feed gets 409, never a silent
+password reset), and `PATCH /deactivate` refuses the caller themselves (`cannot_deactivate_self`) and the
+last active administrator (`last_super_admin`). Mapping lives in `Application/V1/UserDirectory.cs`, so the
+projection is unit-tested without an HTTP host.
+
 The pre-existing `/api/auth/*` and `/api/agents*` contracts are unchanged, including the bare array from
-`GET /api/agents`; the richer records live under `/api/core`.
+`GET /api/agents`; the richer records live under `/api/core`. Full request and response samples:
+[API reference](04-API-Reference#v1-user-management).
 
 ## Schema and migrations
 
@@ -135,5 +187,6 @@ in `HasData`; changing a bundle is a migration, which is the review gate we want
 ## Tests
 
 `tests/OptimaFY.Tests/OptimumCore` covers the catalogue, the hierarchy invariants, the roster (paging,
-search, deactivation, membership), the caseload ledger, the audit trail and the token claims — 34 of the
-suite's 242 tests.
+search, deactivation, membership), password sign-in and its failure ladder, the one-time code store and
+its `isDev` gating, the v1 roster projection, the caseload ledger, the audit trail and the token claims —
+81 of the suite's 295 tests.

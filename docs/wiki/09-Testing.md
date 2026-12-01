@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 242 tests, all green
+dotnet test tests/OptimaFY.Tests          # 295 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -34,6 +34,10 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Roster | `OptimumCore/UserAdminTests` | `UserRoles` rows beside `RolesCsv`, machine roles refused, paging/search/role/unit filters, duplicate email conflict, leader deactivation blocked, membership audit |
 | Caseload | `OptimumCore/CaseloadTrackerTests` | Assignment opens, reassignment moves, finalisation closes, unknown agent ids ignored, full recount repairs counters |
 | Permission claims | `OptimumCore/TokenPermissionTests` | Admin token carries every permission, a validation agent only its bundle, a widened bundle reaches the next token |
+| Password sign-in | `OptimumCore/PasswordSignInTests` | Wrong password and unknown identifier answer the same code, lockout after five failures and its window, a deactivated user, rehash of a stale hash, the legacy route closed by default |
+| One-time codes | `OptimumCore/OtpChallengeTests` | Code is never stored in clear, single use, expiry, the attempt cap, re-issue supersedes the previous challenge, unknown id indistinguishable from a wrong code |
+| `isDev` gating | `OptimumCore/DevOtpSignInTests` | Flag off ⇒ 403 `dev_otp_not_enabled`, flag on ⇒ a real challenge, `otp` absent on an ordinary sign-in, `verify-otp` redeems once, a `Pro` body answers 501 before the flag is consulted |
+| v1 roster | `OptimumCore/V1UserDirectoryTests` | Paging/search/sort, the joined projection (`orgUnitPath`, `leaderAgentId`, `passwordSet`, `firstLoginRequired`), create-only conflicts, self-deactivation and last-admin guards |
 
 `CaseServiceTests` deserves a note: it runs the real `CaseDbContext` model on the in-memory provider,
 so it doubles as an aggregate-mapping test — owned spoke checks, enum conversions and outbox enqueue
@@ -45,7 +49,7 @@ are all exercised, not mocked away.
 |---|---|---|
 | Elsa runtime execution | Resolving the orchestrator boots the whole engine and needs a BPM database | `WorkflowRegistrationTests` asserts the descriptor only; runtime is an integration concern |
 | Kafka round trips | Needs a broker | `InMemoryEventBus` exercises the same `IEventBus` contract |
-| HTTP endpoints end to end | Needs hosts and a database | `scripts/smoke.sh` covers the happy path against real SQL Server |
+| HTTP endpoints end to end | Needs hosts and a database | `scripts/smoke.sh` covers the happy path against real SQL Server. The v1 layer is kept thin for this reason: mapping lives in `Application/V1/UserDirectory.cs`, so `V1UserDirectoryTests` asserts the contract without booting a `WebApplicationFactory` |
 | SQL Server specific behaviour | Tests use the in-memory provider | Migrations and indexes are verified when the schema is created |
 | Email delivery | A seam (`IEmailSender`) | Replaced by a fake in tests; a live provider is a deployment step |
 

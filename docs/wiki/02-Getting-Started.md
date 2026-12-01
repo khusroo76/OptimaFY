@@ -112,6 +112,9 @@ OptimumCore seeds one administrator (`OptimumCore:Bootstrap`), including a sign-
   "Auth": {
     "AllowLegacyEmployeeCodeTokens": false,
     "AllowApplicantExternalIdTokens": true,
+    "AllowDevOtpResponse": true,
+    "OtpExpirySeconds": 300,
+    "OtpMaxAttempts": 5,
     "MaxFailedAttempts": 5,
     "LockoutDuration": "00:15:00",
     "MinPasswordLength": 10
@@ -137,7 +140,33 @@ The response is `{ "success": true, "message": "Authentication successful.", "da
 — the v1 envelope, not the `{ success, status, value }` one the other endpoints use. `SeedPassword` only
 seeds a credential when the administrator has none, so restarting never resets a changed password. Disable
 the section once real staff are registered, and change the seeded password on the first run:
-`PUT /api/core/users/{userId}/password`.
+`PUT /api/v1/core/users/{userId}/password`.
+
+### Exercising the second step
+
+The development `appsettings.json` sets `AllowDevOtpResponse: true`, so a sign-in may ask for the code it
+just issued. The challenge is real — hashed, expiring, single use — the flag only decides whether the
+caller is allowed to see it:
+
+```bash
+# 1. sign in and opt into the echo
+curl -s -X POST http://localhost:5087/api/v1/core/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026","isDev":1}'
+# → data.otp = { "challengeId": "otp_dfcbed61", "code": "659057", "expiresAt": "…", "expiresInSeconds": 300 }
+
+# 2. redeem it for the token
+curl -s -X POST http://localhost:5087/api/v1/core/auth/verify-otp \
+  -H 'Content-Type: application/json' \
+  -d '{"challengeId":"otp_dfcbed61","otp":"659057"}'
+
+# 3. the same code a second time is refused
+#    → 400 { "success": false, "errors": [{ "field": "otp", "code": "otp_already_used", … }] }
+```
+
+Without `isDev` the sign-in response has **no** `otp` field at all. A host that keeps
+`AllowDevOtpResponse` off answers **403 `dev_otp_not_enabled`** to a caller who asks for the echo.
+
 
 ## 5. Smoke test
 
@@ -162,4 +191,4 @@ aggregate → `MarkSufficient` → `Finalise` (and the SLA engine closes the val
 dotnet test tests/OptimaFY.Tests
 ```
 
-Expected today: **242 passed**. See [Testing](09-Testing).
+Expected today: **295 passed**. See [Testing](09-Testing).
