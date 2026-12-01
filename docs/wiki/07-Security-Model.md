@@ -26,7 +26,7 @@ pbkdf2-sha256$210000$<base64 16-byte salt>$<base64 32-byte hash>
 
 `PasswordHasher` derives with `Rfc2898DeriveBytes` (no third-party dependency) and compares in constant
 time. The format is self-describing, so raising the work factor is a code change plus a rehash on the
-next sign-in, not a migration. `FailedAttempts`, `LockedUntilUtc` and `LastSignInAt` are the bookkeeping;
+next sign-in, not a migration. `FailedAttempts`, `LockedUntil` and `LastSignInAt` are the bookkeeping;
 `firstLoginRequired` on the roster is **derived** from `LastSignInAt is null`, never stored.
 
 | Rule | Why |
@@ -165,7 +165,6 @@ ledger, not as a bare HMAC check.
 | `OptimumCore:Bootstrap:SeedPassword` | `OptimaFY#2026` — the seeded administrator's sign-in password | A secret from the vault, changed on first sign-in |
 | `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` | `false` | Keep `false`: an employee code is not a credential |
 | `OptimumCore:Auth:AllowDevOtpResponse` | `true` in the development `appsettings.json`, `false` in the options class | Keep `false` anywhere real: it decides whether a caller may read a one-time code out of the sign-in response |
-
 | `ConnectionStrings:*` | `sa` / `OptimaFY!2026` | A least-privilege login per database |
 
 None of these are safe defaults for anything but a local stack; they are grouped here so a code
