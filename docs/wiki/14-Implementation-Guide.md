@@ -29,6 +29,10 @@ Two chapters deliberately start with **Planned — not implemented** blocks: the
 ([03](14-Implementation-Guide/03-Check-Creation)). Those routes do not exist in this build; through the
 gateway they answer 404.
 
+Chapter [01](14-Implementation-Guide/01-User-Management) now works the same way: it documents the running
+identity contract **and** a per-area "Target contract v1 — Planned" block beside it (password sign-in, OTP for
+external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call anything from that page.
+
 ## The flow these chapters follow
 
 ```
@@ -129,6 +133,10 @@ array.
   gateway that path matches nothing and answers 404 from YARP. Until it is added, the template admin screen
   must reach NotificationEngine on its own host (5085) or stay feature-flagged
   ([08](14-Implementation-Guide/08-Templates-and-Messages)).
+- **`/api/v1` is not routed either.** Chapter [01](14-Implementation-Guide/01-User-Management) publishes a
+  "Target contract v1 — Planned" for identity (password sign-in, OTP, PROs). None of those paths resolve: the
+  host does not map the group and YARP has no `/api/v1` entry, so a probe returns 404 twice over. Building a
+  screen against them today means building against a 404.
 - **No CORS**, as above: a browser on another origin fails preflight.
 - **Swagger is exposed on every host.** Block `/swagger` at the proxy for shared environments.
 

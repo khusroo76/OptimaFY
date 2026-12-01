@@ -36,6 +36,12 @@ Response (chapter [01](01-User-Management) has the full contract, failure codes 
 Applicants use `POST /api/auth/applicant-token` with `{ "externalId", "email", "fullName" }` and receive
 `roles: ["applicant"]` with no permissions.
 
+> **When v1 lands, this screen changes shape.** The target contract in [01](01-User-Management) replaces both
+> routes with `POST /api/v1/core/auth/login` (explicit `userType`: `Internal | Pro | Applicant`), which
+> answers **either** a token **or** an OTP challenge — so sign-in becomes two steps for a PRO, an applicant
+> and a super admin, and stays one step for ordinary staff. Build the two-step layout behind a flag now, and
+> do not add a password field to the v0 form: it would be collected and ignored.
+
 ### What the token tells the SPA
 
 | Claim | Use it for |
