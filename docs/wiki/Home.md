@@ -39,7 +39,7 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 
 | Box in the picture | In this repository |
 |---|---|
-| API Gateway / reverse proxy | `OptimaFY.Gateway` (YARP, 7 routes) |
+| API Gateway / reverse proxy | `OptimaFY.Gateway` (YARP, 8 route prefixes) |
 | OptimaFY Core + Elsa BPM | `OptimaFY.CaseEngine` with the shared `OptimaFY.Core` state machine; Elsa is registered but disabled by default |
 | Notification Module | `OptimaFY.NotificationEngine` |
 | Insuff Engine | `OptimaFY.InsuffEngine` |
@@ -57,7 +57,7 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 
 | Page | What it answers |
 |---|---|
-| [Solution architecture](01-Solution-Architecture) | Project layout, layering rules, what `OptimaFY.Core` owns |
+| [Solution architecture](01-Solution-Architecture) | System context, the seven containers and their ports, data ownership per database, the nine-topic event graph, trust boundaries, config switches and deployment topology |
 | [Getting started](02-Getting-Started) | Prerequisites, docker compose, run order, first smoke test |
 | [Case lifecycle](03-Case-Lifecycle) | States, transitions, aggregation rules, insufficiencies, SLA bands |
 | [API reference](04-API-Reference) | The complete HTTP contract: every route with its policy, payload and per-failure error code and message, plus the wire conventions, enum spellings and the error catalogue |
