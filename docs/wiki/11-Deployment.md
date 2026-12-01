@@ -216,8 +216,9 @@ prints (stdout log, Event Viewer, `HTTPERR`).
 Invoke-RestMethod http://localhost:5080/gateway/routes | ConvertTo-Json -Depth 3
 
 # 2. A token, then a permission-gated read (the pair that proves auth works end to end):
-$token = (Invoke-RestMethod -Method Post -Uri http://localhost:5080/api/auth/agent-token `
-    -ContentType 'application/json' -Body '{"employeeCode":"EMP-1001"}').value.accessToken
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:5080/api/v1/core/auth/login `
+    -ContentType 'application/json' `
+    -Body '{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}').data.accessToken
 
 Invoke-RestMethod 'http://localhost:5080/api/core/users?page=1&pageSize=25' `
     -Headers @{ Authorization = "Bearer $token" } | ConvertTo-Json -Depth 3
@@ -226,7 +227,7 @@ Invoke-RestMethod 'http://localhost:5080/api/core/users?page=1&pageSize=25' `
 Start-Process http://localhost:5080/swagger
 ```
 
-**Exit criterion:** `routes` lists 7 routes; the token has `role` and `permission` claims (decode it at
+**Exit criterion:** `routes` lists 9 routes; the token has `role` and `permission` claims (decode it at
 `https://jwt.ms` if in doubt); `/api/core/users` returns `items`, `page`, `pageSize`, `totalCount`,
 `totalPages`. An applicant token on the same URL must answer **403** — that is the check that
 authorization, not just authentication, is working.
@@ -608,6 +609,9 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `InternalAuth__ApiKey` | `optimafy-development-internal-key` | Step 6 value |
 | `OptimumCore__BaseUrl` | `http://localhost:5087` | OptimumCore's address |
 | `OptimumCore__Bootstrap__Enabled` | `true` | `false` after Step 10 |
+| `OptimumCore__Bootstrap__SeedPassword` | `OptimaFY#2026` | Empty, or a secret from the vault — the seeded administrator's sign-in password |
+| `OptimumCore__Auth__AllowLegacyEmployeeCodeTokens` | `false` | `false`; `true` only for a demo whose clients have not moved to `/api/v1/core/auth/login` |
+| `OptimumCore__Auth__AllowApplicantExternalIdTokens` | `true` | `true` while IMS mints applicant tokens |
 | `Insufficiency__EvidencePath` | `evidence/insufficiencies` (relative) | Absolute path on the persistent volume |
 | `WorkingDay__Holidays` | `[]` | The year's public holidays |
 | `ReverseProxy__Clusters__*__Destinations__primary__Address` (gateway) | `http://localhost:508X/` | Each host's real address |
@@ -635,7 +639,7 @@ until every host it routes to is ready.
 | 4 | InsuffEngine | 5083 | Healthy (evidence volume writable) |
 | 5 | CaseSlaEngine | 5084 | Healthy |
 | 6 | NotificationEngine | 5085 | Healthy (templates seeded) |
-| 7 | Gateway | 5080 | Healthy, `/gateway/routes` lists 7 routes |
+| 7 | Gateway | 5080 | Healthy, `/gateway/routes` lists 9 routes |
 
 A systemd unit per host (repeat with the right name, port and environment file):
 
@@ -692,9 +696,9 @@ curl -fsS "$GW/gateway/routes"
 curl -fsS -X POST "$GW/api/auth/applicant-token" -H 'Content-Type: application/json' \
   -d '{"externalId":"APP-1001","email":"verify@example.com","fullName":"Deployment Check"}'
 
-AGENT=$(curl -fsS -X POST "$GW/api/auth/agent-token" -H 'Content-Type: application/json' \
-  -d '{"employeeCode":"EMP-1001"}' \
-  | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"]["accessToken"])')
+AGENT=$(curl -fsS -X POST "$GW/api/v1/core/auth/login" -H 'Content-Type: application/json' \
+  -d '{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}' \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["accessToken"])')
 
 curl -fsS -o /dev/null -w '%{http_code}\n' "$GW/api/insufficiencies/?page=1&pageSize=5" \
   -H "Authorization: Bearer $AGENT"                       # expect 200
@@ -737,9 +741,9 @@ curl -fsS -X POST "$GW/api/insufficiencies/$INS/resolve" -H "Authorization: Bear
 deliberately.
 
 ```bash
-ADMIN=$(curl -fsS -X POST "$GW/api/auth/agent-token" -H 'Content-Type: application/json' \
-  -d '{"employeeCode":"EMP-1001"}' \
-  | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"]["accessToken"])')
+ADMIN=$(curl -fsS -X POST "$GW/api/v1/core/auth/login" -H 'Content-Type: application/json' \
+  -d '{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}' \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["accessToken"])')
 
 # registration itself requires the administrator role
 for code in EMP-2001 EMP-2002; do
@@ -749,15 +753,27 @@ for code in EMP-2001 EMP-2002; do
 done
 ```
 
+Each new administrator also needs a password, or they cannot sign in at all:
+
+```bash
+ID=$(curl -fsS "$GW/api/core/users?search=EMP-2001" -H "Authorization: Bearer $ADMIN" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["items"][0]["id"])')
+
+curl -fsS -X PUT "$GW/api/core/users/$ID/password" -H "Authorization: Bearer $ADMIN" \
+  -H 'Content-Type: application/json' -d '{"newPassword":"<hand-over-secret>"}'
+```
+
 Then, in this order:
 
-1. Confirm each new administrator can mint a token (`POST /api/auth/agent-token`).
+1. Confirm each new administrator can sign in (`POST /api/v1/core/auth/login` with their own password).
 2. Deactivate the seeded account: `GET /api/agents/?role=admin&includeInactive=true` for its id, then
    `POST /api/agents/{agentId}/deactivate`.
-3. Set `OptimumCore__Bootstrap__Enabled=false` and restart OptimumCore.
+3. Remove `OptimumCore__Bootstrap__SeedPassword` from the environment and set
+   `OptimumCore__Bootstrap__Enabled=false`, then restart OptimumCore.
 
-Deactivating the seeded agent is what closes the hole; disabling the section only stops a re-seed on an
-empty roster. Do both.
+Deactivating the seeded agent is what closes the hole; clearing the seed password and disabling the section
+stop a re-seed on an empty roster. Do all three: the password is the one credential whose value is printed in
+this wiki.
 
 **Exit criterion:** a token for `EMP-2001` carries `"role": ["admin"]`; `EMP-1001` (or any deactivated
 agent) gets `403 forbidden: Agent '…' is deactivated.` from the token endpoint; and OptimumCore
@@ -869,7 +885,7 @@ that are specific to a first deployment:
 - [ ] `ReverseProxy` cluster addresses point at real hosts, each ending with `/`.
 - [ ] Evidence volume mounted, writable by the service account, included in the backup job.
 - [ ] `WorkingDay` holidays for this year and next loaded; `TimeZoneId` resolves on the host.
-- [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 7 routes.
+- [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 9 routes.
 - [ ] Windows: Hosting Bundle installed, seven sites + pools running ("No Managed Code"), only the gateway port exposed.
 - [ ] HTTPS binding on the gateway with a valid certificate; `/swagger` blocked from outside.
 - [ ] `_config\secrets.json` backed up into the secret store (signing key + SQL passwords).

@@ -5,6 +5,7 @@ using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
 using Xunit;
@@ -48,21 +49,31 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
 
     private readonly ServiceProvider _provider;
 
-    private OptimumCoreHarness(ServiceProvider provider) => _provider = provider;
+    private OptimumCoreHarness(ServiceProvider provider, FixedSystemClock clock)
+    {
+        _provider = provider;
+        Clock = clock;
+    }
+
+    /// <summary>The clock every service reads, so a test can advance past an OTP expiry or a lock window.</summary>
+    public FixedSystemClock Clock { get; }
 
     public static async Task<OptimumCoreHarness> CreateAsync(
         ICurrentUser? actor = null,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null,
+        AuthOptions? authOptions = null)
     {
         var services = new ServiceCollection();
         var database = $"optimum-core-{Guid.NewGuid():N}";
+        var clock = new FixedSystemClock(now ?? Now);
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
-        services.AddSingleton<ISystemClock>(new FixedSystemClock(now ?? Now));
+        services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<UserAdmin>();
+        services.AddScoped<UserDirectory>();
         services.AddScoped<OrgUnitService>();
         services.AddScoped<CaseloadTracker>();
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(new JwtOptions
@@ -71,7 +82,11 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             Audience = "optima-fy",
         }));
         services.AddScoped<TokenService>();
+        services.AddScoped<CredentialStore>();
+        services.AddScoped<OtpChallenges>();
+        services.AddScoped<PasswordSignIn>();
         services.AddScoped<AgentDirectory>();
+        services.AddSingleton<IOptions<AuthOptions>>(Options.Create(authOptions ?? new AuthOptions()));
 
         var provider = services.BuildServiceProvider();
 
@@ -80,7 +95,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
         }
 
-        return new OptimumCoreHarness(provider);
+        return new OptimumCoreHarness(provider, clock);
     }
 
     public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)

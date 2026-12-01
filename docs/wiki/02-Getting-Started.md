@@ -104,29 +104,40 @@ before the first migrated start (`OptimaFY_OptimumCore` only). See [OptimumCore]
 ## 4. First token
 
 The roster starts empty and registering agents requires the administrator role, so
-OptimumCore seeds one administrator (`OptimumCore:Bootstrap`):
+OptimumCore seeds one administrator (`OptimumCore:Bootstrap`), including a sign-in password so the first
+`/api/v1/core/auth/login` works:
 
 ```json
-"Identity": {
+"OptimumCore": {
+  "Auth": {
+    "AllowLegacyEmployeeCodeTokens": false,
+    "AllowApplicantExternalIdTokens": true,
+    "MaxFailedAttempts": 5,
+    "LockoutDuration": "00:15:00",
+    "MinPasswordLength": 10
+  },
   "Bootstrap": {
     "Enabled": true,
     "EmployeeCode": "EMP-1001",
     "Email": "admin@optimafy.local",
     "FullName": "OptimaFY Administrator",
-    "Branch": "HQ"
+    "Branch": "HQ",
+    "SeedPassword": "OptimaFY#2026"
   }
 }
 ```
 
 ```bash
-curl -s -X POST http://localhost:5087/api/auth/agent-token \
+curl -s -X POST http://localhost:5087/api/v1/core/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"employeeCode":"EMP-1001"}'
+  -d '{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}'
 ```
 
-The response is `{ "success": true, "value": { "accessToken": "...", "roles": ["admin"], ... } }`.
-Disable the section once real staff are registered: the seeded code can mint an administrator token
-for as long as it exists.
+The response is `{ "success": true, "message": "Authentication successful.", "data": { "accessToken": "...", "user": { "roleCodes": ["admin"], … } } }`
+— the v1 envelope, not the `{ success, status, value }` one the other endpoints use. `SeedPassword` only
+seeds a credential when the administrator has none, so restarting never resets a changed password. Disable
+the section once real staff are registered, and change the seeded password on the first run:
+`PUT /api/core/users/{userId}/password`.
 
 ## 5. Smoke test
 

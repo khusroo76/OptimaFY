@@ -32,6 +32,7 @@ public sealed class AccessBootstrapTests
         services.AddSingleton<ICurrentUser>(TestCurrentUser.Administrator);
         services.AddScoped<UserAuditLog>();
         services.AddScoped<OrgUnitService>();
+        services.AddScoped<CredentialStore>();
 
         return services.BuildServiceProvider();
     }
@@ -117,5 +118,37 @@ public sealed class AccessBootstrapTests
         Assert.Equal("EMP-9009", agent.EmployeeCode);
         Assert.Equal("Jeddah", agent.Branch);
         Assert.Equal("Operations Lead", agent.FullName);
+    }
+
+    [Fact]
+    public async Task Seeds_a_sign_in_credential_when_a_password_is_configured()
+    {
+        using var provider = Provider();
+
+        await Bootstrap(provider, new AccessBootstrapOptions { SeedPassword = "Optima#2026-dev" })
+            .StartAsync(CancellationToken.None);
+
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
+        var credential = Assert.Single(await db.Credentials.ToListAsync());
+        var agent = Assert.Single(await db.Agents.ToListAsync());
+
+        Assert.Equal(UserType.Internal, credential.UserType);
+        Assert.Equal(agent.Id, credential.SubjectId);
+        Assert.Equal("emp-1001", credential.Identifier);
+        Assert.True(PasswordHasher.Verify("Optima#2026-dev", credential.PasswordHash));
+    }
+
+    [Fact]
+    public async Task Seeds_no_credential_when_no_password_is_configured()
+    {
+        using var provider = Provider();
+
+        await Bootstrap(provider).StartAsync(CancellationToken.None);
+
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>();
+
+        Assert.Empty(await db.Credentials.ToListAsync());
     }
 }

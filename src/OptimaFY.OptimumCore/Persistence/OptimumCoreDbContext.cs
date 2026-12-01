@@ -33,6 +33,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<UserAuditEntry> AuditEntries => Set<UserAuditEntry>();
 
+    public DbSet<CoreCredential> Credentials => Set<CoreCredential>();
+
+    public DbSet<CoreOtpChallenge> OtpChallenges => Set<CoreOtpChallenge>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -45,6 +49,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(agent => agent.Email).HasMaxLength(320).IsRequired();
             entity.Property(agent => agent.FullName).HasMaxLength(200).IsRequired();
             entity.Property(agent => agent.Branch).HasMaxLength(100);
+            entity.Property(agent => agent.Gender).HasMaxLength(1);
             entity.Property(agent => agent.RolesCsv).HasMaxLength(300).IsRequired();
             entity.Property(agent => agent.RowVersion).IsRowVersion();
             entity.Ignore(agent => agent.Roles);
@@ -72,6 +77,52 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
         ConfigureAccess(modelBuilder);
         ConfigureOrganisation(modelBuilder);
+        ConfigureCredentials(modelBuilder);
+        ConfigureOtpChallenges(modelBuilder);
+    }
+
+    /// <summary>
+    /// The second-factor store. Only the salted hash of a code is kept, so this table is safe to back
+    /// up and safe to read: it cannot be used to complete a sign-in.
+    /// </summary>
+    private static void ConfigureOtpChallenges(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CoreOtpChallenge>(entity =>
+        {
+            entity.ToTable("CoreOtpChallenges");
+            entity.HasKey(challenge => challenge.Id);
+            entity.Property(challenge => challenge.ChallengeId).HasMaxLength(40).IsRequired();
+            entity.Property(challenge => challenge.UserType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(challenge => challenge.Purpose).HasConversion<string>().HasMaxLength(20);
+            entity.Property(challenge => challenge.Salt).HasMaxLength(64).IsRequired();
+            entity.Property(challenge => challenge.CodeHash).HasMaxLength(128).IsRequired();
+            entity.Property(challenge => challenge.RowVersion).IsRowVersion();
+
+            entity.HasIndex(challenge => challenge.ChallengeId).IsUnique();
+            entity.HasIndex(challenge => challenge.ExpiresAt);
+            entity.HasIndex(challenge => new { challenge.UserType, challenge.SubjectId });
+        });
+    }
+
+    /// <summary>
+    /// The sign-in store. One row per principal, keyed by the pair the v1 contract uses, with the
+    /// identifier unique inside its own namespace so an employee code can never collide with a PRO code.
+    /// </summary>
+    private static void ConfigureCredentials(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CoreCredential>(entity =>
+        {
+            entity.ToTable("CoreCredentials");
+            entity.HasKey(credential => credential.Id);
+            entity.Property(credential => credential.UserType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(credential => credential.Identifier).HasMaxLength(320).IsRequired();
+            entity.Property(credential => credential.PasswordHash).HasMaxLength(400).IsRequired();
+            entity.Property(credential => credential.RowVersion).IsRowVersion();
+
+            entity.HasIndex(credential => new { credential.UserType, credential.SubjectId }).IsUnique();
+            entity.HasIndex(credential => new { credential.UserType, credential.Identifier }).IsUnique();
+            entity.HasIndex(credential => credential.LockedUntil);
+        });
     }
 
     /// <summary>Roles, permissions and grants, with the catalogue seeded as model data.</summary>

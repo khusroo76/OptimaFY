@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using OptimaFY.OptimumCore.Endpoints.V1;
 
 namespace OptimaFY.OptimumCore.Endpoints;
 
@@ -16,6 +17,11 @@ public static class OptimumCoreEndpoints
         endpoints.MapRoleEndpoints();
         endpoints.MapOrgUnitEndpoints();
         endpoints.MapAuditEndpoints();
+
+        // The v1 surface: the same services behind the V1Envelope, which is what the SPA talks to.
+        endpoints.MapV1UserEndpoints();
+        endpoints.MapV1RoleEndpoints();
+        endpoints.MapV1AuditEndpoints();
 
         return endpoints;
     }

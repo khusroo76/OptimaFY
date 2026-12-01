@@ -449,8 +449,22 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/agent-token` | Anonymous | Token for `{ "employeeCode": "EMP-1001" }` |
-| POST | `/api/auth/applicant-token` | Anonymous | Token for `{ "externalId", "email", "fullName" }` |
+| POST | `/api/v1/core/auth/login` | Anonymous | Staff sign-in: `{ "userType": "Internal", "identifier": "EMP-1001", "password": "…" }` → 200 `{ success, message, data: { accessToken, tokenType, expiresAt, user, otp? } }`; `isDev: 1` adds `data.otp` when `OptimumCore:Auth:AllowDevOtpResponse` is on; `Pro`/`Applicant` answer 501 `not_implemented` |
+| POST | `/api/v1/core/auth/verify-otp` | Anonymous | Redeem a one-time code: `{ "challengeId": "otp_1f3a9c2d", "otp": "605714" }` → the same `SignInResult` envelope |
+| GET | `/api/v1/core/auth/password-policy` | Anonymous | `{ "minLength": 10 }` — what the sign-in screen validates against |
+| GET | `/api/v1/core/users` | `users.read` | Paged roster (`?search=&roleCode=&orgUnitId=&status=&sortBy=&sortDirection=&pageNumber=&pageSize=`) |
+| POST | `/api/v1/core/users` | `users.write` | Create a user → **201**; a second create for the same code/email answers 409 |
+| GET | `/api/v1/core/users/{id}` | `users.read` | One user in the v1 row shape |
+| PUT | `/api/v1/core/users/{id}` | `users.write` | Edit name, email and branch |
+| PUT | `/api/v1/core/users/{id}/roles` | `users.write` | Replace the role set (`{ "roleCodes": ["team_leader"] }`) |
+| PATCH | `/api/v1/core/users/{id}/activate` · `/deactivate` | `users.deactivate` | Lifecycle; refused for yourself and for the last active administrator |
+| PUT | `/api/v1/core/users/{id}/password` | `users.write` | Set or reset the password (`{ "newPassword": "…" }`) |
+| PUT | `/api/v1/core/users/{id}/org-unit` | `users.write` | Set or clear the membership |
+| GET | `/api/v1/core/roles` · `/api/v1/core/permissions` | `roles.read` | The catalogue and the permission vocabulary |
+| PUT | `/api/v1/core/roles/{code}` | `roles.write` | Create a role or replace its bundle |
+| GET | `/api/v1/core/audit` | `audit.read` | Paged audit trail (`?entityType=&entityId=&action=&pageNumber=&pageSize=`) |
+| POST | `/api/auth/agent-token` | Anonymous, **403 by default** | Legacy employee-code token — only answers with `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens: true` |
+| POST | `/api/auth/applicant-token` | Anonymous | Token for `{ "externalId", "email", "fullName" }` (gated by `AllowApplicantExternalIdTokens`, default on) |
 | POST | `/api/agents/` | Administrator | Register or update an agent |
 | GET | `/api/agents/` | BusinessUser | List (`?role=`, `?includeInactive=`) |
 | POST | `/api/agents/{agentId}/deactivate` | Administrator | Deactivate |
@@ -460,6 +474,7 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 | GET | `/api/core/users/{id}` | `users.read` | One user |
 | POST | `/api/core/users/{id}/deactivate` | `users.deactivate` | Deactivate (refused while leading a unit) |
 | PUT | `/api/core/users/{id}/org-unit` | `users.write` | Set or clear the membership |
+| PUT | `/api/core/users/{id}/password` | `users.write` | Set or reset a sign-in password (`{ "newPassword": "…" }`); audited as `user.password-changed` |
 | GET | `/api/core/roles` | `roles.read` | Roles with their permission bundles |
 | PUT | `/api/core/roles/{code}` | `roles.write` | Create a role or replace its bundle |
 | GET | `/api/core/permissions` | `roles.read` | Permission vocabulary |
@@ -1115,7 +1130,10 @@ SMS template. Transports are simulated: `SimulatedNotificationSender` logs the m
 
 | Interface | Request | Success | Auth |
 |---|---|---|---|
-| `POST /api/auth/agent-token` | `{ "employeeCode": "EMP-1001" }` | 200 `TokenResponse` | **Anonymous** |
+| `POST /api/v1/core/auth/login` | `{ "userType": "Internal", "identifier": "EMP-1001", "password": "OptimaFY#2026" }`; add `"isDev": 1` to ask for the one-time code | 200 v1 envelope `{ success, message, data: SignInResult }` | **Anonymous** |
+| `POST /api/v1/core/auth/verify-otp` | `{ "challengeId": "otp_1f3a9c2d", "otp": "605714" }` | 200 the same `SignInResult` (no `otp`) | **Anonymous** |
+| `GET /api/v1/core/auth/password-policy` | — | 200 `{ success, message, data: { "minLength": 10 } }` | **Anonymous** |
+| `POST /api/auth/agent-token` | `{ "employeeCode": "EMP-1001" }` | **403 `forbidden`** unless `AllowLegacyEmployeeCodeTokens` | **Anonymous** |
 | `POST /api/auth/applicant-token` | `{ "externalId": "APP-1001", "email": "k@example.com", "fullName": "Katherine Johnson" }` | 200 `TokenResponse` | **Anonymous** |
 | `POST /api/agents/` | the registration body below | **201** `AgentResponse` | Administrator |
 | `GET /api/agents/?role=&includeInactive=` | — | 200 bare `AgentResponse[]`, lowest caseload first | BusinessUser |
@@ -1123,8 +1141,13 @@ SMS template. Transports are simulated: `SimulatedNotificationSender` logs the m
 | `GET /api/agents/next?role=` | — | 200 `AgentResponse` | InternalService |
 
 ```json
-{ "accessToken": "eyJhbGci…", "tokenType": "Bearer",
-  "expiresAt": "2026-03-02T18:14:00+00:00", "subject": "6f2c…", "roles": ["validation_agent"] }
+{ "success": true, "message": "Authentication successful.",
+  "data": { "accessToken": "eyJhbGci…", "tokenType": "Bearer",
+            "expiresAt": "2026-03-02T18:14:00+00:00",
+            "user": { "userId": "6f2c…", "userType": "Internal", "isSuperAdmin": false,
+                      "employeeCode": "EMP-1001", "employeeName": "Katherine Johnson",
+                      "roleCodes": ["validation_agent"], "permissions": ["org.read"],
+                      "orgUnitId": "2d1c…" } } }
 ```
 
 ```json
@@ -1133,15 +1156,103 @@ SMS template. Transports are simulated: `SimulatedNotificationSender` logs the m
   "roles": ["validation_agent"] }
 ```
 
+### `isDev` and the one-time code
+
+`isDev` is a hint, not an authority: send `1` and the host returns the code it just issued, for a front end
+being wired up against a host with no SMS gateway. Anything else (or omitting it) is an ordinary sign-in.
+The code is a **real** challenge — six digits from the cryptographic RNG, stored only as a salted SHA-256
+hash in `CoreOtpChallenges`, single use, `OptimumCore:Auth:Otp:ExpirySeconds` seconds of life (default 300)
+and `OtpMaxAttempts` wrong tries (default 5) before it burns.
+
+```json
+POST /api/v1/core/auth/login
+{ "userType": "Internal", "identifier": "EMP-1001", "password": "OptimaFY#2026", "isDev": 1 }
+```
+
+```json
+{ "success": true, "message": "Authentication successful.",
+  "data": { "accessToken": "eyJhbGci…", "tokenType": "Bearer",
+            "expiresAt": "2026-12-01T19:25:20+00:00",
+            "user": { "userId": "492be42f-…", "userType": "Internal", "isSuperAdmin": true,
+                      "employeeCode": "EMP-1001", "employeeName": "OptimaFY Administrator",
+                      "roleCodes": ["admin"],
+                      "permissions": ["audit.read", "org.read", "org.write", "roles.read",
+                                      "roles.write", "users.deactivate", "users.read", "users.write"],
+                      "orgUnitId": "0e9e0cf7-…" },
+            "otp": { "challengeId": "otp_86ad9a7d", "code": "605714",
+                     "expiresAt": "2026-12-01T11:30:20+00:00", "expiresInSeconds": 300 } } }
+```
+
+```json
+POST /api/v1/core/auth/verify-otp
+{ "challengeId": "otp_86ad9a7d", "otp": "605714" }
+```
+
+`verify-otp` answers the same envelope **without** `otp`; `otp` is omitted (not `null`) on every response
+that has no code to hand back, so an ordinary sign-in cannot be mistaken for a second factor. The token is
+minted by the password step in both cases — the challenge is the second step of the flow, not a substitute
+for the first.
+
 ```json
 { "id": "…", "employeeCode": "EMP-1001", "email": "katherine@example.com",
   "fullName": "Katherine Johnson", "branch": "RUH-01",
   "roles": ["validation_agent"], "isActive": true, "openCaseload": 7 }
 ```
 
-There is **no login, password or refresh route**: a token is minted from an existing agent record or from an
-applicant's external id, and it is re-issued by calling the same route again. An applicant is registered on
-first use (`externalId` is the key) and always receives the single role `applicant`.
+A token is also minted from an existing agent record (`POST /api/agents/`) or from an applicant's external id
+(`POST /api/auth/applicant-token`), and it is re-issued by calling the same route again — those two legacy
+routes predate password sign-in. There is still **no refresh route**: a token is renewed by signing in again.
+An applicant is registered on first use (`externalId` is the key) and always receives the single role
+`applicant`.
+
+### v1 user management
+
+`/api/v1/core/users` is a create-and-edit surface, not an upsert: `POST` answers **201** for a new employee
+code and **409** for one that already exists, so a replayed HR feed cannot silently reset a password or wipe
+a role set. Every row carries the joined extras the console needs (`orgUnitPath`, `leaderAgentId`,
+`passwordSet`, `firstLoginRequired`), and null members are omitted rather than sent as `null`.
+
+```json
+POST /api/v1/core/users
+{ "employeeCode": "EMP-9001", "employeeName": "Noura Al-Harbi",
+  "email": "noura@optimafy.local", "gender": "F",
+  "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691",
+  "roleCode": "validation_agent", "password": "Optima#2026-dev" }
+```
+
+```json
+{ "success": true, "message": "User EMP-9001 created.",
+  "data": { "userId": "793576f2-…", "employeeCode": "EMP-9001",
+            "employeeName": "Noura Al-Harbi", "email": "noura@optimafy.local",
+            "gender": "F", "branch": "HQ", "roleCodes": ["validation_agent"],
+            "orgUnitId": "0e9e0cf7-…", "orgUnitPath": "/HQ/", "status": "Active",
+            "openCaseload": 0, "passwordSet": true, "firstLoginRequired": true,
+            "passwordChangedAt": "2026-12-01T11:25:44+00:00",
+            "createdAt": "2026-12-01T11:25:44+00:00" } }
+```
+
+```json
+GET /api/v1/core/users?pageSize=2&status=Active&sortBy=employeeCode&sortDirection=asc
+```
+
+```json
+{ "success": true, "message": "OK",
+  "data": { "items": [ { "userId": "492be42f-…", "employeeCode": "EMP-1001",
+                         "employeeName": "OptimaFY Administrator",
+                         "email": "admin@optimafy.local", "branch": "HQ",
+                         "roleCodes": ["admin"], "orgUnitPath": "/HQ/",
+                         "status": "Active", "openCaseload": 0, "passwordSet": true,
+                         "firstLoginRequired": false,
+                         "lastSignInAt": "2026-12-01T11:25:19+00:00" } ],
+            "pagination": { "pageNumber": 1, "pageSize": 2,
+                            "totalRecords": 4, "totalPages": 2 } } }
+```
+
+`?status=` accepts `Active` (the default), `Inactive` or `All`; `?sortBy=` accepts `employeeCode` (default),
+`employeeName` or `createdAt`. Anything else is `validation_failed` with the field named rather than a silently
+ignored parameter. `password` is honoured on **create only** — later changes go through
+`PUT /api/v1/core/users/{id}/password`, which is audited as `user.password-changed`.
+
 
 ### Token shape
 
@@ -1177,9 +1288,30 @@ so the policy is always evaluated by the owning engine.
 
 | Situation | Code · HTTP | Message |
 |---|---|---|
-| `agent-token` with an unknown employee code | `not_found` · 404 | `Agent '{employeeCode}' does not exist.` |
-| `agent-token` for a deactivated agent | `forbidden` · 403 | `Agent '{employeeCode}' is deactivated.` |
+| `login` with an unknown identifier **or** a wrong password | `invalid_credentials` · **401** | `The identifier or password is incorrect.` — the same code and message either way, so the form cannot enumerate staff |
+| `login` with the right password but a deactivated agent | `account_inactive` · 403 | `This account is deactivated. Contact an administrator.` |
+| `login` after 5 consecutive failures (`MaxFailedAttempts`) | `account_locked` · 403 | `Too many failed sign-in attempts. Try again after …` |
+| `login` without `userType`, or with an unknown one | `validation_failed` · 400 | `errors: [{ "field": "userType", "code": "validation_failed", "message": "A user type is required: Internal, Pro or Applicant." }]` |
+| `login` with `userType: Pro` or `Applicant` | `not_implemented` · **501** | `… sign-in ships with the OTP challenge, which is not built yet. …` |
+| `login` with `isDev: 1` on a host without `AllowDevOtpResponse` | `dev_otp_not_enabled` · **403** | `This host does not return one-time codes. Set OptimumCore:Auth:AllowDevOtpResponse to true on a development host and send isDev: 1 again.` |
+| `verify-otp` with an unknown challenge id **or** a wrong code | `otp_invalid` · **400** | `The one-time code is not valid.` — one answer for both, so the route cannot probe which challenges exist |
+| `verify-otp` after the code was already redeemed | `otp_already_used` · **400** | `This one-time code has already been used. Sign in again for a new one.` |
+| `verify-otp` past `OtpExpirySeconds` | `otp_expired` · **400** | `This one-time code has expired. Sign in again for a new one.` |
+| `verify-otp` after `OtpMaxAttempts` wrong codes | `otp_attempts_exceeded` · **429** | `Too many attempts on this one-time code. Sign in again for a new one.` |
+| `verify-otp` without `challengeId` or `otp` | `validation_failed` · 400 | field `challengeId` / `otp` |
+| `POST /api/v1/core/users` with an employee code that exists | `duplicate_employee_code` · **409** | `Employee code 'EMP-9001' is already in use.` — approve the code change instead of editing |
+| `POST /api/v1/core/users` with an email another user owns | `duplicate_email` · **409** | `Email 'noura@optimafy.local' already belongs to another user.` |
+| `POST /api/v1/core/users` without `orgUnitId` | `validation_failed` · 400 | field `orgUnitId`, `An organisation unit is required.` |
+| `POST /api/v1/core/users` with `gender` other than `M`/`F` | `validation_failed` · 400 | field `gender`, `Gender must be 'M' or 'F'.` |
+| `POST /api/v1/core/users` with a machine role | `validation_failed` · 400 | field `roleCodes`, `Machine role(s) cannot be granted to a person: integration.` |
+| `PATCH .../deactivate` on your own account | `cannot_deactivate_self` · **409** | `You cannot deactivate your own account; ask another administrator to do it.` |
+| `PATCH .../deactivate` on the only active `admin` | `last_super_admin` · **409** | `'EMP-1001' is the last active administrator; grant admin to someone else first.` |
+| `PATCH .../activate` on an active account | `conflict` · 409 | `User 'EMP-1001' is already active.` |
+| `agent-token` on a host that closed it | `forbidden` · **403** | `POST /api/auth/agent-token is disabled on this host. Sign in with POST /api/v1/core/auth/login (userType, identifier and password).` |
+| `agent-token` with an unknown employee code (opt-in host) | `not_found` · 404 | `Agent '{employeeCode}' does not exist.` |
+| `agent-token` for a deactivated agent (opt-in host) | `forbidden` · 403 | `Agent '{employeeCode}' is deactivated.` |
 | `applicant-token` without an `externalId` or `email` | `validation_failed` · 400 | `validationErrors: [{ "field": "ExternalId", "message": "An external id and an email are required." }]` |
+| `PUT /api/core/users/{id}/password` with a short password | `validation_failed` · 400 | field `newPassword`, `The password must be at least 10 characters long.` (length from `OptimumCore:Auth:MinPasswordLength`) |
 | register with an unknown role | `validation_failed` · 400 | field `Roles`, `Unknown role(s): finance_ops.` |
 | register with no code or no roles | `validation_failed` · 400 | field `EmployeeCode`, `An employee code and at least one role are required.` |
 | deactivate an unknown id | `not_found` · 404 | `Agent {agentId} does not exist.` |
@@ -1206,9 +1338,12 @@ reacts to case-assignment events. Until one exists, every agent is `0` and "lowe
 ### The bootstrap administrator
 
 `OptimumCore:Bootstrap` (enabled by default) seeds `EMP-1001` / `admin@optimafy.local` with the `admin` role
-**only when the roster is empty**, because registration itself needs the administrator policy. Turn it off once
-real staff exist — the seeded code can mint an administrator token. The seeded agent's `id` is stable across
-restarts, so tokens issued against it stay valid for their full lifetime.
+**only when the roster is empty**, because registration itself needs the administrator policy. It also seeds
+that administrator's sign-in credential from `OptimumCore:Bootstrap:SeedPassword` (`OptimaFY#2026` in
+`appsettings.json`) — and only when no credential exists yet, so restarting never resets a changed password.
+Turn the section off once real staff exist, and change the seeded password on the first run with
+`PUT /api/core/users/{id}/password`. The seeded agent's `id` is stable across restarts, so tokens issued
+against it stay valid for their full lifetime.
 
 ## Gateway — `:5080` · proxy routes
 
@@ -1223,8 +1358,9 @@ restarts, so tokens issued against it stay valid for their full lifetime.
 | `* /api/auth/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 | `* /api/agents/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 | `* /api/core/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
+| `* /api/v1/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 
-Those eight prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
+Those nine prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
 the two can never drift. Three path families that **exist on the services but have no gateway route** are worth
 knowing when you integrate through `:5080`:
 

@@ -87,10 +87,11 @@ id, plus metrics for outbox lag, DLQ depth and SLA breaches.
 ## 7. First-run credentials
 
 **Now:** `OptimumCore:Bootstrap` seeds `EMP-1001` as an administrator so the roster can be created at
-all; development keys are committed in `appsettings.json`.
+all, with a sign-in credential from `SeedPassword`; development keys are committed in `appsettings.json`.
 
 **Done when:** a deployment seeds the first administrator from a secret store, `OptimumCore:Bootstrap`
-is disabled, and every key in `appsettings.json` is a placeholder overridden by configuration.
+(and its `SeedPassword`) is disabled, and every key in `appsettings.json` is a placeholder overridden by
+configuration.
 
 ## 8. Gateway hardening
 

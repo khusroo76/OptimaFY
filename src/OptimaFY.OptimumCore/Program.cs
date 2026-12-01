@@ -3,6 +3,7 @@ using OptimaFY.Core.Persistence;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Web;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Endpoints;
 using OptimaFY.OptimumCore.Messaging;
 using OptimaFY.OptimumCore.Persistence;
@@ -22,12 +23,17 @@ builder.Services.AddOptimaFyDatabase<OptimumCoreDbContext>(
 builder.Services.AddOptions<JwtOptions>().Bind(builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.AddOptions<AccessBootstrapOptions>()
     .Bind(builder.Configuration.GetSection(AccessBootstrapOptions.SectionName));
+builder.Services.AddOptions<AuthOptions>().Bind(builder.Configuration.GetSection(AuthOptions.SectionName));
 
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<CredentialStore>();
+builder.Services.AddScoped<OtpChallenges>();
+builder.Services.AddScoped<PasswordSignIn>();
 builder.Services.AddScoped<AgentDirectory>();
 builder.Services.AddScoped<UserAuditLog>();
 builder.Services.AddScoped<RoleCatalogService>();
 builder.Services.AddScoped<UserAdmin>();
+builder.Services.AddScoped<UserDirectory>();
 builder.Services.AddScoped<OrgUnitService>();
 builder.Services.AddScoped<CaseloadTracker>();
 builder.Services.AddHostedService<AccessBootstrap>();

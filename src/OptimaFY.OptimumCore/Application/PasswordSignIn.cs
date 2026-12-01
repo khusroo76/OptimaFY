@@ -1,0 +1,295 @@
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using OptimaFY.Core.Common.Errors;
+using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Security;
+using OptimaFY.Core.Time;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
+
+namespace OptimaFY.OptimumCore.Application;
+
+/// <summary>
+/// The v1 sign-in body. <c>userType</c> is explicit because three identifier namespaces live side by
+/// side; the server must not guess from the shape of the identifier. Every member is nullable so a
+/// missing field answers 400 with the field named, never a 500 from model binding.
+/// </summary>
+/// <param name="IsDev">
+/// <c>1</c> asks the host to echo the one-time code it just issued, for a front end that is being wired
+/// up against a host with no SMS gateway. It is a hint, not an authority: the host must also enable
+/// <see cref="AuthOptions.AllowDevOtpResponse"/>, and anything other than <c>1</c> is an ordinary
+/// sign-in.
+/// </param>
+public sealed record LoginRequest(string? UserType, string? Identifier, string? Password, int? IsDev = null);
+
+/// <summary>Who the token was minted for; the shape the SPA reads from <c>data.user</c>.</summary>
+public sealed record SignInUser(
+    Guid UserId,
+    string UserType,
+    bool IsSuperAdmin,
+    string? EmployeeCode,
+    string EmployeeName,
+    IReadOnlyList<string> RoleCodes,
+    IReadOnlyList<string> Permissions,
+    Guid? OrgUnitId);
+
+public sealed record SignInResult(
+    string AccessToken,
+    string TokenType,
+    DateTimeOffset ExpiresAt,
+    SignInUser User)
+{
+    /// <summary>
+    /// Set only when the caller asked with <c>isDev: 1</c> on a host that allows it. Omitted from the
+    /// JSON entirely otherwise, so an ordinary sign-in response does not grow a field that could be
+    /// mistaken for a second factor being delivered for free.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IssuedOtp? Otp { get; init; }
+}
+
+/// <summary>
+/// Password sign-in for staff. An employee code alone is not a credential: this service is the only
+/// path that turns an identifier plus a verified password into a token.
+/// </summary>
+/// <remarks>
+/// Deliberate asymmetries, both so the sign-in form cannot be used to enumerate staff: an unknown
+/// identifier and a wrong password answer with the same <c>invalid_credentials</c> code and message,
+/// and an unknown identifier still pays for one hash verification so the response time gives nothing
+/// away. <c>account_inactive</c> is only reachable after a correct password.
+/// </remarks>
+public sealed class PasswordSignIn
+{
+    private const string InvalidCredentialsMessage = "The identifier or password is incorrect.";
+
+    /// <summary>Verified against when no credential exists, so the miss costs the same as the hit.</summary>
+    private static readonly string TimingDecoyHash = PasswordHasher.Hash("optimafy-timing-decoy-credential");
+
+    private readonly OptimumCoreDbContext _db;
+    private readonly CredentialStore _credentials;
+    private readonly TokenService _tokens;
+    private readonly RoleCatalogService _roles;
+    private readonly OtpChallenges _otp;
+    private readonly ISystemClock _clock;
+    private readonly ILogger<PasswordSignIn> _logger;
+    private readonly AuthOptions _options;
+
+    public PasswordSignIn(
+        OptimumCoreDbContext db,
+        CredentialStore credentials,
+        TokenService tokens,
+        RoleCatalogService roles,
+        OtpChallenges otp,
+        ISystemClock clock,
+        ILogger<PasswordSignIn> logger,
+        IOptions<AuthOptions> options)
+    {
+        _db = db;
+        _credentials = credentials;
+        _tokens = tokens;
+        _roles = roles;
+        _otp = otp;
+        _clock = clock;
+        _logger = logger;
+        _options = options.Value;
+    }
+
+    public async Task<Result<SignInResult>> SignInAsync(
+        LoginRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var rawType = request.UserType?.Trim();
+
+        if (string.IsNullOrWhiteSpace(rawType))
+        {
+            return Validation("userType", "A user type is required: Internal, Pro or Applicant.");
+        }
+
+        if (!Enum.TryParse<UserType>(rawType, ignoreCase: true, out var userType)
+            || !Enum.IsDefined(userType))
+        {
+            return Validation("userType",
+                $"Unknown user type '{rawType}'. Expected Internal, Pro or Applicant.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Identifier))
+        {
+            return Validation("identifier", "An identifier is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
+            return Validation("password", "A password is required.");
+        }
+
+        // The dev echo is decided before any credential work: a host that does not expose codes must
+        // not pay for a hash just to say no, and the answer must not depend on whether the password
+        // happened to be right.
+        var wantsDevOtp = request.IsDev == 1;
+
+        if (wantsDevOtp && !_options.AllowDevOtpResponse)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.DevOtpNotEnabled,
+                "This host does not return one-time codes. Set OptimumCore:Auth:AllowDevOtpResponse "
+                + "to true on a development host and send isDev: 1 again.");
+        }
+
+        if (userType != UserType.Internal)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
+                $"{userType} sign-in ships with the OTP challenge, which is not built yet. "
+                + "Use POST /api/auth/applicant-token for applicants until it lands.");
+        }
+
+        var credential = await _credentials.FindAsync(userType, request.Identifier, cancellationToken);
+        var now = _clock.UtcNow;
+
+        if (credential is null)
+        {
+            PasswordHasher.Verify(request.Password, TimingDecoyHash);
+
+            return Result<SignInResult>.Fail(ErrorCodes.InvalidCredentials, InvalidCredentialsMessage);
+        }
+
+        if (credential.IsLocked(now))
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountLocked,
+                $"Too many failed sign-in attempts. Try again after {credential.LockedUntil:u}.");
+        }
+
+        if (!credential.IsActive)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive, "This account is deactivated.");
+        }
+
+        if (!PasswordHasher.Verify(request.Password, credential.PasswordHash))
+        {
+            credential.RecordFailure(now, _options.MaxFailedAttempts, _options.LockoutDuration);
+
+            await SaveBookkeepingAsync(cancellationToken);
+
+            return Result<SignInResult>.Fail(ErrorCodes.InvalidCredentials, InvalidCredentialsMessage);
+        }
+
+        var agent = await _db.Agents
+            .FirstOrDefaultAsync(item => item.Id == credential.SubjectId, cancellationToken);
+
+        if (agent is null || !agent.IsActive)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive,
+                "This account is deactivated. Contact an administrator.");
+        }
+
+        if (PasswordHasher.NeedsRehash(credential.PasswordHash))
+        {
+            credential.UpgradeHash(PasswordHasher.Hash(request.Password));
+        }
+
+        credential.RecordSuccess(now);
+
+        await SaveBookkeepingAsync(cancellationToken);
+
+        var signedIn = await IssueAsync(agent, cancellationToken);
+
+        if (!wantsDevOtp)
+        {
+            return Result<SignInResult>.Ok(signedIn);
+        }
+
+        // Verification already succeeded, so the code is issued only for a real sign-in. A failed
+        // attempt above never reaches this point.
+        var issued = await _otp.IssueAsync(UserType.Internal, agent.Id, OtpPurpose.SignIn, cancellationToken);
+
+        _logger.LogInformation(
+            "Dev one-time code issued to {EmployeeCode}; OptimumCore:Auth:AllowDevOtpResponse is on.",
+            agent.EmployeeCode);
+
+        return Result<SignInResult>.Ok(signedIn with { Otp = issued });
+    }
+
+    /// <summary>
+    /// The second step: exchange the challenge the sign-in returned for the token. The challenge is
+    /// single-use and bound to the subject, so a code cannot be replayed or moved to another account.
+    /// </summary>
+    public async Task<Result<SignInResult>> VerifyOtpAsync(
+        VerifyOtpRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var redeemed = await _otp.RedeemAsync(request.ChallengeId, request.Otp, OtpPurpose.SignIn, cancellationToken);
+
+        if (redeemed.IsFailure)
+        {
+            return Result<SignInResult>.Fail(redeemed.Error!);
+        }
+
+        var subject = redeemed.Value;
+
+        if (subject.UserType != UserType.Internal)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
+                $"{subject.UserType} two-step sign-in is not built yet.");
+        }
+
+        var agent = await _db.Agents
+            .FirstOrDefaultAsync(item => item.Id == subject.SubjectId, cancellationToken);
+
+        if (agent is null || !agent.IsActive)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive,
+                "This account is deactivated. Contact an administrator.");
+        }
+
+        return Result<SignInResult>.Ok(await IssueAsync(agent, cancellationToken));
+    }
+
+    /// <summary>
+    /// Persists the failure counter / last-seen stamp. Two sign-ins for the same principal can collide
+    /// on the credential's <c>rowversion</c>; the verdict is already decided by then, so losing that
+    /// race must not turn a plain 401 into a 409 the sign-in form cannot explain.
+    /// </summary>
+    private async Task SaveBookkeepingAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _logger.LogInformation(
+                "Sign-in bookkeeping was superseded by a concurrent sign-in for the same credential.");
+
+            _db.ChangeTracker.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Mints the token for an already verified principal. The claims come from the roster and the role
+    /// catalogue, never from the request body: a caller cannot widen its own bundle by signing in.
+    /// </summary>
+    public async Task<SignInResult> IssueAsync(Agent agent, CancellationToken cancellationToken = default)
+    {
+        var roles = agent.Roles;
+        var permissions = await _roles.PermissionsForRolesAsync(roles, cancellationToken);
+        var actor = CaseActorRoles.ToActor(roles);
+        var token = _tokens.Issue(agent.Id, agent.FullName, roles, permissions, actor, agent.Branch);
+
+        return new SignInResult(
+            token.AccessToken,
+            token.TokenType,
+            token.ExpiresAt,
+            new SignInUser(
+                agent.Id,
+                nameof(UserType.Internal),
+                roles.Contains(Roles.Admin, StringComparer.OrdinalIgnoreCase),
+                agent.EmployeeCode,
+                agent.FullName,
+                roles,
+                permissions.ToArray(),
+                agent.OrgUnitId));
+    }
+
+    private static Result<SignInResult> Validation(string field, string message) =>
+        Result<SignInResult>.Fail(AppError.Validation(field, message));
+}

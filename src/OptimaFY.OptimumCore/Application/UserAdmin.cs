@@ -1,7 +1,9 @@
 using System.Net.Mail;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
@@ -27,9 +29,31 @@ public sealed record RegisterUserRequest(
     string FullName,
     string Branch,
     IReadOnlyList<string> Roles,
-    Guid? OrgUnitId = null);
+    Guid? OrgUnitId = null,
+    string? Password = null);
 
 public sealed record AssignOrgUnitRequest(Guid? OrgUnitId);
+
+/// <summary>An administrator reset. There is no current-password field: the caller holds <c>users.write</c>.</summary>
+public sealed record SetPasswordRequest(string NewPassword);
+
+/// <summary>
+/// The v1 create body. Unlike <see cref="RegisterUserRequest"/> this cannot update an existing user:
+/// the roster is created once and then edited field by field, so a create that loses a race answers
+/// 409 instead of silently overwriting the account somebody else just registered.
+/// </summary>
+public sealed record CreateUserRequest(
+    string? EmployeeCode,
+    string? Email,
+    string? FullName,
+    string? Gender,
+    IReadOnlyList<string> Roles,
+    Guid? OrgUnitId,
+    string? Branch = null,
+    string? Password = null);
+
+/// <summary>Editable roster fields. Omitted members keep their current value; the employee code is immutable.</summary>
+public sealed record UpdateUserRequest(string? FullName = null, string? Email = null, string? Branch = null);
 
 /// <summary>
 /// The staff roster's write path and paged read model. It is an upsert on employee code because the
@@ -42,13 +66,26 @@ public sealed class UserAdmin
     private readonly ISystemClock _clock;
     private readonly RoleCatalogService _roles;
     private readonly UserAuditLog _audit;
+    private readonly CredentialStore _credentials;
+    private readonly ICurrentUser _currentUser;
+    private readonly AuthOptions _authOptions;
 
-    public UserAdmin(OptimumCoreDbContext db, ISystemClock clock, RoleCatalogService roles, UserAuditLog audit)
+    public UserAdmin(
+        OptimumCoreDbContext db,
+        ISystemClock clock,
+        RoleCatalogService roles,
+        UserAuditLog audit,
+        CredentialStore credentials,
+        ICurrentUser currentUser,
+        IOptions<AuthOptions> authOptions)
     {
         _db = db;
         _clock = clock;
         _roles = roles;
         _audit = audit;
+        _credentials = credentials;
+        _currentUser = currentUser;
+        _authOptions = authOptions.Value;
     }
 
     public async Task<Result<UserResponse>> RegisterAsync(
@@ -71,6 +108,16 @@ public sealed class UserAdmin
         {
             return Result<UserResponse>.Fail(AppError.Validation(
                 nameof(request.Email), "A valid email address is required."));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Password))
+        {
+            var passwordError = PasswordPolicy.Validate(request.Password, _authOptions);
+
+            if (passwordError is not null)
+            {
+                return Result<UserResponse>.Fail(AppError.Validation(nameof(request.Password), passwordError));
+            }
         }
 
         var roles = request.Roles
@@ -165,9 +212,79 @@ public sealed class UserAdmin
         }
 
         await ReplaceRoleRowsAsync(agent.Id, roles, cancellationToken);
+        await ApplyPasswordAsync(agent, request.Password, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
+    }
+
+    /// <summary>
+    /// An administrator reset. It exists because password sign-in is only usable if staff who were
+    /// registered before it can be given a password; changing it again is the same call.
+    /// </summary>
+    public async Task<Result<UserResponse>> ResetPasswordAsync(
+        Guid userId,
+        SetPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await _db.Agents.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        if (agent is null)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.UserNotFound, $"User {userId} does not exist.");
+        }
+
+        if (!agent.IsActive)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.Forbidden,
+                $"'{agent.EmployeeCode}' is deactivated; reactivate the account first.");
+        }
+
+        var passwordError = PasswordPolicy.Validate(request.NewPassword, _authOptions);
+
+        if (passwordError is not null)
+        {
+            return Result<UserResponse>.Fail(AppError.Validation(PasswordPolicy.Field, passwordError));
+        }
+
+        await _credentials.SetPasswordAsync(
+            UserType.Internal, agent.Id, agent.EmployeeCode, request.NewPassword, cancellationToken);
+
+        _audit.Record(UserAuditActions.UserPasswordChanged, AuditEntityTypes.User, agent.Id,
+            $"{agent.EmployeeCode}'s password was reset by an administrator.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
+    }
+
+    /// <summary>
+    /// Registration honours a password only when the principal has none yet: an HR feed that re-sends
+    /// the roster must never silently reset a password somebody chose.
+    /// </summary>
+    private async Task ApplyPasswordAsync(Agent agent, string? password, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            await _credentials.RenameAsync(UserType.Internal, agent.Id, agent.EmployeeCode, cancellationToken);
+
+            return;
+        }
+
+        var existing = await _credentials.FindForSubjectAsync(UserType.Internal, agent.Id, cancellationToken);
+
+        if (existing is not null)
+        {
+            await _credentials.RenameAsync(UserType.Internal, agent.Id, agent.EmployeeCode, cancellationToken);
+
+            return;
+        }
+
+        await _credentials.SetPasswordAsync(
+            UserType.Internal, agent.Id, agent.EmployeeCode, password, cancellationToken);
+
+        _audit.Record(UserAuditActions.UserPasswordChanged, AuditEntityTypes.User, agent.Id,
+            $"{agent.EmployeeCode} registered with a password.");
     }
 
     /// <summary>Paged roster read: exact role filtering, substring search, one extra query for roles.</summary>
@@ -250,6 +367,28 @@ public sealed class UserAdmin
             return Result<UserResponse>.Fail(ErrorCodes.Conflict, $"User '{agent.EmployeeCode}' is already deactivated.");
         }
 
+        // Two refusals that only the v1 route asks for: locking yourself out of the console, and
+        // leaving the roster with nobody who can grant permissions back.
+        if (_currentUser.IsAuthenticated && _currentUser.SubjectId == agent.Id)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.CannotDeactivateSelf,
+                "You cannot deactivate your own account; ask another administrator to do it.");
+        }
+
+        if (agent.Roles.Contains(Roles.Admin, StringComparer.OrdinalIgnoreCase))
+        {
+            var activeAdmins = await _db.Agents.CountAsync(
+                candidate => candidate.IsActive
+                    && _db.UserRoles.Any(row => row.AgentId == candidate.Id && row.RoleCode == Roles.Admin),
+                cancellationToken);
+
+            if (activeAdmins <= 1)
+            {
+                return Result<UserResponse>.Fail(ErrorCodes.LastSuperAdmin,
+                    $"'{agent.EmployeeCode}' is the last active administrator; grant admin to someone else first.");
+            }
+        }
+
         var leads = await _db.OrgUnits.AnyAsync(
             unit => unit.LeaderAgentId == agent.Id && unit.IsActive, cancellationToken);
 
@@ -322,6 +461,273 @@ public sealed class UserAdmin
 
         return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
     }
+
+    /// <summary>
+    /// v1 create. Deliberately not an upsert: an HR feed that re-sends a row must not be able to reset
+    /// a password or wipe a role set, so a second create answers 409 and the caller edits instead.
+    /// </summary>
+    public async Task<Result<UserResponse>> CreateAsync(
+        CreateUserRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.EmployeeCode))
+        {
+            return Fail("employeeCode", "An employee code is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.FullName))
+        {
+            return Fail("employeeName", "A full name is required.");
+        }
+
+        if (!MailAddress.TryCreate(request.Email, out _))
+        {
+            return Fail("email", "A valid email address is required.");
+        }
+
+        var gender = NormaliseGender(request.Gender);
+
+        if (gender.IsFailure)
+        {
+            return Result<UserResponse>.Fail(gender.Error!);
+        }
+
+        var roles = await NormaliseRolesAsync(request.Roles, cancellationToken);
+
+        if (roles.IsFailure)
+        {
+            return Result<UserResponse>.Fail(roles.Error!);
+        }
+
+        if (request.OrgUnitId is null)
+        {
+            return Fail("orgUnitId", "An organisation unit is required.");
+        }
+
+        var unit = await _db.OrgUnits
+            .FirstOrDefaultAsync(item => item.Id == request.OrgUnitId, cancellationToken);
+
+        if (unit is null)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.OrgUnitNotFound,
+                $"Organisation unit {request.OrgUnitId} does not exist.");
+        }
+
+        if (!unit.IsActive)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.OrgUnitInactive,
+                $"Organisation unit '{unit.Code}' is deactivated.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Password))
+        {
+            var passwordError = PasswordPolicy.Validate(request.Password, _authOptions);
+
+            if (passwordError is not null)
+            {
+                return Fail("password", passwordError);
+            }
+        }
+
+        var employeeCode = request.EmployeeCode.Trim();
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        if (await _db.Agents.AnyAsync(agent => agent.EmployeeCode == employeeCode, cancellationToken))
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.DuplicateEmployeeCode,
+                $"Employee code '{employeeCode}' is already in use.");
+        }
+
+        if (await _db.Agents.AnyAsync(agent => agent.Email == email, cancellationToken))
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.DuplicateEmail,
+                $"Email '{email}' already belongs to another user.");
+        }
+
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? unit.Code : request.Branch.Trim();
+        var created = Agent.Register(
+            employeeCode, email, request.FullName.Trim(), branch, roles.Value, _clock.UtcNow, gender.Value);
+
+        created.SetOrgUnit(unit.Id);
+
+        _db.Agents.Add(created);
+
+        await ReplaceRoleRowsAsync(created.Id, roles.Value, cancellationToken);
+        await ApplyPasswordAsync(created, request.Password, cancellationToken);
+
+        _audit.Record(UserAuditActions.UserRegistered, AuditEntityTypes.User, created.Id,
+            $"{employeeCode} registered with role(s) {string.Join(", ", roles.Value)}.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<UserResponse>.Ok(await ToResponseAsync(created, cancellationToken));
+    }
+
+    /// <summary>Edits the mutable roster fields. A null member keeps its current value.</summary>
+    public async Task<Result<UserResponse>> UpdateAsync(
+        Guid userId,
+        UpdateUserRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await _db.Agents.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        if (agent is null)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.UserNotFound, $"User {userId} does not exist.");
+        }
+
+        var fullName = string.IsNullOrWhiteSpace(request.FullName) ? agent.FullName : request.FullName.Trim();
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? agent.Branch : request.Branch.Trim();
+        var email = agent.Email;
+
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            if (!MailAddress.TryCreate(request.Email, out _))
+            {
+                return Fail("email", "A valid email address is required.");
+            }
+
+            email = request.Email.Trim().ToLowerInvariant();
+
+            var owner = await _db.Agents.AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Email == email && item.Id != agent.Id, cancellationToken);
+
+            if (owner is not null)
+            {
+                return Result<UserResponse>.Fail(ErrorCodes.DuplicateEmail,
+                    $"Email '{email}' already belongs to '{owner.EmployeeCode}'.");
+            }
+        }
+
+        agent.Update(email, fullName, branch, agent.Roles);
+
+        _audit.Record(UserAuditActions.UserUpdated, AuditEntityTypes.User, agent.Id,
+            $"{agent.EmployeeCode} updated: {fullName}, {email}, branch {branch}.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
+    }
+
+    /// <summary>
+    /// Replaces the whole role set. A replace rather than a grant/revoke pair because the editor sends
+    /// the checkboxes as they now stand; both <see cref="UserRole"/> rows and the denormalised
+    /// <c>RolesCsv</c> move together.
+    /// </summary>
+    public async Task<Result<UserResponse>> SetRolesAsync(
+        Guid userId,
+        IReadOnlyList<string>? roles,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await _db.Agents.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        if (agent is null)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.UserNotFound, $"User {userId} does not exist.");
+        }
+
+        var normalised = await NormaliseRolesAsync(roles, cancellationToken);
+
+        if (normalised.IsFailure)
+        {
+            return Result<UserResponse>.Fail(normalised.Error!);
+        }
+
+        var previous = agent.Roles.OrderBy(role => role, StringComparer.Ordinal).ToArray();
+
+        agent.SetRoles(normalised.Value);
+
+        await ReplaceRoleRowsAsync(agent.Id, normalised.Value, cancellationToken);
+
+        _audit.Record(UserAuditActions.UserRolesChanged, AuditEntityTypes.User, agent.Id,
+            $"{agent.EmployeeCode} roles [{string.Join(", ", previous)}] -> [{string.Join(", ", normalised.Value)}].");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
+    }
+
+    /// <summary>Brings a deactivated user back. Their password and role set are untouched.</summary>
+    public async Task<Result<UserResponse>> ActivateAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await _db.Agents.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        if (agent is null)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.UserNotFound, $"User {userId} does not exist.");
+        }
+
+        if (agent.IsActive)
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.Conflict,
+                $"User '{agent.EmployeeCode}' is already active.");
+        }
+
+        agent.Reactivate();
+
+        _audit.Record(UserAuditActions.UserActivated, AuditEntityTypes.User, agent.Id,
+            $"{agent.EmployeeCode} reactivated.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<UserResponse>.Ok(await ToResponseAsync(agent, cancellationToken));
+    }
+
+    /// <summary>Trims, lower-cases, de-duplicates and then checks the role codes a caller may grant.</summary>
+    private async Task<Result<string[]>> NormaliseRolesAsync(
+        IReadOnlyList<string>? roles,
+        CancellationToken cancellationToken)
+    {
+        var normalised = (roles ?? [])
+            .Where(role => !string.IsNullOrWhiteSpace(role))
+            .Select(role => role.Trim().ToLowerInvariant())
+            .Distinct()
+            .OrderBy(role => role, StringComparer.Ordinal)
+            .ToArray();
+
+        if (normalised.Length == 0)
+        {
+            return Result<string[]>.Fail(AppError.Validation("roleCodes", "At least one role is required."));
+        }
+
+        var machine = normalised.Where(role => !RoleCatalogService.IsAssignableToUser(role)).ToArray();
+
+        if (machine.Length > 0)
+        {
+            return Result<string[]>.Fail(AppError.Validation("roleCodes",
+                $"Machine role(s) cannot be granted to a person: {string.Join(", ", machine)}."));
+        }
+
+        var unknown = await _roles.UnknownRolesAsync(normalised, cancellationToken);
+
+        if (unknown.Length > 0)
+        {
+            return Result<string[]>.Fail(AppError.Validation("roleCodes",
+                $"Unknown role(s): {string.Join(", ", unknown)}."));
+        }
+
+        return Result<string[]>.Ok(normalised);
+    }
+
+    /// <summary>Normalises <c>M</c>/<c>F</c> and refuses anything else; null stays null.</summary>
+    private static Result<string?> NormaliseGender(string? gender)
+    {
+        if (string.IsNullOrWhiteSpace(gender))
+        {
+            return Result<string?>.Ok(null);
+        }
+
+        var value = gender.Trim().ToUpperInvariant();
+
+        return value is "M" or "F"
+            ? Result<string?>.Ok(value)
+            : Result<string?>.Fail(AppError.Validation("gender", "Gender must be 'M' or 'F'."));
+    }
+
+    private static Result<UserResponse> Fail(string field, string message) =>
+        Result<UserResponse>.Fail(AppError.Validation(field, message));
 
     private async Task ReplaceRoleRowsAsync(
         Guid agentId,

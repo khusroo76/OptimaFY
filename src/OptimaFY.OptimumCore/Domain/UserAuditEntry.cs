@@ -48,7 +48,10 @@ public static class UserAuditActions
     public const string UserRegistered = "user.registered";
     public const string UserUpdated = "user.updated";
     public const string UserDeactivated = "user.deactivated";
+    public const string UserActivated = "user.activated";
+    public const string UserRolesChanged = "user.roles-changed";
     public const string UserOrgUnitChanged = "user.org-unit-changed";
+    public const string UserPasswordChanged = "user.password-changed";
     public const string RoleCreated = "role.created";
     public const string RoleUpdated = "role.updated";
     public const string OrgUnitCreated = "org-unit.created";

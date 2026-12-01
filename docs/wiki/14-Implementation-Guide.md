@@ -54,7 +54,7 @@ external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call
 | UAT (Windows / IIS) | `http://<uat-server>:5080` | One IIS site per host; only the gateway is public — see [Deployment](11-Deployment#windows-server--iis-deployment-uat) |
 | Anything shared | `https://<host>` | TLS terminates at the gateway; the engines speak HTTP internally |
 
-Every path below is relative to that base URL, e.g. `POST {base}/api/auth/agent-token`. The gateway
+Every path below is relative to that base URL, e.g. `POST {base}/api/v1/core/auth/login`. The gateway
 forwards to the engine that owns the prefix:
 
 | Path prefix | Engine | Port |
@@ -67,6 +67,7 @@ forwards to the engine that owns the prefix:
 | `/api/auth/{**catch-all}` | OptimumCore | 5087 |
 | `/api/agents/{**catch-all}` | OptimumCore | 5087 |
 | `/api/core/{**catch-all}` | OptimumCore | 5087 |
+| `/api/v1/{**catch-all}` | OptimumCore | 5087 |
 
 `GET /gateway/routes` is **anonymous** and returns the live table — the quickest way to confirm a fresh
 environment is wired correctly:
@@ -133,38 +134,43 @@ array.
   gateway that path matches nothing and answers 404 from YARP. Until it is added, the template admin screen
   must reach NotificationEngine on its own host (5085) or stay feature-flagged
   ([08](14-Implementation-Guide/08-Templates-and-Messages)).
-- **`/api/v1` is not routed either.** Chapter [01](14-Implementation-Guide/01-User-Management) publishes a
-  "Target contract v1 — Planned" for identity (password sign-in, OTP, PROs). None of those paths resolve: the
-  host does not map the group and YARP has no `/api/v1` entry, so a probe returns 404 twice over. Building a
-  screen against them today means building against a 404.
+- **`/api/v1` is routed for sign-in only.** `POST /api/v1/core/auth/login` is mapped by OptimumCore and
+  forwarded by YARP (`v1` → `optimum-core`). The rest of the v1 surface in chapter
+  [01](14-Implementation-Guide/01-User-Management) is still a target contract: those paths answer 404 from
+  the host. `Pro` and `Applicant` sign-in answer **501 `not_implemented`** until the OTP challenge lands.
 - **No CORS**, as above: a browser on another origin fails preflight.
 - **Swagger is exposed on every host.** Block `/swagger` at the proxy for shared environments.
 
 ## Authentication
 
-Two token kinds, same issuer, same signature. Both endpoints are **anonymous** — a caller with no token
-uses them.
+Staff sign in with a password. The sign-in route is **anonymous** — a caller with no token uses it.
 
 | Who | Call | Body |
 |---|---|---|
-| Staff (agent, IMT, team leader, admin) | `POST /api/auth/agent-token` | `{"employeeCode":"EMP-1001"}` |
+| Staff (agent, IMT, team leader, admin) | `POST /api/v1/core/auth/login` | `{"userType":"Internal","identifier":"EMP-1001","password":"OptimaFY#2026"}` |
 | Applicant (IMS portal) | `POST /api/auth/applicant-token` | `{"externalId":"APL-1","email":"noor@example.com","fullName":"Noor Al-Harbi"}` |
 
-The token is inside the envelope, at `.value`:
+`POST /api/auth/agent-token` — the employee-code-only route — still exists but answers **403 `forbidden`**
+unless the host sets `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens`. An employee code is not a
+credential; do not build a screen against it
+([01](14-Implementation-Guide/01-User-Management#legacy-staff-route--closed-by-default)).
+
+The staff token sits in the v1 envelope, at `.data`:
 
 ```json
 {
   "success": true,
-  "status": { "code": 200, "description": "OK" },
-  "value": {
+  "message": "Authentication successful.",
+  "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "tokenType": "Bearer",
     "expiresAt": "2026-11-30T12:15:00+00:00",
-    "subject": "EMP-1001",
-    "roles": ["admin"]
+    "user": { "userId": "7f2c1d4e-…", "employeeCode": "EMP-1001", "roleCodes": ["admin"], "permissions": ["users.read", "…"] }
   }
 }
 ```
+
+The applicant token keeps the older envelope, with the token at `.value`.
 
 Send it on every call: `Authorization: Bearer <accessToken>`.
 

@@ -16,6 +16,12 @@ public sealed class Agent
 
     public string Branch { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Optional roster attribute carried from the HR feed. Kept as a single character (<c>M</c>/<c>F</c>)
+    /// because that is what the v1 create form collects and what IMS exports; null means "not stated".
+    /// </summary>
+    public string? Gender { get; private set; }
+
     /// <summary>Comma separated role slugs (validation_agent, team_leader, ...).</summary>
     public string RolesCsv { get; private set; } = string.Empty;
 
@@ -41,12 +47,14 @@ public sealed class Agent
         string fullName,
         string branch,
         IEnumerable<string> roles,
-        DateTimeOffset now) => new()
+        DateTimeOffset now,
+        string? gender = null) => new()
         {
             EmployeeCode = employeeCode,
             Email = email,
             FullName = fullName,
             Branch = branch,
+            Gender = gender,
             RolesCsv = string.Join(',', roles.Distinct(StringComparer.OrdinalIgnoreCase)),
             IsActive = true,
             CreatedAt = now,
@@ -66,10 +74,19 @@ public sealed class Agent
 
     public void SetOrgUnit(Guid? orgUnitId) => OrgUnitId = orgUnitId;
 
+    public void SetGender(string? gender) => Gender = gender;
+
     public void Deactivate(DateTimeOffset now)
     {
         IsActive = false;
         DeactivatedAt = now;
+    }
+
+    /// <summary>Reverses <see cref="Deactivate"/>; the audit trail keeps both events.</summary>
+    public void Reactivate()
+    {
+        IsActive = true;
+        DeactivatedAt = null;
     }
 
     public void SetOpenCaseload(int caseload) => OpenCaseload = caseload < 0 ? 0 : caseload;

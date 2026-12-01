@@ -79,13 +79,38 @@ public static class ErrorCodes
     public const string OrgUnitLeaderNotMember = "org_unit_leader_not_member";
     public const string OrgUnitRootExists = "org_unit_root_exists";
 
+    // Sign-in (`POST /api/v1/core/auth/login` and the legacy token routes)
+    /// <summary>Unknown identifier and wrong password answer with this one code, on purpose.</summary>
+    public const string InvalidCredentials = "invalid_credentials";
+    public const string AccountInactive = "account_inactive";
+    public const string AccountLocked = "account_locked";
+    public const string PasswordAlreadySet = "password_already_set";
+    /// <summary>A route whose contract exists on paper but is not built in this release.</summary>
+    public const string NotImplemented = "not_implemented";
+
+    // The v1 second factor (`POST /api/v1/core/auth/verify-otp`)
+    public const string OtpInvalid = "otp_invalid";
+    public const string OtpExpired = "otp_expired";
+    public const string OtpAlreadyUsed = "otp_already_used";
+    public const string OtpAttemptsExceeded = "otp_attempts_exceeded";
+    /// <summary><c>isDev: 1</c> on a host that does not expose one-time codes.</summary>
+    public const string DevOtpNotEnabled = "dev_otp_not_enabled";
+
+    // v1 user management (`/api/v1/core/users`): the roster is keyed on employee code and email
+    public const string DuplicateEmployeeCode = "duplicate_employee_code";
+    public const string DuplicateEmail = "duplicate_email";
+    public const string CannotDeactivateSelf = "cannot_deactivate_self";
+    public const string LastSuperAdmin = "last_super_admin";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
         ValidationFailed or ReasonRequired or BackDatingNotAllowed or ResultRequired
-            or SlaProfileInvalid or InsufficiencyNotDue or OrgUnitLevelInvalid => 400,
-        Unauthorized => 401,
-        Forbidden or InvalidSignature => 403,
+            or SlaProfileInvalid or InsufficiencyNotDue or OrgUnitLevelInvalid
+            or OtpInvalid or OtpExpired or OtpAlreadyUsed => 400,
+        Unauthorized or InvalidCredentials => 401,
+        Forbidden or InvalidSignature or AccountInactive or AccountLocked
+            or DevOtpNotEnabled => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound => 404,
@@ -94,11 +119,16 @@ public static class ErrorCodes
             or NotificationNotRetryable or NotificationTemplateExists
             or UserLeadsOrgUnit or RoleImmutable or RoleInUse or OrgUnitCodeExists
             or OrgUnitCycle or OrgUnitHasChildren or OrgUnitHasMembers or OrgUnitInactive
-            or OrgUnitLeaderNotMember or OrgUnitRootExists => 409,
+            or OrgUnitLeaderNotMember or OrgUnitRootExists or PasswordAlreadySet
+            or DuplicateEmployeeCode or DuplicateEmail or CannotDeactivateSelf
+            or LastSuperAdmin => 409,
+        // A burned challenge is a throttling answer, not a validation one: try again later.
+        OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,
         // a duplicate handover…), so it answers 409 like the concurrency path in ApiExceptionMiddleware.
         Conflict => 409,
         NoAgentAvailable or DependencyUnavailable => 503,
+        NotImplemented => 501,
         _ => 422,
     };
 }

@@ -2,7 +2,7 @@
 
 > **Engines:** `OptimaFY.OptimumCore` (sign-in), `OptimaFY.CaseEngine`, `OptimaFY.InsuffEngine`,
 > `OptimaFY.CaseSlaEngine`, `OptimaFY.NotificationEngine` (the four reads every dashboard composes)
-> **Gateway prefixes:** `/api/auth`, `/api/cases`, `/api/insufficiencies`, `/api/sla`, `/api/notifications`
+> **Gateway prefixes:** `/api/v1/core/auth`, `/api/auth`, `/api/cases`, `/api/insufficiencies`, `/api/sla`, `/api/notifications`
 >
 > There is **no dashboard endpoint**. No route called `/dashboard`, `/api/dashboard/*` or `/api/stats/*`
 > exists in any host — YARP answers **404** for them. A dashboard is a **recipe**: an ordered list of the
@@ -11,10 +11,10 @@
 ## Sign in
 
 ```http
-POST /api/auth/agent-token
+POST /api/v1/core/auth/login
 Content-Type: application/json
 
-{ "employeeCode": "EMP-3001" }
+{ "userType": "Internal", "identifier": "EMP-3001", "password": "Str0ng!Passphrase" }
 ```
 
 Response (chapter [01](01-User-Management) has the full contract, failure codes and lifetime):
@@ -22,25 +22,33 @@ Response (chapter [01](01-User-Management) has the full contract, failure codes 
 ```json
 {
   "success": true,
-  "status": { "code": 200, "description": "OK" },
-  "value": {
+  "message": "Authentication successful.",
+  "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "tokenType": "Bearer",
     "expiresAt": "2026-11-30T18:15:00+00:00",
-    "subject": "EMP-3001",
-    "roles": ["validation_agent"]
+    "user": {
+      "userId": "7f2c1d4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f",
+      "userType": "Internal",
+      "isSuperAdmin": false,
+      "employeeCode": "EMP-3001",
+      "employeeName": "Noor Al-Harbi",
+      "roleCodes": ["validation_agent"],
+      "permissions": ["org.read", "users.read"],
+      "orgUnitId": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11"
+    }
   }
 }
 ```
 
-Applicants use `POST /api/auth/applicant-token` with `{ "externalId", "email", "fullName" }` and receive
-`roles: ["applicant"]` with no permissions.
+The screen is **three inputs**: user type, identifier (the employee code for staff) and password. Nothing
+else mints a token. `POST /api/auth/agent-token` is the old code-only route and answers **403** unless the
+host turns `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` back on — do not ship a form against it.
 
-> **When v1 lands, this screen changes shape.** The target contract in [01](01-User-Management) replaces both
-> routes with `POST /api/v1/core/auth/login` (explicit `userType`: `Internal | Pro | Applicant`), which
-> answers **either** a token **or** an OTP challenge — so sign-in becomes two steps for a PRO, an applicant
-> and a super admin, and stays one step for ordinary staff. Build the two-step layout behind a flag now, and
-> do not add a password field to the v0 form: it would be collected and ignored.
+Applicants use `POST /api/auth/applicant-token` with `{ "externalId", "email", "fullName" }` and receive
+`roles: ["applicant"]` with no permissions; `Pro`/`Applicant` through the password route answer
+**501 `not_implemented`** until the OTP challenge lands, so build the two-step (password → OTP) layout
+behind a flag rather than against a live endpoint.
 
 ### What the token tells the SPA
 

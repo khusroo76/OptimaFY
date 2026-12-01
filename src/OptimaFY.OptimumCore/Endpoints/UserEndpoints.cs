@@ -72,6 +72,15 @@ public static class UserEndpoints
             .RequirePermission(Permissions.UsersWrite)
             .WithName("AssignUserOrgUnit");
 
+        users.MapPut("/{userId:guid}/password", (
+                Guid userId,
+                SetPasswordRequest request,
+                UserAdmin admin,
+                CancellationToken cancellationToken) =>
+                admin.ResetPasswordAsync(userId, request, cancellationToken).ToApiResultAsync())
+            .RequirePermission(Permissions.UsersWrite)
+            .WithName("SetUserPassword");
+
         return endpoints;
     }
 }

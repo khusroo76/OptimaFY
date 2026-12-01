@@ -1,7 +1,7 @@
 # 01 · User Management — sign-in, staff, PROs, roles, organisation, audit
 
-> **Engine:** `OptimaFY.OptimumCore` · **Gateway prefixes:** `/api/auth`, `/api/agents`, `/api/core/*`
-> (and the planned `/api/v1/core/*`) · **Direct host (internal):** `http://127.0.0.1:5087` ·
+> **Engine:** `OptimaFY.OptimumCore` · **Gateway prefixes:** `/api/auth`, `/api/agents`, `/api/core/*`,
+> `/api/v1/core/*` · **Direct host (internal):** `http://127.0.0.1:5087` ·
 > **Swagger:** `/swagger` on the host
 >
 > This chapter is the identity half of the system: who signs in, what a token carries, the staff roster,
@@ -11,11 +11,14 @@
 > **Two contracts on this page.**
 >
 > - **Implemented** fences are what the running build answers today — `/api/auth/*`, `/api/agents/*`,
->   `/api/core/*`. They were checked against `src/` and they are what you can call right now.
-> - **Target contract v1 — Planned** blocks are the agreed shape of the same capability once the identity
->   work lands: `/api/v1/core/*`, password sign-in, OTP for external parties, sessions and revocation,
->   PROs. **Nothing in a Planned block resolves today.** Through the gateway those paths answer **404 from
->   YARP** (the router has no `/api/v1` entry yet); on the OptimumCore host they answer 404 as well.
+>   `/api/core/*`, and the whole staff v1 surface: `POST /api/v1/core/auth/login` (with the `isDev` code
+>   echo), `POST /api/v1/core/auth/verify-otp`, `GET /api/v1/core/auth/password-policy`,
+>   `/api/v1/core/users`, `/api/v1/core/roles`, `/api/v1/core/permissions` and `/api/v1/core/audit`.
+>   They were checked against `src/` and against a live host, and they are what you can call right now.
+> - **Target contract v1 — Planned** blocks are the agreed shape of a capability that is *not* built:
+>   OTP delivery by email/SMS for PROs and applicants, refresh tokens and revocation, `/api/v1/core/pros`,
+>   and the first-login password route. **Nothing in a Planned block resolves today** — those paths answer
+>   **404 from the host**, not from the gateway.
 >
 > Read a Planned block as a commitment with a date missing, not as documentation of the build.
 
@@ -43,29 +46,30 @@ organisation tree: a user's manager is the `leaderAgentId` of the unit the user 
 `GET /api/core/org-units`, and set it with `PUT /api/core/org-units/{unitId}` — see
 [Organisation units](#organisation-units).
 
-### Field map — today → target v1
+### Field map — v0 → v1 (both live)
 
-| Concept | Today (`/api/core/users`) | Target v1 (`/api/v1/core/users`) |
+| Concept | v0 (`/api/core/users`) | v1 (`/api/v1/core/users`) |
 |---|---|---|
 | Display name | `fullName` | `employeeName` |
-| Roles | `roles: ["validation_agent"]` — array, required | `roleCode: "validation_agent"` — one at create; `PUT …/roles` replaces the set |
+| Roles | `roles: ["validation_agent"]` — array, required | `roleCodes: [...]` in every response; `roleCode` (one) **or** `roleCodes` (many) accepted at create; `PUT …/roles` replaces the set |
 | Organisation unit | `orgUnitId` — optional | `orgUnitId` — **required at create**, it is the reporting line |
 | Status | `isActive: true \| false` | `status: "Active" \| "Inactive"` |
-| Branch | `branch` — free text, required | dropped: the unit's `path` says where the person sits |
-| Gender | — | `gender: "M" \| "F"` (new) |
-| First sign-in | — | `firstLoginRequired: true` (new) |
-| Password / OTP | — | never in a payload; issued and reset through `/api/v1/core/auth/*` |
+| Branch | `branch` — free text | `branch` — still a field, defaults to the unit's code |
+| Gender | — | `gender: "M" \| "F"` (new column on `Agents`, nullable) |
+| First sign-in | — | `firstLoginRequired` / `passwordSet` / `lastSignInAt` (derived from `CoreCredentials`, not stored) |
+| Password / OTP | — | never in a read payload; set through `PUT /api/v1/core/users/{id}/password`, verified through `/api/v1/core/auth/*` |
 | Reporting manager | — | **not a field** — the unit's `leaderAgentId` |
-| External party | — | `POST /api/v1/core/pros` (`proCode`, no `employeeCode`, no `orgUnitId`) |
+| External party | — | `POST /api/v1/core/pros` *(planned — no table yet)* |
 
 ## Who may call what
 
 | Route group | Policy | Meaning for the UI |
 |---|---|---|
-| `POST /api/auth/agent-token`, `/applicant-token` | anonymous | Sign-in screen, no header |
-| `GET /api/agents`, `GET /api/core/users`, `GET /api/core/roles`, `GET /api/core/permissions`, `GET /api/core/org-units`, `GET /api/core/audit` | permission (`users.read`, `roles.read`, `org.read`, `audit.read`) | Show the screen only if the token carries the permission |
-| `POST /api/core/users`, `PUT /api/core/users/{id}/org-unit`, `POST /api/core/org-units*`, `PUT /api/core/roles/{code}` | permission (`users.write`, `org.write`, `roles.write`) | Hide the edit affordances otherwise |
-| `POST /api/core/users/{id}/deactivate` | `users.deactivate` | Administrator-only in the seeded catalogue |
+| `POST /api/v1/core/auth/login`, `/applicant-token` | anonymous | Sign-in screen, no header |
+| `POST /api/auth/agent-token` | anonymous, **403 by default** | Legacy; only answers when the host sets `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` |
+| `GET /api/agents`, `GET /api/v1/core/users`, `GET /api/core/users`, `GET /api/v1/core/roles`, `GET /api/v1/core/permissions`, `GET /api/core/roles`, `GET /api/core/permissions`, `GET /api/core/org-units`, `GET /api/v1/core/audit`, `GET /api/core/audit` | permission (`users.read`, `roles.read`, `org.read`, `audit.read`) | Show the screen only if the token carries the permission |
+| `POST /api/v1/core/users`, `PUT /api/v1/core/users/{id}`, `/roles`, `/password`, `/org-unit`, `POST /api/core/users`, `PUT /api/core/users/{id}/org-unit`, `PUT /api/core/users/{id}/password`, `POST /api/core/org-units*`, `PUT /api/v1/core/roles/{code}`, `PUT /api/core/roles/{code}` | permission (`users.write`, `org.write`, `roles.write`) | Hide the edit affordances otherwise |
+| `PATCH /api/v1/core/users/{id}/activate` · `/deactivate`, `POST /api/core/users/{id}/deactivate` | `users.deactivate` | Administrator-only in the seeded catalogue |
 | `GET`, `POST /api/v1/core/pros` *(planned)* | permission (`pros.read`, `pros.write`) | The external register; neither code exists in the catalogue yet |
 | `POST /api/agents` (legacy) | `admin` role | Legacy path, kept for the old portal |
 
@@ -83,21 +87,50 @@ build them early. Seeded bundles:
 | `imt_agent` | `users.read`, `org.read` |
 | `applicant`, `integration`, `internal` | none — they exist so a user can be recognised, not to administer |
 
-## Sign in — implemented (v0)
+## Sign in — implemented (password)
 
-> **No password in this build.** The employee code (staff) or the external id (applicant) *is* the
-> credential. The target contract further down replaces both routes with password sign-in plus OTP; until
-> that lands, do not render a password field against these two endpoints — it would be collected and
-> ignored.
+Staff sign in with **three fields**: `userType`, `identifier` and `password`. The contract is
+`POST /api/v1/core/auth/login` (full sample, failure codes and the v1 envelope are
+[further down](#post-apiv1coreauthlogin--one-route-four-audiences)):
 
-### Staff: employee code
+```http
+POST /api/v1/core/auth/login
+Content-Type: application/json
 
-`POST /api/auth/agent-token` — no header needed. Every internal role uses it: `validation_agent`,
-`imt_agent`, `team_leader`, `admin`, `internal`, `integration`.
+{ "userType": "Internal", "identifier": "EMP-1001", "password": "OptimaFY#2026" }
+```
 
-```json
+The employee code alone mints nothing. `POST /api/auth/agent-token` still exists for callers that
+predate the change but answers **403 `forbidden`** unless the host sets
+`OptimumCore:Auth:AllowLegacyEmployeeCodeTokens: true`; read
+[Legacy staff route](#legacy-staff-route--closed-by-default) before turning it back on.
+`POST /api/auth/applicant-token` stays open (`AllowApplicantExternalIdTokens`) because IMS owns
+applicant identity and applicants hold no password in this build.
+
+Passwords live in `CoreCredentials` (one row per principal, `{ userType, subjectId }`), hashed with
+PBKDF2-HMAC-SHA256 at 210 000 iterations, salt per row, and verified in constant time
+(`PasswordHasher` in `OptimaFY.Core/Security`). The hash is never returned by any endpoint. Setting a
+password is `PUT /api/core/users/{userId}/password` (`users.write`), or the optional `password` field
+on `POST /api/core/users` — honoured on create only, so an HR feed cannot silently reset a password.
+
+### Legacy staff route — closed by default
+
+```http
+POST /api/auth/agent-token
+Content-Type: application/json
+
 { "employeeCode": "EMP-1001" }
 ```
+
+Answers **403 `forbidden`** — "POST /api/auth/agent-token is disabled on this host. Sign in with
+POST /api/v1/core/auth/login (userType, identifier and password)." — unless
+`OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` is set to `true`. Setting it `true` and leaving
+`LegacyTokenKey` empty makes the enable flag the only gate; setting `LegacyTokenKey` as well requires
+that shared secret in the `X-Legacy-Token-HeaderName` header (`X-Legacy-Token-Key` by default),
+compared in constant time. Turn it on for a demo whose clients have not moved yet, never for a host
+reachable from outside the workstation.
+
+Once enabled, the legacy answers are the v0 envelope:
 
 ```json
 {
@@ -113,16 +146,11 @@ build them early. Seeded bundles:
 }
 ```
 
-- **`subject` is the user's GUID, not the employee code** — it is `sub` from the token (`TokenService`
-  issues `sub = agent.Id`, and `name` carries the display name). The response never echoes the employee
-  code, so keep it in memory or `sessionStorage` if you want to re-issue a token without a form. Building
-  "my cases" links from `subject` is correct; filtering on `EMP-1001` would silently return nothing.
-- An unknown employee code is a **404 `not_found`** ("Agent 'EMP-9999' does not exist.") and a deactivated
-  one is a **403 `forbidden`** ("Agent 'EMP-3001' is deactivated.") — two different messages on purpose:
-  the first is a typo, the second is an HR action. Neither is a password failure; there is no password in
-  this release, identity is the code the HR feed reconciles against.
-- The seeded administrator (`EMP-1001`) exists only while the roster is empty; once real users are
-  registered it is deactivated and the code answers 403.
+- **`subject` is the user's GUID, not the employee code** — it is `sub` from the token
+  (`TokenService` issues `sub = agent.Id`, and `name` carries the display name).
+- An unknown employee code is a **404 `not_found`** and a deactivated one a **403 `forbidden`**;
+  neither route now exists as a security boundary, so prefer the password route's single
+  `invalid_credentials` answer.
 
 ### Applicant: external id
 
@@ -155,28 +183,31 @@ optional and falls back to the email. A missing `externalId` or `email` is **400
 | Property | Value |
 |---|---|
 | Lifetime | 480 minutes (8 h) — `Jwt:ExpiryMinutes`, same value on every host |
-| Refresh | none — call the same endpoint again |
+| Refresh | none — sign in again (refresh arrives with `CoreUserSessions`, not built) |
+| Revocation | none — a token stays valid until it expires; deactivating a user blocks the *next* sign-in, not a live token |
 | Clock skew tolerated by the server | 30 seconds |
 | Storage | `sessionStorage` (or memory) is enough; the token is a bearer credential, so avoid `localStorage` if XSS is a concern |
 
 Expiry is readable client-side: `expiresAt`, or `exp` inside the token. When the API answers **401**,
-re-issue a token with the stored employee code and retry once; if that fails, sign the user out. There is
-nothing to revoke in v0: a token stays valid until it expires, which is exactly what the target contract
-fixes.
+send the user back to the sign-in form — the password, not a stored employee code, is what mints the
+next token.
 
-## Target contract v1 — sign-in — Planned — not implemented
+## Implemented v1 sign-in — staff only so far
 
-> **Planned — not implemented.** `/api/v1` is mapped in neither `Program.cs` nor `ReverseProxy:Routes`.
-> A probe returns 404 today. Everything below is the agreed contract, not the build.
+> **Implemented for `userType: Internal`.** `POST /api/v1/core/auth/login`, `POST /api/v1/core/auth/verify-otp`
+> and `GET /api/v1/core/auth/password-policy` are mapped on `OptimaFY.OptimumCore` (port 5087) and routed by
+> the gateway (`/api/v1/{**catch-all}` → `optimum-core`). `Pro` and `Applicant` answer **501
+> `not_implemented`** — they have no password and no delivery channel yet, and an applicant still signs in
+> through `POST /api/auth/applicant-token`.
 
-Four stores have to exist first, and all four are new:
+Of the four stores the target design needs, two exist in this build:
 
-| Store | Holds |
-|---|---|
-| `CoreCredentials` | one row per principal, keyed `{ userType, subjectId }`, with `identifier` and a password hash |
-| `CoreOtpChallenges` | code hash + per-challenge salt, expiry, attempt counter, consumed-at |
-| `CoreUserSessions` | one row per sign-in: refresh token hash, `createdAt`, `revokedAtUtc`, `jti` |
-| `CoreTokenDenylist` | one row per revoked `jti`, with its `exp` so the table can be swept |
+| Store | Holds | Status |
+|---|---|---|
+| `CoreCredentials` | one row per principal, keyed `{ userType, subjectId }`, with `identifier`, a PBKDF2 hash, the failure counter and the lock window | **exists** — migration `AddCoreCredentials` |
+| `CoreOtpChallenges` | `challengeId`, code hash + per-challenge salt, expiry, attempt counter, consumed-at | **exists** — migration `AddCoreOtpChallengesAndUserGender` |
+| `CoreUserSessions` | one row per sign-in: refresh token hash, `createdAt`, `revokedAtUtc`, `jti` | planned |
+| `CoreTokenDenylist` | one row per revoked `jti`, with its `exp` so the table can be swept | planned |
 
 `TokenService` stays the only issuer — the new work happens in front of it, not inside it.
 
@@ -213,12 +244,17 @@ field to red-line. Treat `errors[].code` as the branch key and `message` as pros
 `externalId`) and the server must not guess from the shape of the body. `isSuperAdmin` is **never** sent by
 a client; it is read from the staff member's role bundle.
 
-| Body | Who | Answer |
-|---|---|---|
-| `{ "userType": "Internal", "identifier": "EMP-3001", "password": "…" }` | staff | **token** |
-| `{ "userType": "Internal", "identifier": "ADMIN001", "password": "…" }` | super admin | **OTP challenge** |
-| `{ "userType": "Pro", "identifier": "PRO-1001", "password": "…" }` | PRO | **OTP challenge** |
-| `{ "userType": "Applicant", "identifier": "APL-1", "password": "…" }` | applicant | **OTP challenge** |
+| Body | Who | Answer | Status |
+|---|---|---|---|
+| `{ "userType": "Internal", "identifier": "EMP-3001", "password": "…" }` | staff | **token** | **implemented** |
+| `{ "userType": "Internal", "identifier": "ADMIN001", "password": "…", "isDev": 1 }` | super admin (or any internal principal being wired up) | **token + `data.otp`** | **implemented**, host flag `OptimumCore:Auth:AllowDevOtpResponse` |
+| `{ "userType": "Pro", "identifier": "PRO-1001", "password": "…" }` | PRO | **OTP challenge** | 501 `not_implemented` |
+| `{ "userType": "Applicant", "identifier": "APL-1", "password": "…" }` | applicant | **OTP challenge** | 501 `not_implemented` |
+
+`isDev` is an int, not a bool: only `1` opts in, and it is a *hint* — the host must also enable
+`AllowDevOtpResponse` (true in the shipped `appsettings.json`, false by default in the options class). Send it
+with the flag off and the answer is **403 `dev_otp_not_enabled`**, naming the setting, rather than a token with
+a field the caller was not supposed to see.
 
 ```http
 POST /api/v1/core/auth/login
@@ -227,7 +263,7 @@ Content-Type: application/json
 { "userType": "Internal", "identifier": "EMP-3001", "password": "Str0ng!Passphrase" }
 ```
 
-Staff answer — 200:
+Staff answer — 200 (`data.refreshToken` arrives with the OTP phase; there is no refresh today):
 
 ```json
 {
@@ -237,7 +273,6 @@ Staff answer — 200:
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0YTdmOWMxZSJ9.c2lnbmF0dXJl",
     "tokenType": "Bearer",
     "expiresAt": "2026-12-01T11:00:00Z",
-    "refreshToken": "rt_9c1f7a3e5b2d4c68",
     "user": {
       "userId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
       "userType": "Internal",
@@ -252,30 +287,50 @@ Staff answer — 200:
 }
 ```
 
-Super admin, PRO or applicant answer — 200 with a challenge instead of a token:
+Super admin answer with `"isDev": 1` on a host with `AllowDevOtpResponse: true` — 200, the same token plus the
+code it just issued:
 
 ```json
 {
   "success": true,
-  "message": "OTP sent to the registered email address.",
+  "message": "Authentication successful.",
   "data": {
-    "otpRequired": true,
-    "challengeId": "otp_5f3a91c2",
-    "channel": "Email",
-    "expiresInSeconds": 300,
-    "resendAvailableInSeconds": 60
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0OTJiZTQyZiJ9.c2lnbmF0dXJl",
+    "tokenType": "Bearer",
+    "expiresAt": "2026-12-01T19:25:20+00:00",
+    "user": {
+      "userId": "492be42f-9f2f-4cc5-bbc9-616cbcd3716c",
+      "userType": "Internal",
+      "isSuperAdmin": true,
+      "employeeCode": "EMP-1001",
+      "employeeName": "OptimaFY Administrator",
+      "roleCodes": ["admin"],
+      "permissions": ["audit.read", "org.read", "org.write", "roles.read", "roles.write",
+                      "users.deactivate", "users.read", "users.write"],
+      "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691"
+    },
+    "otp": {
+      "challengeId": "otp_86ad9a7d",
+      "code": "605714",
+      "expiresAt": "2026-12-01T11:30:20+00:00",
+      "expiresInSeconds": 300
+    }
   }
 }
 ```
+
+`data.otp` is omitted — not `null` — on every sign-in that did not ask for it, so a normal token response is
+byte-identical to the pre-`isDev` one. The code is not a mock: it is the single-use challenge described under
+`verify-otp` below, and it is the *only* place the plaintext ever appears.
 
 A wrong identifier and a wrong password answer **identically**, on purpose:
 
 ```json
 {
   "success": false,
-  "message": "Invalid credentials.",
+  "message": "The identifier or password is incorrect.",
   "errors": [
-    { "field": "password", "code": "invalid_credentials", "message": "The employee code or password is incorrect." }
+    { "field": "password", "code": "invalid_credentials", "message": "The identifier or password is incorrect." }
   ]
 }
 ```
@@ -284,38 +339,53 @@ Message and code stay the same whether the code exists or not, so the sign-in fo
 enumerate staff. **403 `account_inactive`** is only reached *after* a correct password, which is why it is
 allowed to be specific. A body that omits `userType` is **400 `validation_failed`** with field `userType`.
 
-### `POST /api/v1/core/auth/verify-otp` — the second factor
+### `POST /api/v1/core/auth/verify-otp` — the second factor (implemented for staff)
 
 ```http
 POST /api/v1/core/auth/verify-otp
 Content-Type: application/json
 
-{ "challengeId": "otp_5f3a91c2", "otp": "123456" }
+{ "challengeId": "otp_86ad9a7d", "otp": "605714" }
 ```
 
-On success the answer is the **same token envelope** as a staff sign-in — `data.user.userType` tells the
-SPA which portal the caller belongs to (`Pro`, `Applicant`) and `isSuperAdmin: true` marks an
-administrator. `data.user.permissions` is empty for a PRO or an applicant, as it is for every non-staff
-token today.
+On success the answer is the **same token envelope** as a staff sign-in, with `data.otp` absent:
+
+```json
+{
+  "success": true,
+  "message": "Authentication successful.",
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0OTJiZTQyZiJ9.c2lnbmF0dXJl",
+    "tokenType": "Bearer",
+    "expiresAt": "2026-12-01T19:25:33+00:00",
+    "user": { "userId": "492be42f-9f2f-4cc5-bbc9-616cbcd3716c", "userType": "Internal",
+              "isSuperAdmin": true, "employeeCode": "EMP-1001",
+              "employeeName": "OptimaFY Administrator", "roleCodes": ["admin"],
+              "permissions": ["audit.read", "org.read", "org.write", "roles.read", "roles.write",
+                              "users.deactivate", "users.read", "users.write"],
+              "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691" }
+  }
+}
+```
 
 | HTTP | Code | Meaning |
 |---|---|---|
-| 400 | `otp_invalid` | Wrong digits; the attempt counter drops by one |
+| 400 | `otp_invalid` | Wrong digits, or an unknown challenge id (one answer for both, so the route cannot be probed) |
 | 400 | `otp_expired` | Past `expiresInSeconds` — sign in again to get a fresh challenge |
 | 400 | `otp_already_used` | The challenge was consumed; a second verify never mints a token |
-| 429 | `otp_attempts_exceeded` | Five failures lock the challenge; the password must be re-entered |
-| 429 | `otp_resend_too_soon` | Resend requested inside the 60-second window |
-| 429 | `sign_in_rate_limited` | Per-identifier throttle (`Auth:Login:MaxAttemptsPerMinute`, default 10) |
+| 429 | `otp_attempts_exceeded` | `OtpMaxAttempts` failures burn the challenge; the password must be re-entered |
+| 400 | `validation_failed` | `challengeId` or `otp` missing from the body |
 
 | OTP rule | Value |
 |---|---|
 | Generation | 6 digits from `RandomNumberGenerator`, never `Random` |
-| Lifetime | 300 s (`Auth:Otp:ExpirySeconds`) |
+| Lifetime | 300 s (`OptimumCore:Auth:OtpExpirySeconds`) |
 | Single use | consumed at first successful verify |
-| Attempts | 5, then the challenge is locked (`Auth:Otp:MaxAttempts`) |
-| Resend | once per 60 s, at most 3 per challenge |
-| Storage | SHA-256 over code + per-challenge salt; never logged, never in an event payload |
-| Delivery | `notification.requested` on `fy.notification.commands`, template key `auth.otp`, channel `Email` |
+| Attempts | 5, then the challenge is burned (`OptimumCore:Auth:OtpMaxAttempts`) |
+| Issuing again | supersedes the pending challenge for that principal and purpose |
+| Storage | `CoreOtpChallenges`, SHA-256 over `salt:code` with a per-challenge salt; never logged, never in a payload |
+| Delivery | none yet — `isDev: 1` is the only way to see a code until the notification template `auth.otp` exists |
+| Not built | resend (`otp_resend_too_soon`), per-identifier rate limiting (`sign_in_rate_limited`), PRO/applicant delivery |
 
 ### Passwords — set, change, and what "policy" means
 
@@ -650,16 +720,17 @@ Content-Type: application/json
 
 Audited as `user.org-unit-changed`.
 
-### Target contract v1 — users — Planned — not implemented
+### Contract v1 — users — implemented
 
-> **Planned — not implemented.** `/api/v1/core/users*` is not mapped. The v0 routes above stay live
-> unchanged while the SPA migrates, so both surfaces will coexist for one release.
+> **Implemented.** `/api/v1/core/users*` is mapped on `OptimaFY.OptimumCore` and routed by the gateway. The
+> v0 routes above stay live unchanged, so both surfaces coexist for one release: v0 is the HR feed's upsert,
+> v1 is the console's create-and-edit.
 
 #### `POST /api/v1/core/users` — create a staff member (permission `users.write`)
 
 A **create**, not an upsert: re-posting the same `employeeCode` answers **409 `duplicate_employee_code`**.
-The upsert semantics the HR feed relies on stay on `POST /api/core/users` until a dedicated
-`PUT /api/v1/core/users/{userId}` exists.
+The upsert semantics the HR feed relies on stay on `POST /api/core/users`; `PUT /api/v1/core/users/{userId}`
+edits an existing member.
 
 ```http
 POST /api/v1/core/users
@@ -667,55 +738,59 @@ Authorization: Bearer eyJ...
 Content-Type: application/json
 
 {
-  "employeeCode": "EMP-3001",
-  "email": "noor.alharbi@optimafy.local",
-  "employeeName": "Noor Al-Harbi",
+  "employeeCode": "EMP-9001",
+  "employeeName": "Noura Al-Harbi",
+  "email": "noura@optimafy.local",
   "gender": "F",
   "roleCode": "validation_agent",
-  "orgUnitId": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11"
+  "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691",
+  "password": "Optima#2026-dev"
 }
 ```
 
 ```json
 {
   "success": true,
-  "message": "User created successfully.",
+  "message": "User EMP-9001 created.",
   "data": {
-    "userId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
-    "employeeCode": "EMP-3001",
-    "employeeName": "Noor Al-Harbi",
-    "email": "noor.alharbi@optimafy.local",
+    "userId": "793576f2-51a4-424e-a23f-6d7b334a35ac",
+    "employeeCode": "EMP-9001",
+    "employeeName": "Noura Al-Harbi",
+    "email": "noura@optimafy.local",
     "gender": "F",
-    "roleCode": "validation_agent",
-    "orgUnitId": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11",
+    "branch": "HQ",
+    "roleCodes": ["validation_agent"],
+    "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691",
+    "orgUnitPath": "/HQ/",
     "status": "Active",
+    "openCaseload": 0,
+    "passwordSet": true,
     "firstLoginRequired": true,
-    "createdAt": "2026-12-01T08:00:03Z"
+    "passwordChangedAt": "2026-12-01T11:25:44+00:00",
+    "createdAt": "2026-12-01T11:25:44+00:00"
   }
 }
 ```
 
 | Field | Rules |
 |---|---|
-| `employeeCode` | Required, 1–15 chars, unique (case-insensitive), immutable afterwards |
-| `email` | Required, valid address, ≤100 chars, unique across **all** users (case-insensitive) |
-| `employeeName` | Required, 1–255 chars |
-| `gender` | Required, `M` or `F` |
-| `roleCode` | Required, must exist in `GET /api/v1/core/roles` (see [Roles](#roles-and-permissions)); machine roles `integration` / `internal` are rejected |
+| `employeeCode` | Required, unique (exact match), immutable afterwards |
+| `email` | Required, valid address, unique across **all** users (case-insensitive) |
+| `employeeName` | Required |
+| `gender` | Optional; `M` or `F` (lower case is normalised), anything else is a field error |
+| `roleCode` / `roleCodes` | At least one required; `roleCodes` wins when both are sent; must exist in `GET /api/v1/core/roles`; machine roles `integration` / `internal` are rejected. A role that does not exist is a `validation_failed` on field `roleCodes`, not a separate code |
 | `orgUnitId` | **Required at create** — it is the reporting line. Must exist and be active |
-| `createdBy` | not a field: it is `sub` from the token |
+| `branch` | Optional; defaults to the organisation unit's code |
+| `password` | Optional; honoured on **create only** and held to `OptimumCore:Auth:MinPasswordLength`. Without it the user is created with `passwordSet: false` and `firstLoginRequired: true` |
 
-Every failure is returned together, so one round trip red-lines the whole form:
+Failures are returned one at a time — the first field that fails wins, so the form red-lines it and asks again:
 
 ```json
 {
   "success": false,
-  "message": "User validation failed.",
+  "message": "Employee code 'EMP-9001' is already in use.",
   "errors": [
-    { "field": "employeeCode", "code": "duplicate_employee_code", "message": "Employee code already exists." },
-    { "field": "email", "code": "invalid_email", "message": "A valid email address is required." },
-    { "field": "roleCode", "code": "invalid_role", "message": "The supplied role does not exist or is inactive." },
-    { "field": "orgUnitId", "code": "org_unit_inactive", "message": "The selected organisation unit is deactivated." }
+    { "code": "duplicate_employee_code", "message": "Employee code 'EMP-9001' is already in use." }
   ]
 }
 ```
@@ -725,62 +800,76 @@ Every failure is returned together, so one round trip red-lines the whole form:
 | 400 | `validation_failed` | A field is missing or malformed; `field` names it |
 | 409 | `duplicate_employee_code` | The code exists |
 | 409 | `duplicate_email` | The address belongs to another user — `message` names the owner, and it is emitted **without** disclosing the other record's id |
-| 400 | `org_unit_not_found` | The unit id does not exist — returned as a field error so the picker can refresh itself |
+| 404 | `org_unit_not_found` | The unit id does not exist |
+| 409 | `org_unit_inactive` | The unit is deactivated |
 | 403 | *(no body)* | The token lacks `users.write` |
 
-**The manager is not set here.** Reporting runs through the organisation tree, so the two prerequisites of
-this screen are the two org-unit calls that already exist:
-
-1. `POST /api/core/org-units` — create the unit the person sits in (the root is owned by the bootstrap; see
-   [Organisation units](#organisation-units)).
-2. `PUT /api/core/org-units/{unitId}` with `leaderAgentId` — appoint the unit's leader. That appointment
-   **is** the manager link, and it is audited as `org-unit.leader-changed`.
-
-No secrets appear in the create response. The invitation is a notification, not a password field:
-`user.created` goes out on `fy.notification.commands`, NotificationEngine renders the `user.welcome`
-template, and `firstLoginRequired: true` tells the SPA to open the password-setting screen on the user's
-first sign-in.
+**Authentication is a password, not an invitation.** No notification is published on create today: the
+administrator either sets a password in the same call or leaves `firstLoginRequired: true` and sets one later
+through `PUT /api/v1/core/users/{userId}/password`.
 
 #### `PATCH /api/v1/core/users/{userId}/activate` and `/deactivate` (permission `users.deactivate`)
 
 ```http
-PATCH /api/v1/core/users/4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21/deactivate
+PATCH /api/v1/core/users/793576f2-51a4-424e-a23f-6d7b334a35ac/deactivate
 Authorization: Bearer eyJ...
-Content-Type: application/json
-
-{ "reason": "Resigned; last working day 2026-12-31" }
 ```
 
-`reason` is optional but lands in the audit summary, so ask for it in the dialog. Response:
+No body. Response:
 
 ```json
 {
   "success": true,
   "message": "User deactivated.",
   "data": {
-    "userId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
-    "employeeCode": "EMP-3001",
+    "userId": "793576f2-51a4-424e-a23f-6d7b334a35ac",
+    "employeeCode": "EMP-9001",
+    "employeeName": "Noura Al-Harbi",
     "status": "Inactive",
-    "deactivatedAtUtc": "2026-12-01T09:12:44Z",
-    "sessionsRevoked": 2,
-    "openCaseload": 2
+    "openCaseload": 0,
+    "passwordSet": true,
+    "firstLoginRequired": false,
+    "createdAt": "2026-12-01T11:25:44+00:00",
+    "deactivatedAt": "2026-12-01T11:26:02+00:00"
   }
 }
 ```
-
-Deactivation **revokes every live session** (the denylist is what makes it immediate) — that is the one
-behaviour v0 cannot offer, because v0 has no session at all.
 
 | HTTP | Code | When |
 |---|---|---|
 | 404 | `user_not_found` | Unknown id |
 | 409 | `conflict` | Already in the requested state — refresh the row and stop |
 | 409 | `user_leads_org_unit` | The user leads an active unit; hand the unit over first |
-| 409 | `cannot_deactivate_self` | The caller is the target — a super admin cannot lock the last key |
-| 409 | `last_super_admin` | The target is the only remaining `admin` holder |
+| 409 | `cannot_deactivate_self` | The caller is the target — a super admin cannot lock themselves out |
+| 409 | `last_super_admin` | The target is the only remaining active `admin` holder |
 
 `openCaseload` is returned on purpose: deactivation does **not** reassign cases, so the UI must prompt
-"EMP-3001 still owns 2 open cases — reassign before the handover" rather than pretend the work moved.
+"EMP-9001 still owns 2 open cases — reassign before the handover" rather than pretend the work moved.
+
+Not built yet: a `reason` field (the audit summary is written by the service, not the caller) and session
+revocation (`CoreUserSessions` / `CoreTokenDenylist` are still unbuilt, so a token minted before deactivation
+stays valid until it expires).
+
+#### `PUT /api/v1/core/users/{userId}` · `/roles` · `/password` · `/org-unit`
+
+| Route | Body | Effect | Audited as |
+|---|---|---|---|
+| `PUT …/{id}` | `{ "employeeName": "…", "email": "…", "branch": "…" }` — any subset | Edits the roster fields; the employee code is immutable | `user.updated` |
+| `PUT …/{id}/roles` | `{ "roleCodes": ["team_leader", "validation_agent"] }` | **Replaces** the whole set (rows + the denormalised cache); refuses machine roles and unknown codes | `user.roles-changed` |
+| `PUT …/{id}/password` | `{ "newPassword": "…" }` | Creates or resets the password; refused on a deactivated account | `user.password-changed` |
+| `PUT …/{id}/org-unit` | `{ "orgUnitId": "…" }` or `{ "orgUnitId": null }` | Sets or clears the membership; a unit leader cannot be moved away from the unit they lead | `user.org-unit-changed` |
+
+```json
+PUT /api/v1/core/users/793576f2-51a4-424e-a23f-6d7b334a35ac/roles
+{ "roleCodes": ["validation_agent", "team_leader"] }
+```
+
+```json
+{ "success": true, "message": "Roles replaced.",
+  "data": { "userId": "793576f2-…", "roleCodes": ["team_leader", "validation_agent"] } }
+```
+
+`roleCodes` comes back sorted, so a diff against the request tells the editor whether anything changed.
 
 #### `GET /api/v1/core/users` — the paged roster
 
@@ -791,26 +880,35 @@ behaviour v0 cannot offer, because v0 has no session at all.
 | `orgUnitId` | GUID | — | members of that unit only (not the subtree) |
 | `status` | string | `Active` | `Active`, `Inactive`, `All` |
 | `pageNumber`, `pageSize` | int | `1` / `25` | `pageSize` clamped to 200, as everywhere else |
-| `sortBy`, `sortDirection` | string | `createdAt` / `desc` | `employeeCode`, `employeeName`, `createdAt` |
+| `sortBy`, `sortDirection` | string | `employeeCode` / `asc` | `employeeCode`, `employeeName`, `createdAt` |
+
+An unknown `status` or `sortBy` is **400 `validation_failed`** naming the parameter, rather than a filter that
+is silently ignored.
 
 ```json
 {
   "success": true,
+  "message": "OK",
   "data": {
     "items": [
       {
-        "userId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
-        "employeeCode": "EMP-3001",
-        "employeeName": "Noor Al-Harbi",
-        "email": "noor.alharbi@optimafy.local",
+        "userId": "793576f2-51a4-424e-a23f-6d7b334a35ac",
+        "employeeCode": "EMP-9001",
+        "employeeName": "Noura Al-Harbi",
+        "email": "noura@optimafy.local",
         "gender": "F",
-        "roleCode": "validation_agent",
-        "orgUnitId": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11",
-        "orgUnitPath": "/HQ/RYD/VAL/",
+        "branch": "HQ",
+        "roleCodes": ["validation_agent"],
+        "orgUnitId": "0e9e0cf7-79cb-4579-884b-cf572d9ee691",
+        "orgUnitPath": "/HQ/",
         "leaderAgentId": "8b1e4c2a-6f3d-4b19-8e7c-2d5a9b0c1e3f",
         "status": "Active",
-        "openCaseload": 2,
-        "createdAt": "2026-11-30T07:42:11Z"
+        "openCaseload": 0,
+        "passwordSet": true,
+        "firstLoginRequired": false,
+        "lastSignInAt": "2026-12-01T11:25:48+00:00",
+        "passwordChangedAt": "2026-12-01T11:25:44+00:00",
+        "createdAt": "2026-12-01T11:25:44+00:00"
       }
     ],
     "pagination": { "pageNumber": 1, "pageSize": 25, "totalRecords": 137, "totalPages": 6 }
@@ -818,8 +916,10 @@ behaviour v0 cannot offer, because v0 has no session at all.
 }
 ```
 
-`orgUnitPath` saves the roster screen one call per row for its "team / department" column, and
-`leaderAgentId` is the manager the org tree says this person reports to.
+`orgUnitPath` saves the roster screen one call per row for its "team / department" column, `leaderAgentId` is
+the manager the org tree says this person reports to, and `firstLoginRequired` is derived from the credential
+(`lastSignInAt is null`), not stored on the roster row. Null members are omitted from the JSON, so a client
+must treat a missing key and `null` the same way.
 
 
 ## PROs — the external party — Planned — not implemented
@@ -974,31 +1074,34 @@ Authorization: Bearer eyJ...
 
 `isSystem: true` means the row was seeded; `admin` and `internal` are additionally **immutable**.
 
-### Target contract v1 — roles — Planned — not implemented
+### Contract v1 — roles — implemented (catalogue read + bundle write)
 
-`GET /api/v1/core/roles` returns the same catalogue in the v1 envelope, with two additions: `isActive`, so a
-role can be retired without deleting the historical assignments, and a `pro` entry.
+`GET /api/v1/core/roles` returns the same catalogue in the v1 envelope; `GET /api/v1/core/permissions`
+returns the vocabulary; `PUT /api/v1/core/roles/{code}` replaces a bundle. Field names are the catalogue's own
+(`code`, `name`), not the `roleCode`/`roleName` the draft used, so one decoder serves v0 and v1.
 
 ```json
 {
   "success": true,
+  "message": "OK",
   "data": [
-    { "roleCode": "validation_agent", "roleName": "Validation Agent", "isSystem": true, "isActive": true, "permissions": ["org.read", "users.read"] },
-    { "roleCode": "team_leader", "roleName": "Team Leader", "isSystem": true, "isActive": true, "permissions": ["audit.read", "org.read", "org.write", "pros.read", "pros.write", "roles.read", "users.read", "users.write"] },
-    { "roleCode": "pro", "roleName": "PRO", "isSystem": true, "isActive": true, "permissions": [] }
+    { "code": "validation_agent", "name": "Validation Agent", "description": "…",
+      "isSystem": true, "permissions": ["org.read", "users.read"] },
+    { "code": "team_leader", "name": "Team Leader", "description": "…",
+      "isSystem": true,
+      "permissions": ["audit.read", "org.read", "org.write", "roles.read", "users.read",
+                      "users.write", "users.deactivate"] }
   ]
 }
 ```
 
-The `UserRoles` table stays many-to-many, so a person *can* hold two roles — but
-`POST /api/v1/core/users` accepts a single `roleCode`, and `POST /api/v1/core/pros` accepts none (a PRO is
-`pro` by definition). Two things are deliberately **not** decided by this page:
+The current catalogue is `admin`, `applicant`, `imt_agent`, `integration`, `internal`, `team_leader`,
+`validation_agent` and the permission vocabulary is the eight grants listed on
+[v0 roles](#get-apicoreroles--the-catalogue-permission-rolesread). Not built: a `pro` role, `isActive` on a
+role, and `pros.read` / `pros.write` — those arrive with the PRO register.
 
-- whether `PUT /api/v1/core/users/{userId}/roles` (replace the whole set) ships in the same slice as create,
-  or one release later. Until it does, the only way to change a multi-role user is the v0 upsert on
-  `POST /api/core/users`;
-- whether the seeded `team_leader` bundle gains `pros.read` / `pros.write` in that same migration, or only
-  `admin` does at first.
+`UserRoles` is many-to-many, so a person *can* hold two roles and `PUT /api/v1/core/users/{userId}/roles`
+replaces the whole set. `POST /api/v1/core/users` accepts `roleCode` (one) or `roleCodes` (many).
 
 Both are recorded in [What is still open](#what-is-still-open) rather than answered here.
 
@@ -1411,38 +1514,50 @@ first. Action names to expect:
 `role.updated` · `org-unit.created` · `org-unit.renamed` · `org-unit.moved` · `org-unit.leader-changed` ·
 `org-unit.deactivated` · `org-unit.activated`
 
-### Actions v1 adds — Planned — not implemented
+### Actions the v1 surface writes today — and the ones still planned
+
+Implemented (written by `UserAdmin` / `RoleCatalogService` / `OrgUnitService`):
 
 | Action | `entityType` | Recorded when | What the summary says |
 |---|---|---|---|
-| `user.created` | `user` | a staff member is created | who registered whom |
-| `user.activated` | `user` | reactivation | the `reason` from the body, when supplied |
-| `pro.created`, `pro.activated`, `pro.deactivated` | `pro` | the external register changes | the `proCode` and the reason |
-| `login.success`, `login.failure` | `auth` | every sign-in attempt | identifier + source IP; **never** the password |
-| `logout` | `auth` | session revoked | the session id |
-| `otp.requested`, `otp.verified`, `otp.failed` | `auth` | each OTP step | the challenge id; **never** the code |
-| `password.set`, `password.changed` | `user` | first-login or change-password | nothing but the fact |
+| `user.registered` | `user` | a staff member is created (v1 `POST /users` or the v0 upsert) | the code and the role set |
+| `user.updated` | `user` | name, email or branch edited | the new values |
+| `user.roles-changed` | `user` | `PUT /users/{id}/roles` | the old set → the new set |
+| `user.activated` | `user` | `PATCH /users/{id}/activate` | the code |
+| `user.deactivated` | `user` | `PATCH /users/{id}/deactivate` | the code |
+| `user.password-changed` | `user` | password set at create, reset, or the bootstrap seed | the code, never the password |
+| `user.org-unit-changed` | `user` | membership set or cleared | the unit id |
+| `role.updated` | `role` | `PUT /roles/{code}` | the role and its new bundle |
+| `org-unit.*` | `org-unit` | the organisation endpoints | the unit |
 
-`GET /api/v1/core/audit` accepts the two new `entityType` values (`pro`, `auth`) beside the existing three,
-and every entry grows three fields — `actorRole`, `reason`, `ipAddress`:
+Planned, not written yet (they need the auth audit channel, which does not exist):
+
+| Action | `entityType` | Blocked on |
+|---|---|---|
+| `user.created` (as distinct from `user.registered`) | `user` | a naming decision; today the create row is `user.registered` |
+| `pro.created`, `pro.activated`, `pro.deactivated` | `pro` | the `Pros` table |
+| `login.success`, `login.failure` | `auth` | a sign-in audit writer — the sign-in path writes none today, deliberately, so a failed password cannot flood the trail |
+| `logout` | `auth` | sessions + denylist |
+| `otp.requested`, `otp.verified`, `otp.failed` | `auth` | the same auth channel; the code itself must never be written |
+
+`GET /api/v1/core/audit` is read-only and paged in the v1 shape; the entry shape is the v0
+`AuditEntryResponse`:
 
 ```json
 {
   "success": true,
+  "message": "OK",
   "data": {
     "items": [
       {
-        "auditId": "c4d3e2f1-0a9b-4c8d-9e7f-6a5b4c3d2e1f",
-        "occurredAtUtc": "2026-12-01T09:12:44Z",
-        "actorId": "7f2c1d4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f",
-        "actorName": "EMP-1001",
-        "actorRole": "admin",
-        "action": "user.deactivated",
+        "id": "c4d3e2f1-0a9b-4c8d-9e7f-6a5b4c3d2e1f",
+        "occurredAt": "2026-12-01T11:26:02+00:00",
+        "actorId": "492be42f-9f2f-4cc5-bbc9-616cbcd3716c",
+        "actorName": "OptimaFY Administrator",
+        "action": "user.activated",
         "entityType": "user",
-        "entityId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
-        "reason": "Resigned; last working day 2026-12-31",
-        "ipAddress": "10.4.2.19",
-        "summary": "EMP-3001 deactivated by EMP-1001."
+        "entityId": "793576f2-51a4-424e-a23f-6d7b334a35ac",
+        "summary": "EMP-9001 reactivated."
       }
     ],
     "pagination": { "pageNumber": 1, "pageSize": 25, "totalRecords": 42, "totalPages": 2 }
@@ -1450,8 +1565,12 @@ and every entry grows three fields — `actorRole`, `reason`, `ipAddress`:
 }
 ```
 
-`login.failure` is the loudest row in the table — one per bad password — so the retention policy matters:
-keep authentication rows 90 days and identity rows forever, or the trail becomes unusable by March.
+`actorRole`, `reason` and `ipAddress` are **not** on the row yet: the audit entry records who (`actorId`,
+`actorName`) and what, and the reason a caller typed is not accepted by any route.
+
+`login.failure` will be the loudest row in the table once it exists — one per bad password — so decide the
+retention policy with it: keep authentication rows 90 days and identity rows forever, or the trail becomes
+unusable by March.
 
 ## Legacy `/api/agents` routes
 
@@ -1613,25 +1732,33 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 10. **Register is not edit on v1.** `POST /api/v1/core/users` answers 409 on a duplicate code, so an edit
     form must never post to it. Until `PUT /api/v1/core/users/{userId}` lands, editing stays on the v0
     upsert (`POST /api/core/users`) — and `employeeCode` stays read-only in both.
-11. **No password field on the v0 sign-in.** If you build against today's `/api/auth/*`, render an employee
-    code input only; a password box there is a lie the API silently ignores.
+11. **Set a password through the API, not SQL.** `PUT /api/core/users/{id}/password` (`users.write`) is
+    the supported way to give an existing staff member a credential; `POST /api/core/users` accepts an
+    optional `password` on create only. Only the hash is stored, so a forgotten password is reset, never
+    recovered.
+12. **The legacy staff token is closed by default.** `POST /api/auth/agent-token` answers 403 unless
+    `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` is `true`. Do not build a screen against it.
+13. **`Pro` and `Applicant` sign-in is not built.** `POST /api/v1/core/auth/login` answers
+    `501 not_implemented` for those `userType` values; applicants keep using
+    `POST /api/auth/applicant-token`.
 
 ## Build order — what has to land before a v1 screen is real
 
 | # | Work | Why it blocks the next step |
 |---|---|---|
-| 1 | `CoreCredentials`, `CoreOtpChallenges`, `CoreUserSessions`, `CoreTokenDenylist` tables + migration on `OptimumCoreDbContext` | everything below writes to them |
+| 1 | ~~`CoreCredentials` table + migration~~ — **done**; `CoreOtpChallenges`, `CoreUserSessions`, `CoreTokenDenylist` still to come | everything below writes to them |
 | 2 | `userType` claim (`OptimaFyClaims.UserType`) on `TokenService.Issue`, plus `Roles.Pro`, `CaseActor.Pro`, `CaseActorRoles.ToActor` branch | a token minted before this is unreadable elsewhere — and silently read as `System` |
-| 3 | `Auth:Password:*`, `Auth:Otp:*`, `Jwt:AccessTokenMinutes` in `appsettings.json` | the policy endpoint and the OTP guard read them |
-| 4 | password + OTP services in `Application/`, on the existing `Result<T>` / `AppError` idioms | no endpoint before the services |
-| 5 | `/api/v1` routes: auth (7), users (4), roles (1), audit (1), with a sibling `V1Envelope<T>` | `ApiResponse<T>` stays untouched for v0 callers |
+| 3 | `Auth:Otp:*`, `Jwt:AccessTokenMinutes` in `appsettings.json` (`OptimumCore:Auth` exists with the lockout and legacy-route policy) | the policy endpoint and the OTP guard read them |
+| 4 | OTP service in `Application/`, on the existing `Result<T>` / `AppError` idioms (`PasswordSignIn` is done) | no endpoint before the services |
+| 5 | `/api/v1` routes: auth verify-otp (1), users (4), roles (1), audit (1); `V1Envelope` and the login route exist | `ApiResponse<T>` stays untouched for v0 callers |
 | 6 | `Pros` table, `/api/v1/core/pros` (4 routes), `pros.read` / `pros.write` in `Permissions.All` and the seed | depends on 1–2 |
-| 7 | `v1-core` YARP route (`/api/v1/{**catch-all}` → `optimum-core`) | the SPA cannot reach any of it until this exists |
+| 7 | ~~`v1-core` YARP route~~ — **done** (`v1` → `optimum-core`) | the SPA reaches login through `:5080` today |
 | 8 | delivery wiring — `notification.requested` enqueued by OptimumCore (smaller) or a `fy.identity.events` subscriber — plus `user.welcome`, `pro.welcome`, `auth.otp`, `user.deactivated` templates | nothing on that feed has a consumer or a producer worth the name today |
 | 9 | SPA: `v1Command()`, OTP screen, first-login screen, PRO register | the visible half |
 
 Steps 1–8 are additive: `/api/auth/*`, `/api/agents/*` and `/api/core/*` keep answering exactly as they do
-today, and the gateway route is a new entry, not a rewrite of the old one.
+today (the one intended change is that the legacy staff token route is now closed by default), and the
+gateway route is a new entry, not a rewrite of the old one.
 
 ## What is still open
 

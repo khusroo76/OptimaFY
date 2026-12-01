@@ -147,7 +147,7 @@ why absence here is checkable in `grants.sql` rather than a matter of review dis
 
 | Target box | Where it lives | State |
 |---|---|---|
-| API Gateway | `src/OptimaFY.Gateway` (YARP, 7 routes including `/api/insufficiencies/{**catch-all}`, `/gateway/routes`) | **Built**, not hardened |
+| API Gateway | `src/OptimaFY.Gateway` (YARP, 9 routes including `/api/insufficiencies/{**catch-all}`, `/api/v1/{**catch-all}`, `/gateway/routes`) | **Built**, not hardened |
 | Elsa BPM | `OptimaFY.Core/Workflows` (`AddOptimaFyWorkflows`, definitions `optimafy-case-lifecycle`, `-insufficiency-escalation`, `-qa-handover`) | **Wired, disabled by default, never run** |
 | CaseEngine, SpokeEngine, InsuffEngine, CaseSlaEngine, NotificationEngine | one web host each, ports 5081–5085 | **Built** |
 | OptimaQB — Optima Query Broker | **New host** `src/OptimaFY.QueryBroker` — Kafka consumer, ODS view reads, payload preparation, webhook egress with retries and a delivery ledger, cache projection | **Missing** (R13 store, R14 engine) |
