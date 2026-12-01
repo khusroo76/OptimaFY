@@ -72,8 +72,8 @@ Two warnings for the wiring: `data.otp` is **absent** (not `null`) unless the ca
 the host sets `OptimumCore:Auth:AllowDevOtpResponse` (off by default, 403 `dev_otp_not_enabled` otherwise);
 and the password step already returned a usable token, so skipping the second screen still signs a user in.
 The code is a real single-use challenge — hashed, 300 s, five attempts — but it is not yet a gate
-([Security](07-Security-Model#the-isdev-echo--and-what-it-is-not),
-[Roadmap](10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it)).
+([Security](../07-Security-Model#the-isdev-echo--and-what-it-is-not),
+[Roadmap](../10-Roadmap-and-Known-Gaps#12-the-second-factor-is-issued-but-not-required-and-nothing-delivers-it)).
 
 ### What the token tells the SPA
 
