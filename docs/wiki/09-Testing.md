@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 366 tests, all green
+dotnet test tests/OptimaFY.Tests          # 375 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -41,7 +41,7 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
 | Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |
 | Check adoption and data | `OptimumCore/ClientCheckTests` | Adopt binds v1, duplicate check code conflicts (case-insensitive), valid data normalises (trim, invariant number), missing/invalid/unknown fields reported per field, an unadopted check answers `check_not_configured_for_client`, a new version flips `updateAvailable` and changes what validates, retire removes it and writes history |
-| Check schema | `OptimumCore/CheckDefinitionTests` | All seven data types accepted, an eighth rejected, dropdown without options rejected, duplicate field codes rejected case-insensitively, a lookaround pattern rejected, a safe pattern accepted, backwards numeric range rejected, oversized body rejected before parsing |
+| Check schema | `OptimumCore/CheckDefinitionTests` | All seven data types accepted, **both labels kept on the title and every field**, an English-only body refused at publish on `titleAr` + `fields[0]` while its stored copy still reads, the canonical form keeps Arabic unescaped and value-only options compact, a bidi override character rejected, duplicate option values rejected case-insensitively, an untranslated option falls back English → value, submitted data matched on the option `value` never its label, an eighth data type rejected, dropdown without options rejected, duplicate field codes rejected case-insensitively, a lookaround pattern rejected, a safe pattern accepted, backwards numeric range rejected, oversized body rejected before parsing |
 | Workflow catalogue | `OptimumCore/WorkflowDefinitionCatalogTests` | Unknown activity rejected (`unsupported_activity_type`), empty `activities` rejected, duplicate activity ids rejected, the export form of a type name accepted, the fingerprint is stable and sensitive, publish increments the version, the manifest reports the newest, a published body reads back byte for byte |
 | Actor mapping | `Security/CaseActorRolesTests` | **The KAM never resolves to `CaseActor.System`**, every slug but `internal` maps to a real actor, highest privilege wins, `IsStaff` excludes the KAM, the bundle is read-only, the catalogue and the admin grants stay in step |
 | KAM scoping | `Cases/CaseAccessScopeTests` | A desk role is unrestricted with **zero** directory calls, a KAM is limited to its codes (case-insensitively), no clients means nothing, an unreachable directory fails closed, a KAM that is also a desk agent keeps the full view |

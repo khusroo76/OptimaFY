@@ -231,17 +231,30 @@ Workflow JSON (`WorkflowDefinitionRules`):
 
 Check JSON (`CheckDefinitionValidator`):
 
-- `{ code, title, fields[] }`, 1-200 fields, at most 64 KiB; `code` must equal the definition's code;
+- `{ code, title, titleAr, fields[] }`, 1-200 fields, at most 64 KiB; `code` must equal the
+  definition's code;
+- **bilingual by rule**: `titleAr` and every field's `labelAr` are required when publishing, at most 200
+  characters, and may not contain bidirectional override characters (U+202A-U+202E, U+2066-U+2069), which
+  can make a stored label read on screen as something it is not. What an inspector in the field reads is
+  the Arabic label, so an English-only check is not publishable;
 - exactly **seven** data types: `text`, `number`, `date`, `boolean`, `email`, `dropdown`, `multiselect`;
-- `dropdown`/`multiselect` need 1-100 unique options; text bounds and numeric ranges are validated per
-  type and rejected where they do not apply;
+- `dropdown`/`multiselect` need 1-100 options, unique by **value** (case-insensitively). An option is
+  either a bare string (`"A"`) when its label is its value, or
+  `{ "value": "A", "labelEn": "Grade A", "labelAr": "الفئة أ" }`; the labels are presentation only, and
+  submitted data is always matched on `value`. Text bounds and numeric ranges are validated per type and
+  rejected where they do not apply;
 - `pattern` is allowed on `text`/`email` only, compiled with `RegexOptions.NonBacktracking` and a 200 ms
   timeout. Lookarounds, backreferences and atomic groups throw under that mode and are rejected, which
   removes the catastrophic-backtracking vector from a user-supplied regex.
 
+The two entry points differ on purpose: `ParseForPublish` enforces today's rules and
+`ParseStored` does not - **writers enforce the current contract, readers accept every document ever
+written**. A version published before the Arabic rule existed keeps validating forever, with `labelAr`
+absent and the UI falling back to `label`.
+
 There is no JSON-schema library in the solution, so both validators are hand-written and both are
-covered by tests. The canonical form is stored, so re-publishing an unchanged schema yields the same
-fingerprint.
+covered by tests. The canonical form is stored (compact, null-free, Arabic written as Arabic), so
+re-publishing an unchanged schema yields the same fingerprint.
 
 Submitted **check data** is validated at runtime against the *client's own frozen copy*
 (`CheckDataValidator`), never against the catalogue: a check the client has not adopted answers
@@ -402,7 +415,8 @@ in `HasData`; changing a bundle is a migration, which is the review gate we want
 search, deactivation, membership), password sign-in and its failure ladder, the one-time code store and
 its `isDev` gating, the v1 roster projection, the caseload ledger, the audit trail, the token claims, the
 client master (code conformance, case-insensitive uniqueness, KAM eligibility, audited moves), the
-copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator and the
-runtime data validator — 129 of the suite's 366 tests. `tests/OptimaFY.Tests/Security` adds
+copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator (the
+seven types, the required bilingual labels, the bidi guard, the two option shapes) and the runtime data
+validator — 138 of the suite's 375 tests. `tests/OptimaFY.Tests/Security` adds
 `CaseActorRolesTests`, which pins the KAM → `CaseActor` mapping and the "no slug silently becomes
 `System`" invariant.

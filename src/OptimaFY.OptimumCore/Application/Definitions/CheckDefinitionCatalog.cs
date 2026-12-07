@@ -183,7 +183,7 @@ public sealed class CheckDefinitionCatalog
                 $"Check definition {id} does not exist.");
         }
 
-        var parsed = CheckDefinitionValidator.Parse(request.DefinitionJson);
+        var parsed = CheckDefinitionValidator.ParseForPublish(request.DefinitionJson);
 
         if (parsed.IsFailure)
         {

@@ -221,7 +221,9 @@ A definition row carries every version, newest first:
 draft — bind it to no adopter and show "publish a version first" instead of an Adopt button.
 
 Check rows are the same shape plus `checkCode`, `checkNameEn`, `checkNameAr`, `descriptionEn`,
-`descriptionAr`, and `versions[]` carrying `fieldCount` instead of `activityCount`.
+`descriptionAr`, and `versions[]` carrying `fieldCount` instead of `activityCount`. Send `checkNameAr` on
+create — the *body* is required bilingual while this header pair stays optional, so a definition created
+before the rule still lists. Where the header has no Arabic, fall back to the body's `titleAr`.
 
 ## The `updateAvailable` hook
 
@@ -279,8 +281,8 @@ submit that check, and historical submissions are only visible in the audit trai
 
 ## The check builder — seven data types, no more
 
-A check body is `{ code, title, fields[] }`. `code` **must equal** the definition's `checkCode` (the
-server rejects a mismatch), 1-200 fields, at most 64 KiB. The builder offers exactly these types:
+A check body is `{ code, title, titleAr, fields[] }`. `code` **must equal** the definition's `checkCode`
+(the server rejects a mismatch), 1-200 fields, at most 64 KiB. The builder offers exactly these types:
 
 | `dataType` | Input in the builder | Extra properties | Rejected when |
 |---|---|---|---|
@@ -289,8 +291,33 @@ server rejects a mismatch), 1-200 fields, at most 64 KiB. The builder offers exa
 | `date` | date picker | — | — |
 | `boolean` | checkbox | — | — |
 | `email` | email input | `minLength`, `maxLength`, `pattern` | same as `text` |
-| `dropdown` | single select | `options[]` (1-100, unique) | no options |
-| `multiselect` | multi select | `options[]` (1-100, unique) | no options |
+| `dropdown` | single select | `options[]` (1-100, unique by value) | no options |
+| `multiselect` | multi select | `options[]` (1-100, unique by value) | no options |
+
+### Every label comes in both languages
+
+`titleAr` and a `labelAr` on **every** field are required — the person filling the check in reads
+Arabic, so an English-only definition is refused at publish with `validation_failed` on `titleAr` or
+`fields[{index}]`. Both halves are ≤200 characters. Give the builder two inputs per label and do not let
+it submit a blank one; a version published before this rule existed comes back with `labelAr: null`, so
+render `labelAr ?? label` and never assume the key is there.
+
+Arabic labels may not contain bidirectional override characters (U+202A–U+202E, U+2066–U+2069): they
+reorder text invisibly, so a label could read on screen as something other than what was stored. Strip
+them rather than showing the error if the author pastes text from a Word document.
+
+### Options: a value, and optionally a label per language
+
+An option is either a bare string when its label is its value, or an object when it needs translating:
+
+```json
+"options": [ { "value": "A", "labelEn": "Grade A", "labelAr": "الفئة أ" }, "B" ]
+```
+
+**Submit `value`, never the label.** The server matches submissions against `value` only, so
+`{ "grade": "A" }` validates and `{ "grade": "الفئة أ" }` answers *"'الفئة أ' is not an option of Grade."*
+Display `labelAr ?? labelEn ?? value` — that chain is what the screen should show, and it means a
+value-only option still renders as something.
 
 Everything else is rejected per field, keyed `fields[{index}]` so you can highlight the row:
 
@@ -307,20 +334,24 @@ and a 200 ms timeout, so lookarounds (`(?=…)`, `(?!…)`), backreferences (`\1
 deliberate — an unbounded user regex is a denial-of-service vector. Show that sentence in the builder's
 help text so authors are not surprised, and let the server be the judge rather than pre-validating.
 
-A field body as the builder should emit it:
+A field body as the builder should emit it — every label paired, options translated where they differ
+from their value:
 
 ```json
 {
   "code": "SALARY",
   "title": "Salary certificate",
+  "titleAr": "شهادة الراتب",
   "fields": [
-    { "code": "employeeName", "label": "Employee name", "dataType": "text", "required": true, "maxLength": 200 },
-    { "code": "basicSalary",  "label": "Basic salary",  "dataType": "number", "required": true, "min": 0, "max": 1000000 },
-    { "code": "issueDate",    "label": "Issue date",    "dataType": "date", "required": false },
-    { "code": "confirmed",    "label": "Confirmed",     "dataType": "boolean", "required": true },
-    { "code": "contact",      "label": "Contact email", "dataType": "email", "required": false },
-    { "code": "grade",        "label": "Grade",         "dataType": "dropdown", "required": false, "options": ["A","B","C"] },
-    { "code": "skills",       "label": "Skills",        "dataType": "multiselect", "required": false, "options": ["X","Y"] }
+    { "code": "employeeName", "label": "Employee name", "labelAr": "اسم الموظف", "dataType": "text", "required": true, "maxLength": 200 },
+    { "code": "basicSalary",  "label": "Basic salary",  "labelAr": "الراتب الأساسي", "dataType": "number", "required": true, "min": 0, "max": 1000000 },
+    { "code": "issueDate",    "label": "Issue date",    "labelAr": "تاريخ الإصدار", "dataType": "date", "required": false },
+    { "code": "confirmed",    "label": "Confirmed",     "labelAr": "مؤكد", "dataType": "boolean", "required": true },
+    { "code": "contact",      "label": "Contact email", "labelAr": "البريد الإلكتروني", "dataType": "email", "required": false },
+    { "code": "grade",        "label": "Grade",         "labelAr": "الفئة", "dataType": "dropdown", "required": false,
+      "options": [ { "value": "A", "labelAr": "الفئة أ" }, { "value": "B", "labelAr": "الفئة ب" }, { "value": "C", "labelAr": "الفئة ج" } ] },
+    { "code": "skills",       "label": "Skills",        "labelAr": "المهارات", "dataType": "multiselect", "required": false,
+      "options": [ { "value": "X", "labelAr": "مهارة X" }, { "value": "Y", "labelAr": "مهارة Y" } ] }
   ]
 }
 ```
@@ -394,7 +425,7 @@ Branch on `errors[0].code`. Every one of these is stable; the message text is no
 
 | `code` | HTTP | Screen behaviour |
 |---|---|---|
-| `validation_failed` | 400 | attach each `message` to the input named by `field` — a malformed client code, a blank name and an invalid check field all arrive this way |
+| `validation_failed` | 400 | attach each `message` to the input named by `field` — a malformed client code, a blank name, an invalid check field or a missing Arabic label (`titleAr`, `fields[{index}]`) all arrive this way |
 | `duplicate_client_code` | 409 | red-line the code input — the code is taken, whatever its case |
 | `client_not_found` | 404 | "client not found", offer back to the list |
 | `client_inactive` | 409 | banner: "this client is deactivated — reactivate it before binding configuration" |
@@ -433,7 +464,8 @@ the request because the client thinks it is valid.
 | `definitionId` | 1-100 characters; letters, digits, `-`, `_`, `.`; immutable after create |
 | `checkCode` | starts with a letter; ≤50 characters; letters, digits, `_`, `-`, `.`; unique platform-wide; immutable after create |
 | workflow `workflowJson` | object with a non-empty `activities[]`, ≤200 entries, ≤256 KiB |
-| check `definitionJson` | `{ code, title, fields[] }`, 1-200 fields, ≤64 KiB, `code` == `checkCode` |
+| check `definitionJson` | `{ code, title, titleAr, fields[] }`, 1-200 fields, ≤64 KiB, `code` == `checkCode`; `titleAr` and every `labelAr` required (≤200 chars) |
+| check labels (`titleAr`, `labelAr`, option labels) | ≤200 characters, no bidirectional override characters (U+202A–U+202E, U+2066–U+2069) |
 
 Codes are **conformed, not rejected**: `acme` is stored as `ACME` and `acme` again answers
 `duplicate_client_code`. Upper-case the input as the user types so what they see is what is stored.

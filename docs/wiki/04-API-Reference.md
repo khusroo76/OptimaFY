@@ -1286,6 +1286,12 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 Both catalogues are **append-only**: a version is published, never edited, and a client's copy of it is
 frozen at adoption. `updateAvailable` is derived on every read, not stored.
 
+A check body is **bilingual by rule**: `{ code, title, titleAr, fields[] }` with a `labelAr` on every
+field, required at publish (≤200 characters, no bidirectional override characters). A `dropdown` /
+`multiselect` option is either a bare value string or `{ "value": "A", "labelEn": "…", "labelAr": "…" }`,
+and submitted data is matched on `value` only — the labels are presentation. The stored canonical form is
+compact, null-free, with Arabic written as Arabic.
+
 Service-to-service routes carry the DTO directly (no envelope) and need the `X-Internal-Api-Key` scheme:
 
 | Method | Path | Purpose |

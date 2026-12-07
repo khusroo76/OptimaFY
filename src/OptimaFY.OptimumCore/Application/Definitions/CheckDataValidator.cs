@@ -122,8 +122,7 @@ public static class CheckDataValidator
 
                     var option = (item.GetString() ?? string.Empty).Trim();
 
-                    if (field.Options is not null
-                        && !field.Options.Contains(option, StringComparer.OrdinalIgnoreCase))
+                    if (!IsOption(field, option))
                     {
                         return $"'{option}' is not an option of {field.Label}.";
                     }
@@ -176,9 +175,7 @@ public static class CheckDataValidator
             return $"{field.Label} must be an ISO-8601 date.";
         }
 
-        if (field.DataType == CheckFieldTypes.Dropdown && text.Length > 0
-            && field.Options is not null
-            && !field.Options.Contains(text, StringComparer.OrdinalIgnoreCase))
+        if (field.DataType == CheckFieldTypes.Dropdown && text.Length > 0 && !IsOption(field, text))
         {
             return $"'{text}' is not an option of {field.Label}.";
         }
@@ -207,6 +204,15 @@ public static class CheckDataValidator
 
         return Accept(out value, text);
     }
+
+    /// <summary>
+    /// Options are matched on their <see cref="CheckOptionSchema.Value"/>, never on a label: the
+    /// translated text a user sees must not be what is submitted, or a display change would invalidate
+    /// every stored submission.
+    /// </summary>
+    private static bool IsOption(CheckFieldSchema field, string value) =>
+        field.Options is not null
+        && field.Options.Any(option => string.Equals(option.Value, value, StringComparison.OrdinalIgnoreCase));
 
     private static string? Accept(out string? value, string text)
     {

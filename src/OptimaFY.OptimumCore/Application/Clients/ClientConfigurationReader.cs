@@ -180,7 +180,7 @@ public sealed class ClientConfigurationReader
                 $"Client '{client.Value.ClientCode}' has not adopted check '{folded}'.");
         }
 
-        var schema = CheckDefinitionValidator.Parse(copy.DefinitionJson);
+        var schema = CheckDefinitionValidator.ParseStored(copy.DefinitionJson);
 
         if (schema.IsFailure)
         {

@@ -21,6 +21,7 @@ public static class CheckDefinitionValidator
     public const int MaxOptions = 100;
     public const int MaxOptionLength = 200;
     public const int MaxPatternLength = 200;
+    public const int MaxLabelLength = 200;
     public const int MaxTextLength = 2000;
 
     internal static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
@@ -28,8 +29,21 @@ public static class CheckDefinitionValidator
     private static readonly Regex CodeShape = new(
         "^[A-Za-z][A-Za-z0-9_.-]*$", RegexOptions.CultureInvariant, MatchTimeout);
 
-    /// <summary>Parses and validates a body. Returns the schema on success and a field-keyed error on failure.</summary>
-    public static Result<CheckDefinitionSchema> Parse(string? json)
+    /// <summary>
+    /// Parses and validates a body offered for publication. Arabic labels are <em>required</em> here:
+    /// the field an inspector reads is the Arabic one, so a check authored in English only is not
+    /// publishable. This is the only entry point a write path may use.
+    /// </summary>
+    public static Result<CheckDefinitionSchema> ParseForPublish(string? json) => Parse(json, requireArabic: true);
+
+    /// <summary>
+    /// Parses a body that is already stored - a published version, or a client's frozen copy of one.
+    /// Arabic labels are not required, because a version published before the rule existed must keep
+    /// validating forever: readers accept every document ever written, writers enforce today's rules.
+    /// </summary>
+    public static Result<CheckDefinitionSchema> ParseStored(string? json) => Parse(json, requireArabic: false);
+
+    private static Result<CheckDefinitionSchema> Parse(string? json, bool requireArabic)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -54,10 +68,10 @@ public static class CheckDefinitionValidator
 
         return schema is null
             ? Fail("fields", "The body is not a JSON object.")
-            : Validate(schema);
+            : Validate(schema, requireArabic);
     }
 
-    private static Result<CheckDefinitionSchema> Validate(CheckDefinitionSchema schema)
+    private static Result<CheckDefinitionSchema> Validate(CheckDefinitionSchema schema, bool requireArabic)
     {
         var errors = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
@@ -87,10 +101,12 @@ public static class CheckDefinitionValidator
         {
             Add("title", "A title is required.");
         }
-        else if (schema.Title.Trim().Length > 200)
+        else
         {
-            Add("title", "A title may not exceed 200 characters.");
+            ValidateLabelText(schema.Title.Trim(), "title", Add);
         }
+
+        ValidateArabicLabel(schema.TitleAr, "titleAr", requireArabic, Add);
 
         if (schema.Fields is null || schema.Fields.Count == 0)
         {
@@ -102,7 +118,7 @@ public static class CheckDefinitionValidator
         }
         else
         {
-            ValidateFields(schema.Fields, Add);
+            ValidateFields(schema.Fields, requireArabic, Add);
         }
 
         if (errors.Count > 0)
@@ -115,11 +131,15 @@ public static class CheckDefinitionValidator
         {
             Code = code,
             Title = schema.Title.Trim(),
+            TitleAr = Blank(schema.TitleAr),
             Fields = schema.Fields!.Select(Normalise).ToArray(),
         });
     }
 
-    private static void ValidateFields(IReadOnlyList<CheckFieldSchema> fields, Action<string, string> add)
+    private static void ValidateFields(
+        IReadOnlyList<CheckFieldSchema> fields,
+        bool requireArabic,
+        Action<string, string> add)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -146,6 +166,12 @@ public static class CheckDefinitionValidator
             {
                 add(at, "A field label is required.");
             }
+            else
+            {
+                ValidateLabelText(field.Label.Trim(), at, add);
+            }
+
+            ValidateArabicLabel(field.LabelAr, at, requireArabic, add);
 
             if (!CheckFieldTypes.IsKnown(field.DataType))
             {
@@ -190,7 +216,13 @@ public static class CheckDefinitionValidator
 
         foreach (var option in field.Options)
         {
-            var value = (option ?? string.Empty).Trim();
+            if (option is null)
+            {
+                add(at, "An option cannot be null.");
+                continue;
+            }
+
+            var value = (option.Value ?? string.Empty).Trim();
 
             if (value.Length == 0)
             {
@@ -203,6 +235,16 @@ public static class CheckDefinitionValidator
             else if (!seen.Add(value))
             {
                 add(at, $"Option '{value}' is declared twice.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(option.LabelEn))
+            {
+                ValidateLabelText(option.LabelEn.Trim(), at, add);
+            }
+
+            if (!string.IsNullOrWhiteSpace(option.LabelAr))
+            {
+                ValidateLabelText(option.LabelAr.Trim(), at, add);
             }
         }
     }
@@ -291,16 +333,66 @@ public static class CheckDefinitionValidator
         }
     }
 
+    /// <summary>
+    /// Length and content rules shared by every label, English or Arabic. <see cref="MaxLabelLength"/>
+    /// matches the width of the title column so a label always fits where the catalogue shows it.
+    /// </summary>
+    private static void ValidateLabelText(string text, string at, Action<string, string> add)
+    {
+        if (text.Length > MaxLabelLength)
+        {
+            add(at, $"A label may not exceed {MaxLabelLength} characters.");
+        }
+        else if (ContainsBidiControl(text))
+        {
+            add(at, "A label may not contain bidirectional override characters.");
+        }
+    }
+
+    /// <summary>
+    /// The Arabic half of a label pair. Required when publishing - a check an inspector cannot read in
+    /// Arabic is not fit to deploy - and optional when reading, so versions published before the rule
+    /// existed keep parsing.
+    /// </summary>
+    private static void ValidateArabicLabel(string? text, string at, bool required, Action<string, string> add)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (required)
+            {
+                add(at, "An Arabic label is required.");
+            }
+
+            return;
+        }
+
+        ValidateLabelText(text.Trim(), at, add);
+    }
+
+    /// <summary>
+    /// U+202A-U+202E and U+2066-U+2069 reorder text without leaving a visible mark, so a label carrying
+    /// one can read on screen as something other than what is stored. No Arabic label needs them.
+    /// </summary>
+    private static bool ContainsBidiControl(string text) =>
+        text.Any(character => character is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069');
+
     private static CheckFieldSchema Normalise(CheckFieldSchema field) => field with
     {
         Code = (field.Code ?? string.Empty).Trim(),
         Label = (field.Label ?? string.Empty).Trim(),
+        LabelAr = Blank(field.LabelAr),
         Options = field.Options?
-            .Select(option => (option ?? string.Empty).Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(option => new CheckOptionSchema(
+                (option.Value ?? string.Empty).Trim(),
+                Blank(option.LabelEn),
+                Blank(option.LabelAr)))
+            .DistinctBy(option => option.Value, StringComparer.OrdinalIgnoreCase)
             .ToArray(),
         Pattern = string.IsNullOrWhiteSpace(field.Pattern) ? null : field.Pattern.Trim(),
     };
+
+    private static string? Blank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static Result<CheckDefinitionSchema> Fail(string field, string message) =>
         Result<CheckDefinitionSchema>.Fail(AppError.Validation(field, message));

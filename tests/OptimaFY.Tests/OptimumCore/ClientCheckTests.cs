@@ -14,17 +14,17 @@ namespace OptimaFY.Tests.OptimumCore;
 public sealed class ClientCheckTests
 {
     private const string SalaryV1 = """
-        { "code": "SALARY", "title": "Salary certificate", "fields": [
-          { "code": "employeeName", "label": "Employee name", "dataType": "text", "required": true, "maxLength": 50 },
-          { "code": "basicSalary", "label": "Basic salary", "dataType": "number", "required": true, "min": 0, "max": 1000 },
-          { "code": "grade", "label": "Grade", "dataType": "dropdown", "required": false, "options": ["A","B"] } ] }
+        { "code": "SALARY", "title": "Salary certificate", "titleAr": "شهادة الراتب", "fields": [
+          { "code": "employeeName", "label": "Employee name", "labelAr": "اسم الموظف", "dataType": "text", "required": true, "maxLength": 50 },
+          { "code": "basicSalary", "label": "Basic salary", "labelAr": "الراتب الأساسي", "dataType": "number", "required": true, "min": 0, "max": 1000 },
+          { "code": "grade", "label": "Grade", "labelAr": "الفئة", "dataType": "dropdown", "required": false, "options": ["A","B"] } ] }
         """;
 
     private const string SalaryV2 = """
-        { "code": "SALARY", "title": "Salary certificate", "fields": [
-          { "code": "employeeName", "label": "Employee name", "dataType": "text", "required": true, "maxLength": 50 },
-          { "code": "basicSalary", "label": "Basic salary", "dataType": "number", "required": true, "min": 0, "max": 1000 },
-          { "code": "issueDate", "label": "Issue date", "dataType": "date", "required": true } ] }
+        { "code": "SALARY", "title": "Salary certificate", "titleAr": "شهادة الراتب", "fields": [
+          { "code": "employeeName", "label": "Employee name", "labelAr": "اسم الموظف", "dataType": "text", "required": true, "maxLength": 50 },
+          { "code": "basicSalary", "label": "Basic salary", "labelAr": "الراتب الأساسي", "dataType": "number", "required": true, "min": 0, "max": 1000 },
+          { "code": "issueDate", "label": "Issue date", "labelAr": "تاريخ الإصدار", "dataType": "date", "required": true } ] }
         """;
 
     private static IReadOnlyDictionary<string, JsonElement> Values(string json) =>
