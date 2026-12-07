@@ -106,12 +106,32 @@ A client row (`data` of every client route):
   },
   "createdAt": "2026-12-01T08:00:00+00:00",
   "updatedAt": "2026-12-07T09:15:00+00:00",
-  "deactivatedAt": null
+  "deactivatedAt": null,
+  "ready": true,
+  "missing": []
 }
 ```
 
 `status` is the string `"Active"` or `"Inactive"`. `caseflow` is `null` until the client adopts a
 workflow — render the configuration screen's "no workflow bound" state, not an error.
+
+`ready` is the answer to *"can this client receive a case?"*: active **and** a workflow adopted **and** at
+least one check adopted. `missing` lists what is still absent — `"client-inactive"`, `"caseflow"`,
+`"checks"` — so the list can render one badge and one tooltip instead of three booleans. It is the same
+rule the case engine applies before it starts a case, so a client the UI calls *ready* is exactly one that
+will not be refused at activation.
+
+Two rules the UI must not try to work around, both answered by the case engine and both **409**:
+
+| Action | Refusal | Meaning |
+|---|---|---|
+| `PUT …/key-account-manager` with `kamAgentId: null` | `client_has_open_cases` | the client still has cases in flight; close them or hand the client to another KAM instead of orphaning it |
+| `PATCH …/deactivate` | `dependency_unavailable` | the case engine could not be told to cancel the client's in-flight cases, so the client was **left active** |
+
+Deactivation is a cascade: the client's in-flight cases are cancelled first (`case.cancelled`, stage
+`Cancelled`), and only then does the client go inactive. Moving a client from one KAM to another is not
+blocked by in-flight cases — that is a migration, and it is recorded on the client's timeline as
+`ClientUpdated`, exactly like a rename or a deactivation.
 
 ### Client configuration
 
@@ -182,6 +202,7 @@ empty unless you send `includeHistory=true`; the snapshots are deliberately not 
 | `GET` | `/api/v1/core/workflow-definitions/{definitionId}` | `workflows.read` | — |
 | `POST` | `/api/v1/core/workflow-definitions/{definitionId}/versions` | `workflows.write` | `{ workflowJson }` |
 | `GET` | `/api/v1/core/workflow-definitions/{definitionId}/versions/{version}` | `workflows.read` | — |
+| `POST` | `/api/v1/core/workflow-definitions/{definitionId}/retire` | `workflows.write` | — |
 
 ### Check catalogue
 
@@ -192,6 +213,12 @@ empty unless you send `includeHistory=true`; the snapshots are deliberately not 
 | `GET` | `/api/v1/core/check-definitions/{checkDefinitionId}` | `checks.read` | — |
 | `POST` | `/api/v1/core/check-definitions/{checkDefinitionId}/versions` | `checks.write` | `{ definitionJson }` |
 | `GET` | `/api/v1/core/check-definitions/{checkDefinitionId}/versions/{version}` | `checks.read` | — |
+| `POST` | `/api/v1/core/check-definitions/{checkDefinitionId}/retire` | `checks.write` | — |
+
+`retire` is a withdrawal, not a delete: versions stay, adoption stops. It answers **409
+`definition_in_use`** while a case is still in flight on the definition (or cannot prove which one it
+runs), and **503 `dependency_unavailable`** when the case engine cannot be asked. Only `Published`
+definitions can be adopted, so a retired one is refused with `workflow_not_assignable`.
 
 Both catalogues are **append-only**. A `POST …/versions` answers **201** with the new version, and there
 is no update or delete route: the version a client already adopted must never move underneath it. If the

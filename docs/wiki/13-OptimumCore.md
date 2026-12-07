@@ -173,18 +173,28 @@ cost, still no schema change.
 
 ```
 CoreWorkflowDefinitions (DefinitionId)          CoreCheckDefinitions (Id)
-  WorkflowName, Status, CurrentVersion            CheckCode, Status, CurrentVersion
+  WorkflowName, Status, CurrentVersion            CheckCode, Family, Status, CurrentVersion
         | 1..n                                          | 1..n
         v                                               v
 CoreWorkflowDefinitionVersions                   CoreCheckDefinitionVersions
   (DefinitionId, Version)  <- immutable             (CheckDefinitionId, Version)  <- immutable
-  WorkflowJson, Fingerprint, ActivityCount          DefinitionJson, Fingerprint, FieldCount
+  WorkflowJson, Fingerprint, ActivityCount          DefinitionJson, Fingerprint, FieldCount, Family
+
+CoreCheckPackages (Id)                           <- the sold unit (1..N checks, priced)
+  PackageCode, CurrentPrice, CurrentCurrency, CurrentVersion
+        | 1..n
+        v
+CoreCheckPackageVersions
+  (PackageDefinitionId, Version)  <- immutable
+  DefinitionJson, Fingerprint, CheckCount, Price, Currency
 
 CoreClients (Id)
   ClientCode / ClientCodeNormalized, KamAgentId -> Agents, Status
         | 1..n (one Active)
         +-- CoreClientCaseflows          SourceDefinitionId, SourceVersion, WorkflowJson (frozen)
-        +-- CoreClientCheckDefinitions   CheckCode (unique per client), DefinitionJson (frozen)
+        +-- CoreClientCheckDefinitions   CheckCode (unique per client), Family, DefinitionJson (frozen)
+        +-- CoreClientCheckPackages      PackageCode (one Active), Price (frozen), DefinitionJson (frozen)
+        +-- CoreClientCheckKeywords      Keyword (unique per client), CheckCode, Language
         +-- CoreClientConfigurationHistory  FromVersion -> ToVersion, ChangeType, SnapshotJson
 ```
 
@@ -195,7 +205,9 @@ Uniqueness, enforced where the platform can enforce it:
 | `CoreClients.ClientCodeNormalized` unique | real index; the column exists because SQL Server is case-insensitive and the InMemory test provider is not |
 | one **active** case flow per client | filtered unique index `WHERE Status = 2`, plus a service check (InMemory ignores filters) |
 | one **active** copy per `(ClientId, CheckCode)` | filtered unique index, plus a service check |
-| `(DefinitionId, Version)` / `(CheckDefinitionId, Version)` | primary key; there is no update path |
+| one **active** package per client | filtered unique index `IX_CoreClientCheckPackages_OneActivePerClient`, plus a service check |
+| one keyword per client, normalised | unique index on `(ClientId, KeywordNormalized)` — client-scoped by design (D5) |
+| `(DefinitionId, Version)` / `(CheckDefinitionId, Version)` / `(PackageDefinitionId, Version)` | primary key; there is no update path |
 
 ### The copy is the isolation mechanism
 
@@ -353,12 +365,38 @@ Permission-checked, one claim lookup each:
 | PUT | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
 | POST · DELETE | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
 | POST | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
+| POST | `/api/v1/core/clients/{clientId}/packages` | `checks.write` |
+| POST | `/api/v1/core/clients/{clientId}/packages/quote` | `clients.read` |
+| DELETE | `/api/v1/core/clients/{clientId}/packages` | `checks.write` |
+| GET · POST | `/api/v1/core/clients/{clientId}/check-keywords` | `clients.read` · `checks.write` |
+| DELETE | `/api/v1/core/clients/{clientId}/check-keywords/{keyword}` | `checks.write` |
 | GET · POST | `/api/v1/core/workflow-definitions` | `workflows.read` · `workflows.write` |
 | GET | `/api/v1/core/workflow-definitions/{definitionId}` · `.../versions/{version}` | `workflows.read` |
 | POST | `/api/v1/core/workflow-definitions/{definitionId}/versions` | `workflows.write` |
 | GET · POST | `/api/v1/core/check-definitions` | `checks.read` · `checks.write` |
 | GET | `/api/v1/core/check-definitions/{id}` · `.../versions/{version}` | `checks.read` |
 | POST | `/api/v1/core/check-definitions/{id}/versions` | `checks.write` |
+| GET · POST | `/api/v1/core/check-packages` | `checks.read` · `checks.write` |
+| GET | `/api/v1/core/check-packages/{id}` · `.../versions/{version}` | `checks.read` |
+| POST | `/api/v1/core/check-packages/{id}/versions` | `checks.write` |
+| POST | `/api/v1/core/workflow-definitions/{definitionId}/retire` | `workflows.write` |
+| POST | `/api/v1/core/check-definitions/{id}/retire` | `checks.write` |
+| POST | `/api/v1/core/check-packages/{id}/retire` | `checks.write` |
+
+### Packages and keywords
+
+`CheckPackageCatalog` is the third append-only catalogue: a package is `code + title(Ar) + price + currency +
+1..N members`, each member either required or optional with its own unit cost (D4). Publishing validates the
+members against the check catalogue, so a package can never sell a check nobody has published
+(`check_not_published`, `check_package_invalid`); retiring answers `check_package_in_use` while a case is
+still running one of its checks.
+
+`ClientConfigurationAdmin.AdoptPackageAsync` is the copy-on-adopt step: it freezes the package body **and**
+adopts every member check at its current published version, writing one history row per check plus one for
+the package. `QuoteAsync` is pure arithmetic: `price + Σ(selected optional unitCost)`.
+
+`CheckKeywordAdmin` is the client's vocabulary (D5): adding a keyword proves the client runs that check, and
+`ResolveAsync` turns an applicant's free text into check codes — longest keyword first, one match per check.
 
 ### Service-to-service reads
 
@@ -370,10 +408,33 @@ KAM scoping answer.
 |---|---|---|
 | GET | `/internal/clients/{clientId}/caseflow` | the client's frozen workflow + fingerprint |
 | GET | `/internal/clients/by-code/{clientCode}/caseflow` | the same, keyed by `CaseFile.CustomerId` |
+| GET | `/internal/clients/by-code/{clientCode}/configuration` | readiness + the workflow/package/checks a case must pin |
 | GET | `/internal/clients/kam/{agentId}/codes` | the client codes this KAM owns (empty = see nothing) |
 | GET | `/internal/workflow-definitions/{definitionId}/{version}` | a published body + fingerprint |
 | GET | `/internal/workflow-manifest` | `[{ definitionId, version, fingerprint }]`, no bodies |
 | GET | `/internal/check-manifest` | `[{ checkCode, version, fingerprint }]`, no bodies |
+| GET | `/internal/check-package-manifest` | `[{ packageCode, version, fingerprint }]`, no bodies |
+| POST | `/internal/intake/resolve` | which checks a client would run (with schemas) and the quote |
+
+#### The three lifecycle guards (and why they call CaseEngine)
+
+The client master cannot answer three questions on its own, because the cases live in CaseEngine: *may
+this definition be retired?*, *may this client be left without its key account manager?* and *what happens
+to a client's cases when the client is deactivated?* `IInFlightCaseGateway` asks over the internal API key
+and **fails closed** — an unreachable case engine refuses the operation instead of guessing.
+
+| OptimumCore calls | When | Refusal |
+|---|---|---|
+| `GET /internal/cases/in-flight?definitionId=&checkCode=` | before retiring a global definition | `definition_in_use` (409) |
+| `GET /internal/cases/in-flight?clientCode=` | before clearing a client's KAM | `client_has_open_cases` (409) |
+| `POST /internal/cases/clients/{clientCode}/deactivate` | before deactivating a client | `dependency_unavailable` (503), client left active |
+
+This is the one place the call direction runs OptimumCore → CaseEngine. It is deliberate: a projection of
+case state inside the client master would be seconds stale, and all three callers are guards that must not
+be wrong. CaseEngine's answer is taken from its own aggregate, and its "in flight" definition is the case
+state machine's (`Finalised`, `HandedToQa` and `Cancelled` are terminal; everything else is in flight). A
+case that was never pinned to a configuration counts as in flight *for every definition*, because it cannot
+prove which one it runs.
 
 Two behaviours belong to the v1 layer rather than the services underneath it, because they are about the
 *caller* and not the record: `POST /users` is **create-only** (a replayed HR feed gets 409, never a silent
@@ -417,6 +478,6 @@ its `isDev` gating, the v1 roster projection, the caseload ledger, the audit tra
 client master (code conformance, case-insensitive uniqueness, KAM eligibility, audited moves), the
 copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator (the
 seven types, the required bilingual labels, the bidi guard, the two option shapes) and the runtime data
-validator — 138 of the suite's 375 tests. `tests/OptimaFY.Tests/Security` adds
+validator — 151 of the suite's 397 tests. `tests/OptimaFY.Tests/Security` adds
 `CaseActorRolesTests`, which pins the KAM → `CaseActor` mapping and the "no slug silently becomes
 `System`" invariant.

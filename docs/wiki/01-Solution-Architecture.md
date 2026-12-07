@@ -92,7 +92,7 @@ over Kafka. Second, `InsuffEngine` both publishes to and consumes from the notif
 | Host | Port | Routes owned | Database | Consumes | Produces |
 |---|---|---|---|---|---|
 | `OptimaFY.Gateway` | 5080 | `/gateway/routes` | — | — | — |
-| `OptimaFY.CaseEngine` | 5081 | `/api/cases`, `/internal/cases/{caseId}/spokes/{spoke}/result` | `OptimaFY_CaseEngine`, `OptimaWF_DB` | `fy.spoke.events` | `fy.case.events`, `fy.spoke.commands` |
+| `OptimaFY.CaseEngine` | 5081 | `/api/cases` (including `POST /api/cases/intake`), `/internal/cases/{caseId}/checks/{checkCode}/result` (+ the legacy `/spokes/{spoke}` alias) | `OptimaFY_CaseEngine`, `OptimaWF_DB` | `fy.spoke.events` | `fy.case.events`, `fy.spoke.commands`, `fy.notification.commands` |
 | `OptimaFY.SpokeEngine` | 5082 | `/api/spokes` | `OptimaFY_SpokeEngine` | `fy.spoke.commands` | `fy.spoke.events` |
 | `OptimaFY.InsuffEngine` | 5083 | `/api/insufficiencies`, `/api/insufficiency-sla-profiles` | `OptimaFY_InsuffEngine` | `fy.case.events`, `fy.notification.events` | `fy.insuff.events`, `fy.notification.commands` |
 | `OptimaFY.CaseSlaEngine` | 5084 | `/api/sla` | `OptimaFY_CaseSlaEngine` | `fy.case.events` | `fy.sla.events` |

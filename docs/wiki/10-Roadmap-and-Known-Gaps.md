@@ -9,6 +9,27 @@ left and what "done" looks like.
 > [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap).
 > Where the two disagree about order, that page wins.
 
+## 0. Closed: the client lifecycle now governs
+
+The client-management surface used to be complete *as a configuration module* and not as a governing
+one: a client could be configured, but nothing read that configuration when a case started, a definition
+could not be withdrawn at all, and a client could be deactivated or orphaned with cases running. The
+following are now built and covered by tests:
+
+| Rule | Where it lives | Refusal |
+|---|---|---|
+| A case is pinned to the configuration it started under (workflow version + fingerprint + adopted checks) | `CaseFile.PinConfiguration`, written at activation | `client_not_ready` / `client_inactive` / `client_not_found` / `dependency_unavailable` |
+| The checks a case runs are the ones the client adopted | `CaseFile.SpokesToRun`, `CaseFile.StartChecks` | — (falls back to the three defaults only when unpinned) |
+| A global definition cannot be retired while a case is in flight on it | `CheckDefinitionCatalog.RetireAsync`, `WorkflowDefinitionCatalog.RetireAsync` | `definition_in_use` (409) |
+| A client cannot be left without its KAM while a case is in flight | `ClientAdmin.AssignKamAsync` | `client_has_open_cases` (409) |
+| Deactivating a client deactivates its in-flight cases | `ClientAdmin.SetActiveAsync` → `POST /internal/cases/clients/{code}/deactivate` | `dependency_unavailable` (503), client left active |
+| Client renames, owner moves and the active flag appear on the client timeline | `ClientAdmin.RecordTimeline`, `ConfigurationChangeType.ClientUpdated` | — |
+
+What is still open from that audit: case-engine materialisation of a client's workflow JSON (5b, gated
+on item 2 below), a reverse lookup from a definition to the clients running it, and bulk migration of
+every client on a given version. Those are convenience surfaces; the guards above are the correctness
+ones and they are in place.
+
 ## 1. EF migrations
 
 **Now:** schemas are created with `Database:EnsureCreated=true`.
@@ -191,6 +212,23 @@ NotificationEngine template delivers the code on the user's channel, step 2 retu
 `Applicant` sign in through the same two steps off a `Pros` projection, and `AllowDevOtpResponse` is off
 everywhere except a throwaway demo.
 
+## 13. The check-package pipeline owes three follow-ups
+
+**Now:** the 1..N pipeline is built — packages, optional members with their own prices, client-scoped
+keywords, `POST /internal/intake/resolve` and `POST /api/cases/intake` — and it is documented end to end in
+[Packages and check intake](15-Packages-and-Check-Intake). Three deliberate follow-ups remain, each recorded
+with what closes it:
+
+| Follow-up | Now | Closes when |
+|---|---|---|
+| Intake document **bytes** are not persisted | validated, size-capped, hashed (`CaseDocuments.Sha256`) and discarded; `CaseCheckSubmissions` keeps the normalised values | an object-store writer stores the decoded bytes and `CaseDocuments` gains a `StoredUri` |
+| `ClientReadiness` does not require a package | a client with a workflow and checks is `ready` even with no package, so pre-package clients keep running | every active client is migrated onto a package, then readiness requires one |
+| A case can still be submitted with no client (`POST /api/cases/`) | it runs `PlatformCheckCatalog.Defaults`, the three legacy checks | submission refuses a case with no `customerId`, so every case is pinned to a package |
+
+**Why they were left:** each one changes behaviour for data that already exists (an object store the portal
+does not have, clients configured before packages, and a legacy submit route with consumers). Shipping the
+pipeline first means the follow-ups can be measured rather than guessed at.
+
 ## Priority order
 
 The order that matters is the phased roadmap in
@@ -209,5 +247,6 @@ this list only maps today's items onto it:
 | 2. Elsa runtime, 3a. QA handover consumer | **R7** |
 | 2 (5b). Materialise a client's workflow JSON | **after R7** — the importer and fingerprint reconciliation are gated on item 2 passing |
 | 9. Read model, reporting and packaging | **R8**, **R9**, **R10** |
+| 13. Check-package pipeline follow-ups | **R12** for the document object store; the other two are small and standalone |
 | 10. Per-customer service levels | after **R5**, when the profile can be published as an event |
 | 5. Container images | not on the critical path — **ADR-006** prefers VMs until replica counts demand otherwise |

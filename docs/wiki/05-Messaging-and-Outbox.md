@@ -83,6 +83,13 @@ The engine answers on `fy.notification.events` with `notification.sent` or `noti
 `payload.templateId` says which wording produced the text (see
 [API Reference](04-API-Reference) for the resolution rules).
 
+**CaseEngine is the second producer.** The intake writes one `notification.requested` in the same outbox
+transaction as the case it creates: `templateKey: case.intake-received` (email, with `{{referenceNumber}}`,
+`{{applicantName}}`, `{{checks}}`, `{{packageCode}}`, `{{quoteTotal}}` and `{{currency}}`), plus a `case.intake-received`
+SMS template. `case.intake-rejected` ships for the refusal path (the portal shows the refusal synchronously,
+so the engine does not enqueue it). Both are seeded with the other templates and are editable through
+`/api/notification-templates` like any other: the *key* is the contract, the wording is not.
+
 ### Follow-up notifications (InsuffEngine ⇄ NotificationEngine)
 
 InsuffEngine is a producer on `fy.notification.commands` and a consumer of `fy.notification.events`
@@ -167,7 +174,7 @@ Some rules need an immediate answer, so those calls are synchronous with the int
 |---|---|---|
 | CaseEngine auto-assignment | `GET /api/agents/next?role=` | The case needs an owner before the response |
 | Workflow activities | CaseEngine, InsuffEngine, NotificationEngine | A workflow branch depends on the result |
-| Spoke reporting a terminal result | `POST /internal/cases/{id}/spokes/{spoke}/result` | The aggregation must be visible immediately |
+| Spoke reporting a terminal result | `POST /internal/cases/{id}/checks/{checkCode}/result` | The aggregation must be visible immediately |
 
 Synchronous internal calls never retry on 4xx: a rejected transition or a missing case is a
 programming error to be logged, not a transient fault.

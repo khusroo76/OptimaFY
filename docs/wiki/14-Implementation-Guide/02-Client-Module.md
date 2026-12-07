@@ -384,6 +384,7 @@ security matrix are in [13 · OptimumCore](../13-OptimumCore#client-master-and-c
 | `PUT` `…/{clientId}/caseflow` | `clients.caseflow` | adopt or migrate the workflow |
 | `POST` / `DELETE` `…/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` | adopt or retire a check |
 | `POST` `…/{clientId}/checks/{checkCode}/validate` | `checks.write` | validate submitted data against the client's copy |
+| `POST` `/api/v1/core/workflow-definitions/{definitionId}/retire` · `/api/v1/core/check-definitions/{id}/retire` | `workflows.write` / `checks.write` | withdraw a global definition; `409 definition_in_use` while a case runs it |
 
 ```http
 POST /api/v1/core/clients
@@ -415,8 +416,12 @@ Content-Type: application/json
 ```
 
 `customerId` on `POST /api/cases/` is still a free-text string. It is now meaningful: it is the client
-code a key account manager is scoped by, and the key the internal caseflow read resolves. Pass the
-client's `clientCode` unchanged — do not send the client GUID.
+code a key account manager is scoped by, the key the internal caseflow read resolves, and the client a
+case is **pinned** to at activation. Pass the client's `clientCode` unchanged — do not send the client
+GUID. A case whose client is unknown, deactivated or incomplete is refused at activation
+(`client_not_found`, `client_inactive`, `client_not_ready`), and one whose client cannot be read is refused
+with `dependency_unavailable`: the case engine fails closed rather than starting a case under a
+configuration nobody agreed to.
 
 ## React notes
 

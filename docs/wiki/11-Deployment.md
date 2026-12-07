@@ -12,7 +12,7 @@ development convenience, and which step fails if you skip it.
 | Area | State at this revision | What it means for the deployment |
 |---|---|---|
 | Packaging | `.dockerignore` exists, **no `Dockerfile`** | Ship `dotnet publish` output and supervise the process (systemd/NSSM) or host it in IIS with `deploy/windows/*.ps1`. Container images are roadmap item 5, so do not plan a Kubernetes/Helm rollout for this release |
-| Schema | `Database:EnsureCreated=true` everywhere, **no EF migrations committed** | Step 4 is a real decision, not a formality. Either generate migrations first, or accept that an upgrade is drop-and-recreate with no data migration |
+| Schema | Migrations are committed for **OptimumCore, CaseEngine and SpokeEngine** (design-time factories included); the other services still rely on `EnsureCreated` | Step 4 is a real decision, not a formality. Set `Database:Migrate=true` for the three migrated services **against a fresh database** (a database created by `EnsureCreated` has no migration history and cannot be baselined automatically), and either generate migrations or accept drop-and-recreate for the rest |
 | Messaging | `Kafka:Enabled=false` and `Messaging:UseInMemory=true` in every `appsettings.json` | The in-process bus cannot cross a process boundary: every cross-service flow stops after one hop. Set both for a shared environment |
 | Topics | `AllowAutoCreateTopics = false` in the consumer, `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false` in compose | Nothing creates topics for you. The 9 topics and their 9 `.dlq` twins must exist before the first start |
 | Secrets | Development keys are committed in `appsettings.json` | `Jwt:SigningKey` and `InternalAuth:ApiKey` must be replaced. `JwtOptions.Validate` refuses to start below 32 characters, and the dev key is public |
@@ -157,7 +157,7 @@ Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return
 
 Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
 prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
-run fails, so an artifact that exists is an artifact that passed `375` tests.
+run fails, so an artifact that exists is an artifact that passed `397` tests.
 
 **Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
 `SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
@@ -293,7 +293,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 375, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 397, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -608,6 +608,7 @@ Every destination address must end with `/`: YARP treats it as the base path.
 | `Jwt__SigningKey` | `optimafy-development-signing-key-…` | Step 6 value, identical everywhere |
 | `InternalAuth__ApiKey` | `optimafy-development-internal-key` | Step 6 value |
 | `OptimumCore__BaseUrl` | `http://localhost:5087` | OptimumCore's address |
+| `CaseEngine__BaseUrl` | `http://localhost:5081` | CaseEngine's address — OptimumCore calls it for the retire / orphan / deactivation guards, and fails closed if it cannot be reached |
 | `OptimumCore__Bootstrap__Enabled` | `true` | `false` after Step 10 |
 | `OptimumCore__Bootstrap__SeedPassword` | `OptimaFY#2026` | Empty, or a secret from the vault — the seeded administrator's sign-in password |
 | `OptimumCore__Auth__AllowLegacyEmployeeCodeTokens` | `false` | `false`; `true` only for a demo whose clients have not moved to `/api/v1/core/auth/login` |
@@ -631,7 +632,9 @@ and no `optimafy-development-*` string survives in `/etc/optimafy`.
 Start **Identity first** and the **gateway last**. Consumers may start in any order because the
 outbox/inbox pair tolerates a late consumer, but OptimumCore must be reachable before any host that
 assigns work (CaseEngine and InsuffEngine call it synchronously), and the gateway must not take traffic
-until every host it routes to is ready.
+until every host it routes to is ready. OptimumCore also calls **CaseEngine** — for the retire, KAM-orphan
+and client-deactivation guards — but only per request: with CaseEngine down, client master reads and edits
+keep working while those three operations answer `503 dependency_unavailable` and change nothing.
 
 | Order | Host | Port | Gate |
 |---|---|---|---|
@@ -877,7 +880,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `375` tests passed.
+- [ ] Release commit recorded; build clean; `397` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.

@@ -240,7 +240,7 @@ container pods depending on load.
 | Workflow | Elsa 3.10.2 (`Elsa`, `.Http`, `.Scheduling`, `.Workflows.Api`, `.Persistence.EFCore.SqlServer`), optional behind `Workflows:Enabled` | `WorkflowExtensions` |
 | Gateway | YARP 2.3.0, config-driven routes and clusters, `/gateway/routes` introspection | `OptimaFY.Gateway` |
 | Security | HS256 JWT issued by OptimumCore, PBKDF2 password sign-in with lockout and a single-use OTP challenge, policy-based authorization, internal API key handler | `OptimaFY.Core/Security`, `OptimaFY.OptimumCore/Application` |
-| Tests | xUnit 2.9.3 + EF Core InMemory provider, 375 tests in 11 folders | `tests/OptimaFY.Tests` |
+| Tests | xUnit 2.9.3 + EF Core InMemory provider, 397 tests in 11 folders | `tests/OptimaFY.Tests` |
 | Local infrastructure | `docker-compose.yml` — SQL Server 2022 (14334), Kafka 3.9.1 KRaft (29092), Kafka UI (8090) | `docker-compose.yml` |
 | Tooling | `scripts/dev-up.sh` (picks the arm64 overlay on Apple Silicon), `scripts/smoke.sh` (lifecycle against real SQL) | `scripts/` |
 
@@ -600,7 +600,7 @@ Recorded so the next reviewer does not relitigate them:
 
 Rules for every phase:
 
-- The build and the 375 tests stay green at the end of the increment, or the increment is not done.
+- The build and the 397 tests stay green at the end of the increment, or the increment is not done.
 - A phase is finished when its exit criterion is **observable in a running environment**, not when the
   code merges.
 - No phase silently changes an API or event contract; a contract change ships with the consumer that

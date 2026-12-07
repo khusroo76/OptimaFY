@@ -15,6 +15,7 @@ mutates a case goes through `CaseStateMachine.Validate`; endpoints never branch 
 | `Sufficient` | 5 | Sufficient | No open insufficiency; awaiting finalisation |
 | `Finalised` | 6 | Finalised | Report finalised; read-only, terminal |
 | `HandedToQa` | 7 | Handed to QA | Fulfilment unsuccessful / window elapsed, terminal |
+| `Cancelled` | 8 | Closed | The client was deactivated while the case was in flight, terminal |
 
 Stage values are persisted as `TINYINT` and **must never be renumbered**.
 
@@ -30,6 +31,7 @@ Stage values are persisted as `TINYINT` and **must never be renumbered**.
 | `InProgress` | `MarkSufficient` | `Sufficient` | ValidationAgent | — | required |
 | `Sufficient` | `Finalise` | `Finalised` | System, ValidationAgent, TeamLeader | — | required |
 | `Pending` | `HandToQa` | `HandedToQa` | System, ImtAgent, TeamLeader | required | required |
+| `Submitted`, `InProgress`, `Pending`, `UnderReview`, `Sufficient` | `Cancel` | `Cancelled` | System | required | — |
 
 `admin` bypasses the actor check; it never bypasses the stage, the reason or the ownership rules.
 
@@ -46,9 +48,54 @@ stateDiagram-v2
     InProgress --> Sufficient: MarkSufficient
     Sufficient --> Finalised: Finalise
     Pending --> HandedToQa: HandToQa
+    InProgress --> Cancelled: Cancel (client deactivated)
+    Pending --> Cancelled: Cancel (client deactivated)
     Finalised --> [*]
     HandedToQa --> [*]
+    Cancelled --> [*]
 :::
+
+`Cancelled` is the one stage a case reaches without the desk deciding it: OptimumCore deactivates a
+client, and CaseEngine cancels every case that client has in flight
+(`POST /internal/cases/clients/{clientCode}/deactivate`, reason required, actor always `System`). It is
+terminal, so the case leaves the agent's caseload exactly as a finalisation does, and `case.cancelled`
+closes the SLA clock. A client cannot be deactivated without its cases being cancelled first: if the
+engine cannot be told, the client stays active.
+
+## Pinning: what a case runs under
+
+Activation is the moment a case starts running a configuration, so it is where the case is **pinned**:
+`CaseFile.ConfigurationDefinitionId`, `ConfigurationVersion`, `ConfigurationFingerprint` and
+`ConfigurationJson` (the adopted check codes with their versions and fingerprints) are captured from
+OptimumCore's `GET /internal/clients/by-code/{clientCode}/configuration` and never rewritten.
+
+| Situation at activation | Result |
+|---|---|
+| the case carries no client code | activates on the platform's three default checks, unpinned |
+| the client is unknown | `client_not_found` (404) |
+| the client is deactivated | `client_inactive` (409) |
+| the client has no workflow or no checks | `client_not_ready` (409), with the missing parts named |
+| the client master cannot be read | `dependency_unavailable` (503) — fail closed |
+| the client is ready | pinned, and only the checks it adopted are dispatched |
+
+Because the pin is immutable, migrating a client to a newer definition changes what its *next* case runs
+and nothing else: a running case keeps its version and its fingerprints. `StartChecks` dispatches
+`CaseFile.ChecksToRun` (the pinned checks, mapped onto plans) instead of a constant, and falls
+back to the three defaults only for a case that could not be pinned.
+
+### The intake path pins earlier
+
+`POST /api/cases/intake` (the 1..N pipeline, see [Packages and check intake](15-Packages-and-Check-Intake))
+creates the case **and** pins it in one operation: it resolves the client's package, validates the applicant's
+documents against the frozen check schemas, writes the case, pins the snapshot (workflow + package + checks)
+and then activates it — so `Submitted → InProgress` and the first `case.checks-started` happen in the same
+commit as the case row. A second pin is ignored (`PinConfiguration` is idempotent), which is what makes a
+redelivered intake harmless, and every refusal (unready client, missing document, failed field) is answered
+before the case exists, so nothing half-starts.
+
+The legacy `POST /api/cases/` route still creates an unpinned case that activates later, and it is the only
+path that can still reach `PlatformCheckCatalog.Defaults`; the follow-up that removes it is on the
+[roadmap](10-Roadmap-and-Known-Gaps#13-the-check-package-pipeline-owes-three-follow-ups).
 
 ## Reference numbers
 

@@ -28,13 +28,15 @@ interface the request shape, the success payload and every failure path.
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
 | POST | `/api/cases/` | Applicant | Submit a case |
-| GET | `/api/cases/{caseId}` | BusinessUser | Read one case with its spoke checks |
+| POST | `/api/cases/intake` | Applicant | 1..N intake: base64 documents, validated, pinned and dispatched |
+| GET | `/api/cases/{caseId}` | BusinessUser | Read one case with its checks |
 | GET | `/api/cases/by-reference/{reference}` | BusinessUser | Read by `FY-YYMMDD-NNNNN` |
 | GET | `/api/cases/` | ValidationAgent | Paged list (`stage`, `ownerAgentId`, `applicantId`, `open`, `page`, `pageSize`) |
 | POST | `/api/cases/{caseId}/assign` | ValidationAgent | Assign or reassign an owner |
 | POST | `/api/cases/{caseId}/activate` | ValidationAgent | Shortcut for the `Activate` transition |
 | POST | `/api/cases/{caseId}/transitions/{trigger}` | BusinessUser | Any legal transition |
-| POST | `/internal/cases/{caseId}/spokes/{spoke}/result` | InternalService | Spoke reports a terminal result |
+| POST | `/internal/cases/{caseId}/checks/{checkCode}/result` | InternalService | A check reports a terminal result |
+| POST | `/internal/cases/{caseId}/spokes/{spoke}/result` | InternalService | Legacy alias: `spoke` is mapped onto its check code |
 
 ```bash
 curl -X POST http://localhost:5081/api/cases/ \
@@ -53,16 +55,50 @@ days) applies.
 `{ "reason": "..." }` and is mandatory for the transitions listed in
 [Case lifecycle](03-Case-Lifecycle#transitions).
 
+### The 1..N intake — `POST /api/cases/intake`
+
+```jsonc
+{
+  "applicantId": "APP-1001", "applicantName": "Katherine Johnson",
+  "applicantEmail": "katherine@example.com", "applicantPhone": "+966500000000",
+  "clientCode": "ACME",                         // mandatory: a case is never unpinned
+  "packageCode": "PACK_STD",                    // optional: the client's active package if omitted
+  "selectedOptionalChecks": ["DEGREE"],         // optional members the applicant chose (and pays for, D4)
+  "requestedChecks": [],                        // explicit codes instead of the package selection
+  "freeText": "I also need my degree attested", // matched against the client's keywords (D5)
+  "documents": [
+    { "checkCode": "SALARY", "fileName": "salary.pdf", "contentType": "application/pdf",
+      "contentBase64": "JVBERi0xLjQK…", "values": { "employeeName": "Katherine Johnson" } }
+  ]
+}
+```
+
+The pipeline is **resolve → validate → create → pin → dispatch**:
+
+1. OptimumCore's resolve names the checks, their families, versions, fingerprints and schemas (D2).
+2. Each check needs at least one document (`400 intake_document_missing`); documents must be PDF, JPEG or PNG
+   (`400 document_type_not_allowed`), decode as base64 and be ≤ 5 MiB (`400 document_too_large`), and an
+   intake may carry ≤ 20 (`400 document_limit_exceeded`).
+3. The values are validated against the check's frozen schema; failures come back per field, prefixed with the
+   check code (`validation_failed`, e.g. `SALARY.employeeName`).
+4. Only then is the case created, pinned to the workflow/package/check fingerprints and activated — so it
+   dispatches one `spoke.checks-started` command per check and answers **201** `CaseResponse` carrying
+   `packageCode`, `packageVersion`, `packagePrice`, `packageCurrency` and `quoteTotal`.
+
+A refusal writes nothing: every failure above is answered before the case row exists. The acknowledgement to
+the applicant is a `notification.requested` in the same outbox transaction (`case.intake-received`).
+
 ## SpokeEngine — `:5082`
 
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
-| GET | `/api/spokes/case/{caseId}` | BusinessUser | All three spoke checks for a case |
-| POST | `/api/spokes/{caseId}/{spoke}/mlr-gap` | ValidationAgent | Record an MRL gap reason |
-| POST | `/api/spokes/{caseId}/{spoke}/mlr-met` | ValidationAgent | Record that the MRL was met |
-| POST | `/api/spokes/{caseId}/{spoke}/corrections` | ValidationAgent | Attach corrections |
-| POST | `/api/spokes/{caseId}/{spoke}/verify` | InternalService | Mark verified |
-| POST | `/api/spokes/{caseId}/{spoke}/complete` | InternalService | Complete the check and report the result |
+| GET | `/api/spokes/case/{caseId}` | BusinessUser | Every check of a case (1..N) |
+| POST | `/api/spokes/{caseId}/checks/{checkCode}/mlr-gap` | ValidationAgent | Record an MRL gap reason |
+| POST | `/api/spokes/{caseId}/checks/{checkCode}/mlr-met` | ValidationAgent | Record that the MRL was met |
+| POST | `/api/spokes/{caseId}/checks/{checkCode}/corrections` | ValidationAgent | Attach corrections |
+| POST | `/api/spokes/{caseId}/checks/{checkCode}/verify` | InternalService | Mark verified |
+| POST | `/api/spokes/{caseId}/checks/{checkCode}/complete` | InternalService | Complete the check and report the result |
+| POST | `/api/spokes/{caseId}/{spoke}/…` | as above | Legacy aliases for the six routes above (`Education`/`Employment`/`Certification`) |
 
 ## InsuffEngine — `:5083`
 
@@ -587,7 +623,7 @@ Those return the bare payload on success (failures still use the envelope):
 | `ValidationOutcome` | `Unset`, `Sufficient`, `Insufficient` |
 | `CaseReportOutcome` | `Pending`, `Positive`, `Negative`, `Utv` |
 | `CaseTransitionTrigger` | `Activate`, `MarkInsufficient`, `SubmitCorrections`, `RejectCorrections`, `AcceptCorrections`, `MarkSufficient`, `Finalise`, `HandToQa` |
-| `SpokeType` | `Education`, `Employment`, `Certification` |
+| `SpokeType` | `Education`, `Employment`, `Certification` — **legacy alias vocabulary only**: a check is identified by its `checkCode` (a string, e.g. `DEGREE_ATTESTATION`), and `family` carries `Education`/`Employment`/`Certification` as open text |
 | `SpokeStage` | `DataValidation`, `Insufficiency`, `Verification`, `Completed` |
 | `SpokeStatusId` | `None`, `MlrGap`, `MlrMet`, `AwaitingRevalidation`, `ApplicantFixes`, `VerificationInProgress`, `VerificationComplete` |
 | `CheckResult` | `None`, `Positive`, `Negative`, `Utv` |
@@ -697,7 +733,7 @@ trimmed before it is stored.
 | `POST /api/cases/{caseId}/assign` · ValidationAgent | `{ "agentId": "EMP-1001" }` | 200 `CaseResponse` | `404` · `422 case_read_only` · `409 owner_unchanged` · `400 validation_failed` |
 | `POST /api/cases/{caseId}/activate` · ValidationAgent | — | 200 `CaseResponse` | `404` · `422 invalid_case_transition` · `422 reason_required` · `422 owner_required` |
 | `POST /api/cases/{caseId}/transitions/{trigger}` · BusinessUser | `{ "reason": "…" }` (optional, may be omitted) | 200 `CaseResponse` | `404` · `400 validation_failed` (unknown trigger token) · `422` state-machine codes |
-| `POST /internal/cases/{caseId}/spokes/{spoke}/result` · InternalService | `{ "result": "Positive" }` | 200 `CaseResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /internal/cases/{caseId}/checks/{checkCode}/result` · InternalService | `{ "result": "Positive" }` | 200 `CaseResponse` | `404` · `409 spoke_result_immutable` |
 
 Submission validation, all four as `validationErrors` on one `400`:
 
@@ -723,10 +759,10 @@ Failure messages the rest of the engine produces:
 | `{trigger}` is not a member | binder 400 | in `Development`: `validation_failed` with `Failed to bind parameter "CaseTransitionTrigger trigger" from "{value}".`; elsewhere the 400 body is empty |
 | transition needs a reason | `reason_required` · 400 | `Transition '{trigger}' requires a reason.` |
 | transition needs an owner | `owner_required` · 422 | `The case must have an owner agent before this transition.` |
-| sufficiency before dispatch | `checks_not_started` · 422 | `The three parallel checks must be dispatched before the case can be closed.` |
-| sufficiency with a live spoke | `checks_not_terminal` · 422 | `Every check must reach a terminal result before the case can be marked sufficient.` |
-| spoke result on a finished check | `spoke_result_immutable` · 409 | `The '{type}' check is already terminal; its result cannot change.` |
-| spoke never started | `not_found` · 404 | `No '{type}' check has been started for case {id}.` |
+| sufficiency before dispatch | `checks_not_started` · 422 | `The case's checks must be dispatched before it can be closed.` |
+| sufficiency with a live check | `checks_not_terminal` · 422 | `Every check must reach a terminal result before the case can be marked sufficient.` |
+| result on a finished check | `spoke_result_immutable` · 409 | `The '{checkCode}' check is already terminal; its result cannot change.` |
+| check never started | `not_found` · 404 | `No '{checkCode}' check has been started for case {id}.` |
 | any write that races another | `conflict` · 409 | `The record was modified by another user. Reload and retry.` |
 
 `CaseResponse` (200 / 201 `value`; the same shape the other engines read):
@@ -740,9 +776,9 @@ Failure messages the rest of the engine produces:
   "outcome": "Unset", "reportOutcome": "Pending", "ownerAgentId": "EMP-1001",
   "submittedAt": "…", "activatedAt": "…", "checksStartedAt": "…", "lastTransitionAt": "…",
   "customerId": "ACME",
-  "spokeChecks": [
-    { "spoke": "Education", "stage": "Verification", "status": "VerificationInProgress",
-      "result": "None", "startedAt": "…" }
+  "checks": [
+    { "checkCode": "EDUCATION", "family": "Education", "stage": "Verification",
+      "status": "VerificationInProgress", "result": "None", "startedAt": "…" }
   ]
 }
 ```
@@ -750,37 +786,40 @@ Failure messages the rest of the engine produces:
 Null members (`subjectName`, `closedAt`, `insufficiencyReason`, `mlrGapReason`, `completedAt`) are absent
 in a real response.
 
-`spokeChecks` is ordered by `SpokeType` and always holds at most one row per type; a type the case has not
-dispatched yet is simply absent. `PagedResult<T>` for the list route adds `totalPages`
-(`pageSize <= 0` → `0`); `page < 1` reads as `1` and a `pageSize` outside `1…200` reads as `25`.
+`checks` holds one row per check the case dispatched — as many rows as the pinned configuration named, and
+never fewer than one in the platform-default case. It is ordered by `family` then `checkCode`. Two checks of
+the same family are two rows; `checkCode` is the identity (see
+[Packages and check intake](15-Packages-and-Check-Intake)). `PagedResult<T>` for the list route adds
+`totalPages` (`pageSize <= 0` → `0`); `page < 1` reads as `1` and a `pageSize` outside `1…200` reads as `25`.
 
 ## SpokeEngine — `:5082` · every interface
 
 `SpokeCheckResponse` is the payload of every mutating route below:
 
 ```json
-{ "caseId": "…", "referenceNumber": "FY-260302-00001", "spoke": "Education",
-  "stage": "Verification", "status": "CorrectionsApplied", "result": "UTV",
-  "attempt": 1, "startedAt": "…", "lastUpdatedAt": "…" }
+{ "caseId": "…", "referenceNumber": "FY-260302-00001", "checkCode": "EDUCATION",
+  "family": "Education", "stage": "Verification", "status": "VerificationInProgress",
+  "result": "UTV", "attempt": 1, "startedAt": "…", "lastUpdatedAt": "…" }
 ```
 
 `mlrGapReason` and `completedAt` appear once they have a value.
 
 | Interface | Request | Success | Failures |
 |---|---|---|---|
-| `GET /api/spokes/case/{caseId}` · BusinessUser | — | 200 bare `SpokeCheckResponse[]` ordered by `spoke` — empty array for an unknown case, never a 404 | none |
-| `POST /api/spokes/{caseId}/{spoke}/mlr-gap` · ValidationAgent | `{ "reason": "Bank statement unreadable" }` | 200 `SpokeCheckResponse` | `400 validation_failed` · `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/{spoke}/mlr-met` · ValidationAgent | — (send no body) | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/{spoke}/corrections` · ValidationAgent | — | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/{spoke}/verify` · InternalService | — | 200 `SpokeCheckResponse` carrying the gateway's result | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/{spoke}/complete` · InternalService | `{ "result": "Positive" }` | 200 `SpokeCheckResponse` | `400 spoke_result_required` · `404` · `409 spoke_result_immutable` |
+| `GET /api/spokes/case/{caseId}` · BusinessUser | — | 200 bare `SpokeCheckResponse[]` ordered by `family`, then `checkCode` — empty array for an unknown case, never a 404 | none |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/mlr-gap` · ValidationAgent | `{ "reason": "Bank statement unreadable" }` | 200 `SpokeCheckResponse` | `400 validation_failed` · `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/mlr-met` · ValidationAgent | — (send no body) | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/corrections` · ValidationAgent | — | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/verify` · InternalService | — | 200 `SpokeCheckResponse` carrying the gateway's result | `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/complete` · InternalService | `{ "result": "Positive" }` | 200 `SpokeCheckResponse` | `400 spoke_result_required` · `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/*` · as above | same body | same payload | legacy alias: `Education`/`Employment`/`Certification` resolve to their check codes |
 
 | Situation | Code · HTTP | Message |
 |---|---|---|
 | no reason on `mlr-gap` | `validation_failed` · 400 | `validationErrors: [{ "field": "reason", "message": "An MRL gap reason is required." }]` |
-| `{spoke}` check not started | `not_found` · 404 | `The '{spoke}' check for case {caseId} has not been started.` |
-| `{spoke}` token is not a member | binder 400 | in `Development`: `validation_failed` with `Failed to bind parameter "SpokeType spoke" from "{value}".`; elsewhere the 400 body is empty |
-| check already terminal | `spoke_result_immutable` · 409 | `The '{spoke}' check is already complete; its result cannot change.` |
+| `{checkCode}` check not started | `not_found` · 404 | `The '{checkCode}' check for case {caseId} has not been started.` |
+| `{spoke}` on a legacy route is not a member | binder 400 | in `Development`: `validation_failed` with `Failed to bind parameter "SpokeType spoke" from "{value}".`; elsewhere the 400 body is empty |
+| check already terminal | `spoke_result_immutable` · 409 | `The '{checkCode}' check is already complete; its result cannot change.` |
 | `complete` without a result | `spoke_result_required` · 400 | `A terminal result (Positive, Negative or UTV) is required.` (also what `"result": "None"` produces) |
 
 ## Case SLA engine — `:5084` · every interface
@@ -1276,15 +1315,32 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `PUT` | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
 | `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
 | `POST` | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
+| `POST` | `/api/v1/core/clients/{clientId}/packages` | `checks.write` |
+| `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/packages/quote` · `/packages` | `clients.read` · `checks.write` |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/check-keywords` | `clients.read` · `checks.write` |
+| `DELETE` | `/api/v1/core/clients/{clientId}/check-keywords/{keyword}` | `checks.write` |
 | `GET` · `POST` | `/api/v1/core/workflow-definitions` | `workflows.read` · `workflows.write` |
 | `GET` | `/api/v1/core/workflow-definitions/{definitionId}` · `…/versions/{version}` | `workflows.read` |
 | `POST` | `/api/v1/core/workflow-definitions/{definitionId}/versions` | `workflows.write` |
 | `GET` · `POST` | `/api/v1/core/check-definitions` | `checks.read` · `checks.write` |
 | `GET` | `/api/v1/core/check-definitions/{id}` · `…/versions/{version}` | `checks.read` |
 | `POST` | `/api/v1/core/check-definitions/{id}/versions` | `checks.write` |
+| `GET` · `POST` | `/api/v1/core/check-packages` | `checks.read` · `checks.write` |
+| `GET` | `/api/v1/core/check-packages/{id}` · `…/versions/{version}` | `checks.read` |
+| `POST` | `/api/v1/core/check-packages/{id}/versions` | `checks.write` |
+| `POST` | `/api/v1/core/workflow-definitions/{definitionId}/retire` | `workflows.write` |
+| `POST` | `/api/v1/core/check-definitions/{id}/retire` | `checks.write` |
+| `POST` | `/api/v1/core/check-packages/{id}/retire` | `checks.write` |
 
-Both catalogues are **append-only**: a version is published, never edited, and a client's copy of it is
+All three catalogues are **append-only**: a version is published, never edited, and a client's copy of it is
 frozen at adoption. `updateAvailable` is derived on every read, not stored.
+
+A **retire** withdraws a definition from adoption without deleting anything: published versions stay on
+disk (the copies clients took from them must remain explainable) and a retired definition can no longer be
+adopted (`workflow_not_assignable`). It answers **409 `definition_in_use`** while a case is still in flight
+on it — or while a case cannot prove which definition it runs, because such a case may be on this one — and
+**503 `dependency_unavailable`** when CaseEngine cannot be asked. Retiring an already retired definition is
+idempotent.
 
 A check body is **bilingual by rule**: `{ code, title, titleAr, fields[] }` with a `labelAr` on every
 field, required at publish (≤200 characters, no bidirectional override characters). A `dropdown` /
@@ -1292,15 +1348,53 @@ field, required at publish (≤200 characters, no bidirectional override charact
 and submitted data is matched on `value` only — the labels are presentation. The stored canonical form is
 compact, null-free, with Arabic written as Arabic.
 
+**Families are data, but publishing needs one.** A check declares a family (`Education`, `Employment`,
+`Certification`, or any value a client invents) at create or publish; publishing without one answers
+**400 `check_family_missing`**. The family is frozen onto the version and copied to every client copy, so a
+case reports under the heading it started with.
+
+A **package** body is `{ code, title, titleAr, price, currency, checks: [{ checkCode, isOptional, unitCost }] }`.
+Publishing it answers its own gates: **400 `package_has_no_checks`**, **400 `duplicate_check_in_package`**,
+**400 `optional_check_needs_price`** (an optional member must carry its own cost, D4), and **400
+`check_package_invalid`** when the body names a check the catalogue does not have. A member with no published
+version — or a retired one — is **409 `check_not_published`**. Retiring a package answers **409
+`check_package_in_use`** while an in-flight case still runs one of its checks. Adopting a package
+(`POST /clients/{id}/packages`) copies the package **and adopts every member check**, so one call configures a
+client end to end; the quote (`POST /clients/{id}/packages/quote`) is `price + Σ(selected optional unitCost)`.
+
+**Keywords are client-scoped** (D5): `POST /clients/{id}/check-keywords { checkCode, keyword, language }` is
+**409 `check_not_configured_for_client`** when the client has not adopted that check and **409
+`check_keyword_exists`** when the keyword is already mapped (normalised: trimmed, whitespace collapsed,
+case-folded), so two clients may use the same word for different checks.
+
 Service-to-service routes carry the DTO directly (no envelope) and need the `X-Internal-Api-Key` scheme:
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/internal/clients/{clientId}/caseflow` | the client's frozen workflow + fingerprint |
 | `GET` | `/internal/clients/by-code/{clientCode}/caseflow` | the same, keyed by `CaseFile.CustomerId` |
+| `GET` | `/internal/clients/by-code/{clientCode}/configuration` | readiness + the versions a new case must pin (workflow, package and checks) |
 | `GET` | `/internal/clients/kam/{agentId}/codes` | the client codes a KAM owns; empty means "see nothing" |
 | `GET` | `/internal/workflow-definitions/{definitionId}/{version}` | a published body + fingerprint |
-| `GET` | `/internal/workflow-manifest` · `/internal/check-manifest` | fingerprints only, no bodies |
+| `GET` | `/internal/workflow-manifest` · `/internal/check-manifest` · `/internal/check-package-manifest` | fingerprints only, no bodies |
+| `POST` | `/internal/intake/resolve` | which checks this client would run, with schemas and the quote |
+
+`POST /internal/intake/resolve` takes `{ clientCode, packageCode?, requestedChecks?, selectedOptionalChecks?,
+freeText?, locale? }` and answers `{ clientCode, packageCode, packageVersion, packageFingerprint,
+packagePrice, currency, checks: [{ checkCode, checkNameEn, checkNameAr, family, version, fingerprint,
+isOptional, unitCost, inPackage, definitionJson }], quoteTotal, matchedKeywords }`. It is **read-only,
+cacheable and fails closed**: an unknown client (`404 client_not_found`), an unready one (`409
+client_not_ready`), a package the client does not run (`409 package_not_configured_for_client`), a duplicate
+check (`400 intake_duplicate_check`) or a check the client has not adopted (`400 intake_check_unresolved`) are
+all refusals — never an empty resolution that would start a case with nothing to run.
+
+CaseEngine exposes the mirror image of the third guard, under the same internal key:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/internal/cases/in-flight?clientCode=&definitionId=&checkCode=` | the cases still in flight, filtered |
+| `POST` | `/internal/cases/clients/{clientCode}/deactivate` | cancels every in-flight case of a deactivated client |
+| `POST` | `/internal/cases/{caseId}/spokes/{spoke}/result` | a spoke reporting a terminal result |
 
 ### Token shape
 
