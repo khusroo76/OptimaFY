@@ -44,6 +44,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<ClientCheckDefinition> ClientCheckDefinitions => Set<ClientCheckDefinition>();
 
+    public DbSet<ClientCheckPackage> ClientCheckPackages => Set<ClientCheckPackage>();
+
+    public DbSet<ClientCheckKeyword> ClientCheckKeywords => Set<ClientCheckKeyword>();
+
     public DbSet<ClientConfigurationHistory> ConfigurationHistory => Set<ClientConfigurationHistory>();
 
     public DbSet<CoreWorkflowDefinition> WorkflowDefinitions => Set<CoreWorkflowDefinition>();
@@ -53,6 +57,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
     public DbSet<CoreCheckDefinition> CheckDefinitions => Set<CoreCheckDefinition>();
 
     public DbSet<CoreCheckDefinitionVersion> CheckDefinitionVersions => Set<CoreCheckDefinitionVersion>();
+
+    public DbSet<CoreCheckPackage> CheckPackages => Set<CoreCheckPackage>();
+
+    public DbSet<CoreCheckPackageVersion> CheckPackageVersions => Set<CoreCheckPackageVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -316,6 +324,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(row => row.CheckCode).HasMaxLength(50).IsRequired();
             entity.Property(row => row.CheckNameEn).HasMaxLength(200).IsRequired();
             entity.Property(row => row.CheckNameAr).HasMaxLength(200);
+            entity.Property(row => row.Family).HasMaxLength(64).IsRequired();
             entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
             entity.Property(row => row.Status).HasConversion<int>();
             entity.Property(row => row.RowVersion).IsRowVersion();
@@ -327,6 +336,50 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
                 .IsUnique()
                 .HasFilter("[Status] = 2")
                 .HasDatabaseName("IX_CoreClientCheckDefinitions_OneActivePerCode");
+        });
+
+        modelBuilder.Entity<ClientCheckPackage>(entity =>
+        {
+            entity.ToTable("CoreClientCheckPackages");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.PackageCode).HasMaxLength(50).IsRequired();
+            entity.Property(row => row.PackageNameEn).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.PackageNameAr).HasMaxLength(200);
+            entity.Property(row => row.Price).HasPrecision(18, 2);
+            entity.Property(row => row.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.Status).HasConversion<int>();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One active package per client (D6): a client subscribes to one package, and extras are checks.
+            entity.HasIndex(row => row.ClientId)
+                .IsUnique()
+                .HasFilter("[Status] = 2")
+                .HasDatabaseName("IX_CoreClientCheckPackages_OneActivePerClient");
+
+            entity.HasIndex(row => new { row.ClientId, row.PackageCode });
+        });
+
+        modelBuilder.Entity<ClientCheckKeyword>(entity =>
+        {
+            entity.ToTable("CoreClientCheckKeywords");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.CheckCode).HasMaxLength(50).IsRequired();
+            entity.Property(row => row.Keyword).HasMaxLength(100).IsRequired();
+            entity.Property(row => row.KeywordNormalized).HasMaxLength(100).IsRequired();
+            entity.Property(row => row.Language).HasMaxLength(5).IsRequired();
+            entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // D5: a keyword is unique inside its client, never across the platform.
+            entity.HasIndex(row => new { row.ClientId, row.KeywordNormalized }).IsUnique();
+            entity.HasIndex(row => new { row.ClientId, row.CheckCode });
         });
 
         modelBuilder.Entity<ClientConfigurationHistory>(entity =>
@@ -390,6 +443,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(check => check.CheckNameAr).HasMaxLength(200);
             entity.Property(check => check.DescriptionEn).HasMaxLength(1000).IsRequired();
             entity.Property(check => check.DescriptionAr).HasMaxLength(1000);
+            entity.Property(check => check.Family).HasMaxLength(64);
             entity.Property(check => check.Status).HasConversion<int>();
             entity.Property(check => check.RowVersion).IsRowVersion();
 
@@ -402,11 +456,48 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.ToTable("CoreCheckDefinitionVersions");
             entity.HasKey(version => new { version.CheckDefinitionId, version.Version });
             entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.Family).HasMaxLength(64).IsRequired();
             entity.Property(version => version.PublishedBy).HasMaxLength(200).IsRequired();
 
             entity.HasOne<CoreCheckDefinition>()
                 .WithMany()
                 .HasForeignKey(version => version.CheckDefinitionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(version => version.Fingerprint);
+        });
+
+        modelBuilder.Entity<CoreCheckPackage>(entity =>
+        {
+            entity.ToTable("CoreCheckPackages");
+            entity.HasKey(package => package.Id);
+            entity.Property(package => package.PackageCode).HasMaxLength(50).IsRequired();
+            entity.Property(package => package.PackageCodeNormalized).HasMaxLength(50).IsRequired();
+            entity.Property(package => package.PackageNameEn).HasMaxLength(200).IsRequired();
+            entity.Property(package => package.PackageNameAr).HasMaxLength(200);
+            entity.Property(package => package.DescriptionEn).HasMaxLength(1000).IsRequired();
+            entity.Property(package => package.DescriptionAr).HasMaxLength(1000);
+            entity.Property(package => package.CurrentPrice).HasPrecision(18, 2);
+            entity.Property(package => package.CurrentCurrency).HasMaxLength(3).IsRequired();
+            entity.Property(package => package.Status).HasConversion<int>();
+            entity.Property(package => package.RowVersion).IsRowVersion();
+
+            entity.HasIndex(package => package.PackageCodeNormalized).IsUnique();
+            entity.HasIndex(package => package.Status);
+        });
+
+        modelBuilder.Entity<CoreCheckPackageVersion>(entity =>
+        {
+            entity.ToTable("CoreCheckPackageVersions");
+            entity.HasKey(version => new { version.PackageDefinitionId, version.Version });
+            entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.Price).HasPrecision(18, 2);
+            entity.Property(version => version.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(version => version.PublishedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<CoreCheckPackage>()
+                .WithMany()
+                .HasForeignKey(version => version.PackageDefinitionId)
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(version => version.Fingerprint);

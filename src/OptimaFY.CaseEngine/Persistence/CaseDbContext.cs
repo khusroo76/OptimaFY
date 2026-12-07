@@ -14,12 +14,46 @@ public sealed class CaseDbContext : ServiceDbContext
 
     public DbSet<CaseFile> Cases => Set<CaseFile>();
 
+    /// <summary>Intake evidence: metadata and content hashes of the documents an applicant submitted.</summary>
+    public DbSet<CaseDocument> CaseDocuments => Set<CaseDocument>();
+
+    /// <summary>Intake data: the normalised values validated against each check's frozen schema.</summary>
+    public DbSet<CaseCheckSubmission> CaseCheckSubmissions => Set<CaseCheckSubmission>();
+
     /// <summary>Client → workflow definition binding; the definitions themselves live in OptimaWF_DB.</summary>
     public DbSet<WorkflowBinding> WorkflowBindings => Set<WorkflowBinding>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<CaseDocument>(entity =>
+        {
+            entity.ToTable("CaseDocuments");
+            entity.HasKey(document => document.Id);
+            entity.Property(document => document.CheckCode).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.FileName).HasMaxLength(255).IsRequired();
+            entity.Property(document => document.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(document => document.Sha256).HasMaxLength(64).IsRequired();
+
+            entity.HasOne<CaseFile>().WithMany().HasForeignKey(document => document.CaseId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(document => new { document.CaseId, document.CheckCode });
+        });
+
+        modelBuilder.Entity<CaseCheckSubmission>(entity =>
+        {
+            entity.ToTable("CaseCheckSubmissions");
+            entity.HasKey(submission => submission.Id);
+            entity.Property(submission => submission.CheckCode).HasMaxLength(64).IsRequired();
+
+            entity.HasOne<CaseFile>().WithMany().HasForeignKey(submission => submission.CaseId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One submission per check per case: a redelivered intake replaces nothing, it is refused earlier.
+            entity.HasIndex(submission => new { submission.CaseId, submission.CheckCode }).IsUnique();
+        });
 
         modelBuilder.Entity<WorkflowBinding>(entity =>
         {
@@ -43,6 +77,15 @@ public sealed class CaseDbContext : ServiceDbContext
             entity.Property(file => file.CustomerId).HasMaxLength(64);
             entity.Property(file => file.OwnerAgentId).HasMaxLength(100);
             entity.Property(file => file.InsufficiencyReason).HasMaxLength(2000);
+            entity.Property(file => file.CancelledReason).HasMaxLength(2000);
+
+            // The configuration the case was pinned to at activation. The definition id and version are
+            // projected out of the snapshot so the retire guard can be answered without parsing JSON.
+            entity.Property(file => file.ConfigurationDefinitionId).HasMaxLength(100);
+            entity.Property(file => file.ConfigurationFingerprint).HasMaxLength(64);
+            entity.Ignore(file => file.Configuration);
+            entity.Ignore(file => file.IsConfigurationPinned);
+            entity.Ignore(file => file.ChecksToRun);
             entity.Property(file => file.Stage).HasConversion<byte>().IsRequired();
             entity.Property(file => file.Status).HasConversion<byte>().IsRequired();
             entity.Property(file => file.Outcome).HasConversion<byte>().IsRequired();
@@ -58,16 +101,21 @@ public sealed class CaseDbContext : ServiceDbContext
             entity.HasIndex(file => new { file.ApplicantId, file.SubmittedAt });
             entity.HasIndex(file => new { file.CustomerId, file.Stage });
 
-            entity.OwnsMany(file => file.SpokeChecks, checks =>
+            entity.OwnsMany(file => file.Checks, checks =>
             {
-                checks.ToTable("CaseSpokeChecks");
+                checks.ToTable("CaseChecks");
+
+                // The check code is the key: a case runs as many checks as its configuration pinned, and a
+                // family may repeat (two education checks are two rows).
                 checks.WithOwner().HasForeignKey(check => check.CaseId);
-                checks.HasKey(check => new { check.CaseId, check.Type });
-                checks.Property(check => check.Type).HasConversion<byte>();
+                checks.HasKey(check => new { check.CaseId, check.CheckCode });
+                checks.Property(check => check.CheckCode).HasMaxLength(64).IsRequired();
+                checks.Property(check => check.Family).HasMaxLength(64).IsRequired();
                 checks.Property(check => check.Stage).HasConversion<byte>();
                 checks.Property(check => check.Status).HasConversion<byte>();
                 checks.Property(check => check.Result).HasConversion<byte>();
                 checks.Property(check => check.MlrGapReason).HasMaxLength(2000);
+                checks.HasIndex(check => check.Family);
                 checks.Ignore(check => check.IsTerminal);
             });
         });

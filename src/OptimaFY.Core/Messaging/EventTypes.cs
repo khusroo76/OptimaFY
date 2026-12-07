@@ -17,6 +17,7 @@ public static class EventTypes
     public const string CaseCorrectionsAccepted = "case.corrections-accepted";
     public const string CaseMarkedSufficient = "case.marked-sufficient";
     public const string CaseFinalised = "case.finalised";
+    public const string CaseCancelled = "case.cancelled";
     public const string CaseHandedToQa = "case.handed-to-qa";
     public const string CaseStatusChanged = "case.status-changed";
 

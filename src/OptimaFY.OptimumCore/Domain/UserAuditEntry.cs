@@ -76,8 +76,22 @@ public static class UserAuditActions
     // Global design catalogues
     public const string WorkflowDefinitionCreated = "workflow-definition.created";
     public const string WorkflowDefinitionPublished = "workflow-definition.published";
+    public const string WorkflowDefinitionRetired = "workflow-definition.retired";
     public const string CheckDefinitionCreated = "check-definition.created";
     public const string CheckDefinitionPublished = "check-definition.published";
+    public const string CheckDefinitionRetired = "check-definition.retired";
+
+    // Package catalogue and the client copies taken from it
+    public const string CheckPackageCreated = "check-package.created";
+    public const string CheckPackagePublished = "check-package.published";
+    public const string CheckPackageRetired = "check-package.retired";
+    public const string ClientPackageAdopted = "client.package-adopted";
+    public const string ClientPackageMigrated = "client.package-migrated";
+    public const string ClientPackageRetired = "client.package-retired";
+
+    // Client-scoped check keywords (D5)
+    public const string CheckKeywordAdded = "client.check-keyword-added";
+    public const string CheckKeywordRemoved = "client.check-keyword-removed";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>
@@ -89,4 +103,5 @@ public static class AuditEntityTypes
     public const string Client = "client";
     public const string WorkflowDefinition = "workflow-definition";
     public const string CheckDefinition = "check-definition";
+    public const string CheckPackage = "check-package";
 }

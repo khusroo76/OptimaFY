@@ -52,7 +52,7 @@ public sealed class CaseFileLifecycleTests
     }
 
     [Fact]
-    public void Activation_dispatches_the_three_checks_and_mirrors_the_stage()
+    public void Activation_dispatches_the_platform_checks_and_mirrors_the_stage()
     {
         var file = Submitted();
         file.Assign("agent-1", Now);
@@ -63,7 +63,7 @@ public sealed class CaseFileLifecycleTests
         Assert.True(result.IsSuccess);
         Assert.Equal(CaseStage.InProgress, file.Stage);
         Assert.Equal(CaseStatusId.ParallelChecksRunning, file.Status);
-        Assert.Equal(3, file.SpokeChecks.Count);
+        Assert.Equal(3, file.Checks.Count);
         Assert.Equal(Now, file.ChecksStartedAt);
 
         Assert.Contains(file.PendingEvents, e => e.EventType == EventTypes.CaseActivated);
@@ -173,9 +173,9 @@ public sealed class CaseFileLifecycleTests
 
     private static void Complete(CaseFile file, CheckResult result)
     {
-        foreach (var spoke in new[] { SpokeType.Education, SpokeType.Employment, SpokeType.Certification })
+        foreach (var checkCode in new[] { "EDUCATION", "EMPLOYMENT", "CERTIFICATION" })
         {
-            Assert.True(file.RecordSpokeResult(spoke, result, Now).IsSuccess);
+            Assert.True(file.RecordCheckResult(checkCode, result, Now).IsSuccess);
         }
     }
 }

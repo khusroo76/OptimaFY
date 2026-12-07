@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 
-namespace OptimaFY.OptimumCore.Application.Definitions;
+namespace OptimaFY.Core.Validation;
 
 /// <summary>
 /// The seven field data types the check builder offers. This is a closed list on purpose: the validator

@@ -29,7 +29,9 @@ public sealed record ClientResponse(
     CaseflowSummary? Caseflow,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    DateTimeOffset? DeactivatedAt);
+    DateTimeOffset? DeactivatedAt,
+    bool Ready = false,
+    IReadOnlyList<string>? Missing = null);
 
 /// <summary>Filters for <c>GET /api/v1/core/clients</c>. Every member is optional.</summary>
 public sealed record ClientQuery(string? Search = null, Guid? KamAgentId = null, string? Status = null);
@@ -164,6 +166,7 @@ public sealed class ClientDirectory
         return clients.Select(client =>
         {
             var kamName = client.KamAgentId is { } id ? kamNames.GetValueOrDefault(id) : null;
+            var checkCount = checkCounts.GetValueOrDefault(client.Id);
 
             CaseflowSummary? caseflow = null;
 
@@ -179,6 +182,25 @@ public sealed class ClientDirectory
                     UpdateAvailable: current > row.SourceVersion);
             }
 
+            // Same rule ClientConfigurationReader serves CaseEngine, so a client the list calls "ready" is
+            // exactly one the case engine will accept a case for.
+            var missing = new List<string>(3);
+
+            if (!client.IsActive)
+            {
+                missing.Add(ClientReadiness.Inactive);
+            }
+
+            if (caseflow is null)
+            {
+                missing.Add(ClientReadiness.Caseflow);
+            }
+
+            if (checkCount == 0)
+            {
+                missing.Add(ClientReadiness.Checks);
+            }
+
             return new ClientResponse(
                 client.Id,
                 client.ClientCode,
@@ -189,11 +211,13 @@ public sealed class ClientDirectory
                 client.KamAgentId,
                 kamName,
                 client.Status.ToString(),
-                checkCounts.GetValueOrDefault(client.Id),
+                checkCount,
                 caseflow,
                 client.CreatedAt,
                 client.UpdatedAt,
-                client.DeactivatedAt);
+                client.DeactivatedAt,
+                Ready: missing.Count == 0,
+                Missing: missing);
         }).ToArray();
     }
 

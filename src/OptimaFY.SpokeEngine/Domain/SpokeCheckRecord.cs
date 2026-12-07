@@ -13,7 +13,14 @@ public sealed class SpokeCheckRecord
 
     public string ReferenceNumber { get; set; } = string.Empty;
 
-    public SpokeType Spoke { get; set; }
+    /// <summary>
+    /// The identity of the check, e.g. <c>DEGREE_ATTESTATION</c>. Not a family and not a position in a
+    /// list of three: the case decides which checks run and names each of them.
+    /// </summary>
+    public string CheckCode { get; set; } = string.Empty;
+
+    /// <summary>Reporting bucket (Education, Employment, …). Free text, carried for grouping only.</summary>
+    public string Family { get; set; } = CheckFamily.Other;
 
     public SpokeStage Stage { get; private set; } = SpokeStage.DataValidation;
 
@@ -38,12 +45,13 @@ public sealed class SpokeCheckRecord
     public static SpokeCheckRecord Start(
         Guid caseId,
         string referenceNumber,
-        SpokeType spoke,
+        CheckPlan plan,
         DateTimeOffset now) => new()
         {
             CaseId = caseId,
             ReferenceNumber = referenceNumber,
-            Spoke = spoke,
+            CheckCode = plan.CheckCode,
+            Family = CheckFamily.Normalise(plan.Family),
             Stage = SpokeStage.DataValidation,
             Status = SpokeStatusId.None,
             StartedAt = now,

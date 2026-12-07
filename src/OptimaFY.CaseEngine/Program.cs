@@ -36,6 +36,17 @@ builder.Services.AddHttpClient<IAgentDirectoryClient, AgentDirectoryClient>(clie
 builder.Services.AddHttpClient<IKamClientDirectory, KamClientDirectory>(client =>
     client.Timeout = TimeSpan.FromSeconds(5));
 
+// What a client is configured with is read at the moment a case starts, so the case can be pinned to
+// the versions that were live then. A case that names an unknown, inactive or incomplete client is
+// refused instead of being dispatched against a configuration nobody agreed to.
+builder.Services.AddHttpClient<IClientConfigurationSource, ClientConfigurationClient>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5));
+
+// The intake resolve: the one call the 1..N pipeline makes into OptimumCore. It brings the frozen schemas
+// back with it, so CaseEngine validates an intake without a second round trip (D2).
+builder.Services.AddHttpClient<IIntakeResolver, IntakeResolverClient>(client =>
+    client.Timeout = TimeSpan.FromSeconds(10));
+
 builder.Services.AddScoped<CaseAccessScope>();
 builder.Services.AddScoped<CaseService>();
 

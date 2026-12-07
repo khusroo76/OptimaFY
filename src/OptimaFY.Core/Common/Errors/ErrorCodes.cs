@@ -110,6 +110,15 @@ public static class ErrorCodes
     public const string KamIneligible = "kam_not_eligible";
     public const string KamInactive = "kam_inactive";
 
+    /// <summary>A client keeps its key account manager while any of its cases is in flight.</summary>
+    public const string ClientHasOpenCases = "client_has_open_cases";
+
+    /// <summary>A global definition cannot be retired while an in-flight case still runs it.</summary>
+    public const string DefinitionInUse = "definition_in_use";
+
+    /// <summary>The client exists but is not configured well enough to run a case (no workflow or no checks).</summary>
+    public const string ClientNotReady = "client_not_ready";
+
     // Client -> workflow definition binding
     public const string CaseflowNotFound = "caseflow_not_found";
 
@@ -127,6 +136,32 @@ public static class ErrorCodes
     public const string CheckDefinitionVersionUnknown = "check_definition_version_unknown";
     public const string CheckNotConfigured = "check_not_configured_for_client";
 
+    /// <summary>Families are data (D1), but a check with no family cannot be reported on, so publishing needs one.</summary>
+    public const string CheckFamilyMissing = "check_family_missing";
+
+    /// <summary>A client may only adopt or package a check that has at least one published version.</summary>
+    public const string CheckNotPublished = "check_not_published";
+
+    // Check packages (global catalogue `/api/v1/core/check-packages`, per-client copies)
+    public const string PackageDefinitionNotFound = "check_package_not_found";
+    public const string PackageCodeExists = "check_package_exists";
+    public const string PackageInvalid = "check_package_invalid";
+    public const string PackageVersionUnknown = "check_package_version_unknown";
+    public const string PackageHasNoChecks = "package_has_no_checks";
+    public const string PackageInUse = "check_package_in_use";
+    public const string DuplicateCheckInPackage = "duplicate_check_in_package";
+    public const string OptionalCheckNeedsPrice = "optional_check_needs_price";
+    public const string PackageNotConfigured = "package_not_configured_for_client";
+
+    // Client-scoped check keywords (D5)
+    public const string CheckKeywordExists = "check_keyword_exists";
+    public const string CheckKeywordNotFound = "check_keyword_not_found";
+
+    // Intake (`POST /internal/intake/resolve` and `/api/cases/intake`)
+    public const string IntakeDuplicateCheck = "intake_duplicate_check";
+    public const string IntakeCheckUnresolved = "intake_check_unresolved";
+    public const string IntakeDocumentMissing = "intake_document_missing";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -135,7 +170,11 @@ public static class ErrorCodes
             or OtpInvalid or OtpExpired or OtpAlreadyUsed
             or KamIneligible or KamInactive
             or WorkflowNotAssignable or WorkflowVersionUnknown or UnsupportedActivityType
-            or CheckDefinitionInvalid or CheckDefinitionVersionUnknown => 400,
+            or CheckDefinitionInvalid or CheckDefinitionVersionUnknown
+            or CheckFamilyMissing or PackageInvalid or PackageHasNoChecks
+            or DuplicateCheckInPackage or OptionalCheckNeedsPrice
+            or PackageVersionUnknown
+            or IntakeDuplicateCheck or IntakeCheckUnresolved or IntakeDocumentMissing => 400,
         Unauthorized or InvalidCredentials => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled => 403,
@@ -143,7 +182,8 @@ public static class ErrorCodes
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound
             or ClientNotFound or KamNotFound or CaseflowNotFound
-            or WorkflowDefinitionNotFound or CheckDefinitionNotFound => 404,
+            or WorkflowDefinitionNotFound or CheckDefinitionNotFound
+            or PackageDefinitionNotFound or CheckKeywordNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -153,9 +193,12 @@ public static class ErrorCodes
             or DuplicateEmployeeCode or DuplicateEmail or CannotDeactivateSelf
             or LastSuperAdmin
             or ClientCodeExists or ClientInactive
+            or ClientHasOpenCases or DefinitionInUse or ClientNotReady
             or WorkflowDefinitionExists
             or CheckCodeExists
-            or CheckNotConfigured => 409,
+            or CheckNotConfigured or CheckNotPublished
+            or PackageCodeExists or PackageInUse or PackageNotConfigured
+            or CheckKeywordExists => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,

@@ -61,6 +61,34 @@ public static class NotificationTemplateCatalog
             Each check can take a few working days. We will contact you if we need anything from you.
             """),
 
+        // the 1..N intake: what was received, and what it costs
+        new("case.intake-received", NotificationChannel.Email,
+            "OptimaFY: we received case {{referenceNumber}}",
+            """
+            Dear {{applicantName}},
+
+            We have received case {{referenceNumber}} under package {{packageCode}} and started the
+            following checks: {{checks}}.
+
+            The quoted total for this case is {{quoteTotal}} {{currency}}. We will contact you if we need
+            anything further, and you can follow the progress of your case in the IMS portal.
+            """),
+
+        new("case.intake-received", NotificationChannel.Sms,
+            null,
+            "OptimaFY: case {{referenceNumber}} received ({{packageCode}}). We will contact you if anything is missing."),
+
+        // sent when an intake is refused before a case exists (unknown client, unready client, bad document)
+        new("case.intake-rejected", NotificationChannel.Email,
+            "OptimaFY: your submission could not be accepted",
+            """
+            Dear {{applicantName}},
+
+            We could not accept your submission for {{clientCode}}: {{reason}}
+
+            Please correct the details and submit again, or contact your key account manager.
+            """),
+
         // the insufficiency loop: raised, then the attempt plan from the BRD
         new("case.insufficiency-raised", NotificationChannel.Email,
             "OptimaFY: action required on case {{referenceNumber}}",

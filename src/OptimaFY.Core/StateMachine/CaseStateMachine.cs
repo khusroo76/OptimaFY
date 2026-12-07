@@ -54,9 +54,39 @@ public static class CaseStateMachine
         new(CaseStage.Pending, CaseStage.HandedToQa, CaseTransitionTrigger.HandToQa,
             [CaseActor.System, CaseActor.ImtAgent, CaseActor.TeamLeader], RequiresReason: true, RequiresOwner: true,
             "Fulfilment unsuccessful after the 21 working day window: the case leaves OptimaFY to QA."),
+
+        // Client deactivation. OptimumCore drives it through CaseEngine's internal surface, so the actor is
+        // always the system; the reason carries the client that was deactivated and why.
+        new(CaseStage.Submitted, CaseStage.Cancelled, CaseTransitionTrigger.Cancel,
+            [CaseActor.System], RequiresReason: true, RequiresOwner: false,
+            "The client was deactivated before the case started running; the case is closed with it."),
+
+        new(CaseStage.InProgress, CaseStage.Cancelled, CaseTransitionTrigger.Cancel,
+            [CaseActor.System], RequiresReason: true, RequiresOwner: false,
+            "The client was deactivated while the checks were running; the case is closed with it."),
+
+        new(CaseStage.Pending, CaseStage.Cancelled, CaseTransitionTrigger.Cancel,
+            [CaseActor.System], RequiresReason: true, RequiresOwner: false,
+            "The client was deactivated while the applicant held the case; the case is closed with it."),
+
+        new(CaseStage.UnderReview, CaseStage.Cancelled, CaseTransitionTrigger.Cancel,
+            [CaseActor.System], RequiresReason: true, RequiresOwner: false,
+            "The client was deactivated while corrections were under review; the case is closed with it."),
+
+        new(CaseStage.Sufficient, CaseStage.Cancelled, CaseTransitionTrigger.Cancel,
+            [CaseActor.System], RequiresReason: true, RequiresOwner: false,
+            "The client was deactivated before the report was finalised; the case is closed with it."),
     ];
 
-    public static bool IsTerminal(CaseStage stage) => stage is CaseStage.Finalised or CaseStage.HandedToQa;
+    public static bool IsTerminal(CaseStage stage) =>
+        stage is CaseStage.Finalised or CaseStage.HandedToQa or CaseStage.Cancelled;
+
+    /// <summary>
+    /// In flight: the case has not reached a terminal stage. This is the definition every guard uses -
+    /// a client cannot be orphaned by its key account manager, and a definition cannot be retired, while
+    /// a case is still in flight on it.
+    /// </summary>
+    public static bool IsInFlight(CaseStage stage) => !IsTerminal(stage);
 
     public static IReadOnlyList<CaseTransitionDefinition> AllowedFrom(CaseStage stage) =>
         Transitions.Where(t => t.From == stage).ToArray();

@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Domain.Spokes;
+using OptimaFY.Core.Validation;
 using OptimaFY.OptimumCore.Application.Definitions;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
@@ -27,12 +29,49 @@ public sealed record ClientCheckResponse(
     string CheckCode,
     string CheckNameEn,
     string? CheckNameAr,
+    string Family,
     int Version,
     int LatestVersion,
     bool UpdateAvailable,
     string Status,
     string DefinitionJson,
     DateTimeOffset CreatedAt);
+
+/// <summary>The client's active package: the frozen copy of the package version it subscribed to.</summary>
+public sealed record ClientPackageResponse(
+    Guid Id,
+    string PackageCode,
+    string PackageNameEn,
+    string? PackageNameAr,
+    int Version,
+    int LatestVersion,
+    bool UpdateAvailable,
+    decimal Price,
+    string Currency,
+    string Status,
+    IReadOnlyList<CheckPackageMemberResponse> Checks,
+    string DefinitionJson,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One line of a package quote: a member check, its family and what it contributes.</summary>
+public sealed record PackageQuoteLine(
+    string CheckCode,
+    string Family,
+    bool IsOptional,
+    decimal? UnitCost,
+    bool Selected);
+
+/// <summary>
+/// Package price plus the selected optional members (D4). <see cref="Total"/> is what the applicant is
+/// quoted; a required member never adds to it, because its cost is already inside the package price.
+/// </summary>
+public sealed record PackageQuoteResponse(
+    string PackageCode,
+    int Version,
+    decimal PackagePrice,
+    string Currency,
+    IReadOnlyList<PackageQuoteLine> Lines,
+    decimal Total);
 
 /// <summary>One line of the change timeline. The JSON snapshot stays out of the list on purpose.</summary>
 public sealed record ConfigurationHistoryResponse(
@@ -49,6 +88,7 @@ public sealed record ConfigurationHistoryResponse(
 public sealed record ClientConfigurationResponse(
     ClientResponse Client,
     ClientCaseflowResponse? Caseflow,
+    ClientPackageResponse? Package,
     IReadOnlyList<ClientCheckResponse> Checks,
     IReadOnlyList<ConfigurationHistoryResponse> History);
 
@@ -68,6 +108,45 @@ public sealed record InternalCaseflowResponse(
     int Version,
     string Fingerprint,
     string WorkflowJson);
+
+/// <summary>
+/// What CaseEngine pins a case to. It is the same question as <see cref="ClientCaseflowResponse"/> plus
+/// the adopted checks, answered for the client code a case carries, with fingerprints instead of bodies:
+/// a case must be able to prove which bytes it started under, not to carry them.
+/// </summary>
+public sealed record InternalClientConfigurationResponse(
+    string ClientCode,
+    bool IsActive,
+    bool IsReady,
+    IReadOnlyList<string> Missing,
+    InternalCaseflowSnapshot? Caseflow,
+    InternalPackageSnapshot? Package,
+    IReadOnlyList<InternalCheckSnapshot> Checks);
+
+public sealed record InternalCaseflowSnapshot(string DefinitionId, int Version, string Fingerprint);
+
+/// <summary>
+/// One check a case may run, with the family it reports under and - when it came in through a package -
+/// whether it was optional and what it costs. <c>DefinitionJson</c> is only filled by the intake resolve,
+/// which is where CaseEngine gets the schema it validates an applicant's documents against (D2).
+/// </summary>
+public sealed record InternalCheckSnapshot(
+    string CheckCode,
+    int Version,
+    string Fingerprint,
+    string? Family = null,
+    bool IsOptional = false,
+    decimal? UnitCost = null,
+    string? DefinitionJson = null);
+
+/// <summary>The package a case runs under (D6): the sold unit, its version and its price.</summary>
+public sealed record InternalPackageSnapshot(
+    string PackageCode,
+    int Version,
+    string Fingerprint,
+    decimal Price,
+    string Currency,
+    IReadOnlyList<string> CheckCodes);
 
 /// <summary>
 /// The read side of client configuration - one call for the whole configuration screen, so the UI does
@@ -111,9 +190,17 @@ public sealed class ClientConfigurationReader
             .OrderBy(row => row.CheckCode)
             .ToArrayAsync(cancellationToken);
 
+        var packages = await _db.ClientCheckPackages.AsNoTracking()
+            .Where(row => row.ClientId == clientId && row.Status == ConfigurationStatus.Active)
+            .ToArrayAsync(cancellationToken);
+
         var caseflow = caseflows.Length == 0
             ? null
             : await ProjectCaseflowAsync(caseflows[0], cancellationToken);
+
+        var package = packages.Length == 0
+            ? null
+            : await ProjectPackageAsync(packages[0], cancellationToken);
 
         var checkRows = new List<ClientCheckResponse>(checks.Length);
 
@@ -127,7 +214,7 @@ public sealed class ClientConfigurationReader
             : [];
 
         return Result<ClientConfigurationResponse>.Ok(new ClientConfigurationResponse(
-            client.Value, caseflow, checkRows, history));
+            client.Value, caseflow, package, checkRows, history));
     }
 
     public async Task<IReadOnlyList<ConfigurationHistoryResponse>> HistoryAsync(
@@ -230,6 +317,116 @@ public sealed class ClientConfigurationReader
             : await CaseflowForAsync(client, cancellationToken);
     }
 
+    /// <summary>
+    /// Everything CaseEngine needs to pin a new case: the client's state, the workflow version it runs,
+    /// the checks it has adopted, and - for each - the fingerprint of the exact bytes being served. The
+    /// engine stores that snapshot, so "what did this case run under?" is answered later without asking
+    /// this service what it thinks today.
+    /// </summary>
+    public async Task<Result<InternalClientConfigurationResponse>> GetConfigurationForClientCodeAsync(
+        string clientCode,
+        CancellationToken cancellationToken = default)
+    {
+        var folded = Client.Normalize(clientCode);
+
+        var client = await _db.Clients.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.ClientCodeNormalized == folded, cancellationToken);
+
+        if (client is null)
+        {
+            return Result<InternalClientConfigurationResponse>.Fail(ErrorCodes.ClientNotFound,
+                $"Client '{folded}' does not exist.");
+        }
+
+        var caseflow = await _db.ClientCaseflows.AsNoTracking()
+            .Where(row => row.ClientId == client.Id && row.Status == ConfigurationStatus.Active)
+            .OrderByDescending(row => row.EffectiveFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var checks = await _db.ClientCheckDefinitions.AsNoTracking()
+            .Where(row => row.ClientId == client.Id && row.Status == ConfigurationStatus.Active)
+            .OrderBy(row => row.CheckCode)
+            .ToArrayAsync(cancellationToken);
+
+        var packageCopy = await _db.ClientCheckPackages.AsNoTracking()
+            .Where(row => row.ClientId == client.Id && row.Status == ConfigurationStatus.Active)
+            .OrderByDescending(row => row.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var packageSchema = packageCopy is null
+            ? null
+            : CheckPackageSchema.Parse(packageCopy.DefinitionJson);
+
+        var missing = ClientReadiness.Missing(client, caseflow, checks);
+
+        return Result<InternalClientConfigurationResponse>.Ok(new InternalClientConfigurationResponse(
+            client.ClientCode,
+            client.IsActive,
+            missing.Length == 0,
+            missing,
+            caseflow is null
+                ? null
+                : new InternalCaseflowSnapshot(
+                    caseflow.SourceDefinitionId,
+                    caseflow.SourceVersion,
+                    WorkflowDefinitionRules.Fingerprint(caseflow.WorkflowJson)),
+            packageCopy is null || packageSchema is null
+                ? null
+                : new InternalPackageSnapshot(
+                    packageCopy.PackageCode,
+                    packageCopy.SourceVersion,
+                    WorkflowDefinitionRules.Fingerprint(packageCopy.DefinitionJson),
+                    packageCopy.Price,
+                    packageCopy.Currency,
+                    packageSchema.AllCheckCodes),
+            checks
+                .Select(check => new InternalCheckSnapshot(
+                    check.CheckCode,
+                    check.SourceVersion,
+                    WorkflowDefinitionRules.Fingerprint(check.DefinitionJson),
+                    FamilyOf(check),
+                    MemberOf(packageSchema, check.CheckCode)?.IsOptional ?? false,
+                    MemberOf(packageSchema, check.CheckCode)?.UnitCost))
+                .ToArray()));
+    }
+
+    /// <summary>The package terms of a check, or null when the check is an extra outside the package.</summary>
+    private static CheckPackageMemberSchema? MemberOf(CheckPackageSchema? schema, string checkCode) =>
+        schema?.Checks.FirstOrDefault(member =>
+            string.Equals(member.CheckCode, checkCode, StringComparison.OrdinalIgnoreCase));
+
+    private async Task<ClientPackageResponse> ProjectPackageAsync(
+        ClientCheckPackage row,
+        CancellationToken cancellationToken)
+    {
+        var latest = await _db.CheckPackages.AsNoTracking()
+            .Where(package => package.Id == row.SourcePackageDefinitionId)
+            .Select(package => package.CurrentVersion)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var schema = CheckPackageSchema.Parse(row.DefinitionJson);
+
+        return new ClientPackageResponse(
+            row.Id,
+            row.PackageCode,
+            row.PackageNameEn,
+            row.PackageNameAr,
+            row.SourceVersion,
+            latest,
+            UpdateAvailable: latest > row.SourceVersion,
+            row.Price,
+            row.Currency,
+            row.Status.ToString(),
+            schema is null
+                ? []
+                : schema.Checks
+                    .Select(member => new CheckPackageMemberResponse(
+                        member.CheckCode, member.IsOptional, member.UnitCost))
+                    .ToArray(),
+            row.DefinitionJson,
+            row.CreatedAt);
+    }
+
     private async Task<Result<InternalCaseflowResponse>> CaseflowForAsync(
         Client client,
         CancellationToken cancellationToken)
@@ -250,6 +447,10 @@ public sealed class ClientConfigurationReader
                 WorkflowDefinitionRules.Fingerprint(row.WorkflowJson),
                 row.WorkflowJson));
     }
+
+    /// <summary>A copy pinned before families existed reports under its code prefix, never under nothing.</summary>
+    private static string FamilyOf(ClientCheckDefinition row) =>
+        string.IsNullOrWhiteSpace(row.Family) ? CheckFamily.FromCheckCode(row.CheckCode) : row.Family;
 
     private async Task<ClientCaseflowResponse> ProjectCaseflowAsync(
         ClientCaseflow row,
@@ -287,6 +488,7 @@ public sealed class ClientConfigurationReader
             row.CheckCode,
             row.CheckNameEn,
             row.CheckNameAr,
+            FamilyOf(row),
             row.SourceVersion,
             latest,
             UpdateAvailable: latest > row.SourceVersion,

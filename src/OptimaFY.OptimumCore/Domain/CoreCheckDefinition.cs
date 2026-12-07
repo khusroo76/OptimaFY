@@ -25,6 +25,13 @@ public sealed class CoreCheckDefinition
 
     public string? DescriptionAr { get; private set; }
 
+    /// <summary>
+    /// The reporting family this check belongs to (Education, Employment, Certification, or any value a
+    /// client invents - families are data, D1). Null while the draft declares none; publishing requires one,
+    /// because a check nothing can group has no place in a report.
+    /// </summary>
+    public string? Family { get; private set; }
+
     public DefinitionStatus Status { get; private set; } = DefinitionStatus.Draft;
 
     public int CurrentVersion { get; private set; }
@@ -41,7 +48,8 @@ public sealed class CoreCheckDefinition
         string descriptionEn,
         DateTimeOffset now,
         string? checkNameAr = null,
-        string? descriptionAr = null)
+        string? descriptionAr = null,
+        string? family = null)
     {
         var code = Normalize(checkCode);
 
@@ -53,12 +61,17 @@ public sealed class CoreCheckDefinition
             CheckNameAr = Blank(checkNameAr),
             DescriptionEn = (descriptionEn ?? string.Empty).Trim(),
             DescriptionAr = Blank(descriptionAr),
+            Family = Blank(family),
             Status = DefinitionStatus.Draft,
             CreatedAt = now,
         };
     }
 
-    public void Publish(int version, DateTimeOffset now)
+    /// <summary>
+    /// Publishes the next version. The family is frozen onto the version with the body, so a copy taken
+    /// from it groups the same way forever - even if the catalogue's own heading is reworded later.
+    /// </summary>
+    public void Publish(int version, DateTimeOffset now, string? family = null)
     {
         if (version <= CurrentVersion)
         {
@@ -67,21 +80,41 @@ public sealed class CoreCheckDefinition
         }
 
         CurrentVersion = version;
+        Family = Blank(family) ?? Family;
         Status = DefinitionStatus.Published;
         UpdatedAt = now;
     }
 
+    /// <summary>Edits the descriptive half of a draft or published check. The code never changes.</summary>
     public void Describe(
         string checkNameEn,
         string descriptionEn,
         DateTimeOffset now,
         string? checkNameAr = null,
-        string? descriptionAr = null)
+        string? descriptionAr = null,
+        string? family = null)
     {
         CheckNameEn = (checkNameEn ?? string.Empty).Trim();
         CheckNameAr = Blank(checkNameAr);
         DescriptionEn = (descriptionEn ?? string.Empty).Trim();
         DescriptionAr = Blank(descriptionAr);
+
+        if (!string.IsNullOrWhiteSpace(family))
+        {
+            Family = family.Trim();
+        }
+
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Withdraws the design from adoption. Published versions stay on disk - the copies clients took from
+    /// them must remain explainable - but nothing may adopt the check any more. The caller has already
+    /// proved that no in-flight case is still running it.
+    /// </summary>
+    public void Retire(DateTimeOffset now)
+    {
+        Status = DefinitionStatus.Retired;
         UpdatedAt = now;
     }
 
@@ -115,6 +148,9 @@ public sealed class CoreCheckDefinitionVersion
 
     public int FieldCount { get; private set; }
 
+    /// <summary>The family in force when this body was published; frozen with it, never re-read.</summary>
+    public string Family { get; private set; } = string.Empty;
+
     public DateTimeOffset PublishedAt { get; private set; }
 
     public string PublishedBy { get; private set; } = string.Empty;
@@ -126,13 +162,15 @@ public sealed class CoreCheckDefinitionVersion
         string fingerprint,
         int fieldCount,
         DateTimeOffset now,
-        string publishedBy) => new()
+        string publishedBy,
+        string family = "") => new()
     {
         CheckDefinitionId = checkDefinitionId,
         Version = version,
         DefinitionJson = definitionJson,
         Fingerprint = fingerprint,
         FieldCount = fieldCount,
+        Family = (family ?? string.Empty).Trim(),
         PublishedAt = now,
         PublishedBy = string.IsNullOrWhiteSpace(publishedBy) ? "system" : publishedBy,
     };

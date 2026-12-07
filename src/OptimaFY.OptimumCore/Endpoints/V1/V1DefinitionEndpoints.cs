@@ -22,6 +22,7 @@ public static class V1DefinitionEndpoints
     {
         MapWorkflowDefinitions(endpoints);
         MapCheckDefinitions(endpoints);
+        MapCheckPackages(endpoints);
 
         return endpoints;
     }
@@ -89,6 +90,19 @@ public static class V1DefinitionEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.WorkflowsRead)
             .WithName("V1GetWorkflowVersion");
+
+        // Withdrawal, not deletion: the versions stay, the catalogue stops offering them. Refused while a
+        // case is still in flight on the definition, which is why the route can answer 409.
+        workflows.MapPost("/{definitionId}/retire", async (
+                string definitionId,
+                WorkflowDefinitionCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.RetireAsync(definitionId, cancellationToken)).Match(
+                    definition => V1Response.Ok(
+                        definition, $"Workflow definition '{definition.DefinitionId}' retired."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.WorkflowsWrite)
+            .WithName("V1RetireWorkflowDefinition");
     }
 
     private static void MapCheckDefinitions(IEndpointRouteBuilder endpoints)
@@ -154,5 +168,98 @@ public static class V1DefinitionEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.ChecksRead)
             .WithName("V1GetCheckVersion");
+
+        // Withdrawal, not deletion. Refused with definition_in_use while a case is still in flight on it.
+        checks.MapPost("/{checkDefinitionId:guid}/retire", async (
+                Guid checkDefinitionId,
+                CheckDefinitionCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.RetireAsync(checkDefinitionId, cancellationToken)).Match(
+                    check => V1Response.Ok(
+                        check, $"Check definition '{check.CheckCode}' retired."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1RetireCheckDefinition");
+    }
+
+    /// <summary>
+    /// The package catalogue. It is append-only for the same reason the check catalogue is: a client's copy
+    /// froze a version, so a price change is a new version and an edit is impossible by construction.
+    /// </summary>
+    private static void MapCheckPackages(IEndpointRouteBuilder endpoints)
+    {
+        var packages = endpoints.MapGroup("/api/v1/core/check-packages")
+            .WithTags("Check packages (v1)");
+
+        packages.MapGet("/", async (
+                string? search,
+                string? status,
+                int? pageNumber,
+                int? pageSize,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+            {
+                var page = await catalogue.ListAsync(
+                    search, status, V1Paging.Normalise(pageNumber, pageSize), cancellationToken);
+
+                return V1Response.Ok(page.ToV1Page());
+            })
+            .RequirePermission(Permissions.ChecksRead)
+            .WithName("V1ListCheckPackages");
+
+        packages.MapPost("/", async (
+                CreateCheckPackageRequest request,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.CreateAsync(request, cancellationToken)).Match(
+                    created => V1Response.Created(
+                        created, $"Check package '{created.PackageCode}' created."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1CreateCheckPackage");
+
+        packages.MapGet("/{packageId:guid}", async (
+                Guid packageId,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.GetAsync(packageId, cancellationToken)).Match(
+                    package => V1Response.Ok(package),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksRead)
+            .WithName("V1GetCheckPackage");
+
+        packages.MapPost("/{packageId:guid}/versions", async (
+                Guid packageId,
+                PublishCheckPackageVersionRequest request,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.PublishAsync(packageId, request, cancellationToken)).Match(
+                    version => V1Response.Created(version, $"Version {version.Version} published."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1PublishCheckPackageVersion");
+
+        packages.MapGet("/{packageId:guid}/versions/{version:int}", async (
+                Guid packageId,
+                int version,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.GetVersionAsync(packageId, version, cancellationToken)).Match(
+                    value => V1Response.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksRead)
+            .WithName("V1GetCheckPackageVersion");
+
+        // Refused with check_package_in_use while a case is still running one of its checks.
+        packages.MapPost("/{packageId:guid}/retire", async (
+                Guid packageId,
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                (await catalogue.RetireAsync(packageId, cancellationToken)).Match(
+                    package => V1Response.Ok(
+                        package, $"Check package '{package.PackageCode}' retired."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1RetireCheckPackage");
     }
 }

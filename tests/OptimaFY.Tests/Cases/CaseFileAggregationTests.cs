@@ -29,8 +29,8 @@ public sealed class CaseFileAggregationTests
     {
         var file = Active();
 
-        Assert.True(file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now).IsSuccess);
-        Assert.True(file.RecordSpokeResult(SpokeType.Employment, CheckResult.Positive, Now).IsSuccess);
+        Assert.True(file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now).IsSuccess);
+        Assert.True(file.RecordCheckResult("EMPLOYMENT", CheckResult.Positive, Now).IsSuccess);
 
         Assert.Equal(CaseReportOutcome.Pending, file.ReportOutcome);
         Assert.Equal(CaseStatusId.ParallelChecksRunning, file.Status);
@@ -40,7 +40,7 @@ public sealed class CaseFileAggregationTests
     public void Closing_before_the_checks_are_terminal_is_rejected()
     {
         var file = Active();
-        file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now);
+        file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now);
 
         var result = file.MarkSufficient(CaseActor.ValidationAgent, Now);
 
@@ -65,9 +65,9 @@ public sealed class CaseFileAggregationTests
     {
         var file = Active();
 
-        file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now);
-        file.RecordSpokeResult(SpokeType.Employment, CheckResult.Negative, Now);
-        file.RecordSpokeResult(SpokeType.Certification, CheckResult.Positive, Now);
+        file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now);
+        file.RecordCheckResult("EMPLOYMENT", CheckResult.Negative, Now);
+        file.RecordCheckResult("CERTIFICATION", CheckResult.Positive, Now);
 
         Assert.Equal(CaseReportOutcome.Negative, file.ReportOutcome);
     }
@@ -77,9 +77,9 @@ public sealed class CaseFileAggregationTests
     {
         var file = Active();
 
-        file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now);
-        file.RecordSpokeResult(SpokeType.Employment, CheckResult.Utv, Now);
-        file.RecordSpokeResult(SpokeType.Certification, CheckResult.Positive, Now);
+        file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now);
+        file.RecordCheckResult("EMPLOYMENT", CheckResult.Utv, Now);
+        file.RecordCheckResult("CERTIFICATION", CheckResult.Positive, Now);
 
         Assert.Equal(CaseReportOutcome.Utv, file.ReportOutcome);
     }
@@ -88,21 +88,21 @@ public sealed class CaseFileAggregationTests
     public void A_terminal_check_cannot_be_overwritten()
     {
         var file = Active();
-        file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now);
+        file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now);
 
-        var again = file.RecordSpokeResult(SpokeType.Education, CheckResult.Negative, Now);
+        var again = file.RecordCheckResult("EDUCATION", CheckResult.Negative, Now);
 
         Assert.True(again.IsFailure);
         Assert.Equal(ErrorCodes.ResultImmutable, again.Error!.Code);
-        Assert.Equal(CheckResult.Positive, file.SpokeChecks.First(c => c.Type == SpokeType.Education).Result);
+        Assert.Equal(CheckResult.Positive, file.Checks.First(c => c.CheckCode == "EDUCATION").Result);
     }
 
     [Fact]
-    public void Reporting_a_result_for_an_unknown_spoke_is_a_not_found_error()
+    public void Reporting_a_result_for_an_unknown_check_is_a_not_found_error()
     {
         var file = CaseFile.Submit("FY-260302-00003", "applicant-3", "Alan Turing", "alan@example.com", null, Now);
 
-        var result = file.RecordSpokeResult(SpokeType.Education, CheckResult.Positive, Now);
+        var result = file.RecordCheckResult("EDUCATION", CheckResult.Positive, Now);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.NotFound, result.Error!.Code);
@@ -113,9 +113,9 @@ public sealed class CaseFileAggregationTests
     {
         var file = Active();
 
-        Assert.True(file.RecordSpokeMlrGap(SpokeType.Certification, "Certificate not legible", Now).IsSuccess);
+        Assert.True(file.RecordCheckMlrGap("CERTIFICATION", "Certificate not legible", Now).IsSuccess);
 
-        var check = file.SpokeChecks.First(c => c.Type == SpokeType.Certification);
+        var check = file.Checks.First(c => c.CheckCode == "CERTIFICATION");
 
         Assert.False(check.IsTerminal);
         Assert.Equal(SpokeStatusId.MlrGap, check.Status);
@@ -125,9 +125,9 @@ public sealed class CaseFileAggregationTests
 
     private static void Complete(CaseFile file, CheckResult result)
     {
-        foreach (var spoke in new[] { SpokeType.Education, SpokeType.Employment, SpokeType.Certification })
+        foreach (var checkCode in new[] { "EDUCATION", "EMPLOYMENT", "CERTIFICATION" })
         {
-            Assert.True(file.RecordSpokeResult(spoke, result, Now).IsSuccess);
+            Assert.True(file.RecordCheckResult(checkCode, result, Now).IsSuccess);
         }
     }
 }

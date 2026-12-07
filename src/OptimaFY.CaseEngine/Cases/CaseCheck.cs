@@ -3,18 +3,22 @@ using OptimaFY.Core.Domain.Spokes;
 namespace OptimaFY.CaseEngine.Cases;
 
 /// <summary>
-/// One of the three parallel checks. The spoke owns its own stage machine; the case only keeps
-/// this projection so aggregation can be decided without calling another service.
+/// One check of a case. The check code is the identity and the family is only how the check is grouped and
+/// reported, so a case may run several checks of the same family without them colliding. The spoke owns
+/// the stage machine; the case keeps this projection so aggregation never has to call another service.
 /// </summary>
-public sealed class SpokeCheck
+public sealed class CaseCheck
 {
-    private SpokeCheck()
+    private CaseCheck()
     {
     }
 
-    public SpokeCheck(SpokeType type, DateTimeOffset now)
+    public CaseCheck(CheckPlan plan, DateTimeOffset now)
     {
-        Type = type;
+        ArgumentNullException.ThrowIfNull(plan);
+
+        CheckCode = plan.CheckCode;
+        Family = CheckFamily.Normalise(plan.Family);
         Stage = SpokeStage.DataValidation;
         Status = SpokeStatusId.None;
         StartedAt = now;
@@ -22,7 +26,11 @@ public sealed class SpokeCheck
 
     public Guid CaseId { get; set; }
 
-    public SpokeType Type { get; private set; }
+    /// <summary>The identity of the check: what the client's configuration adopted, e.g. <c>DEGREE_ATTESTATION</c>.</summary>
+    public string CheckCode { get; private set; } = string.Empty;
+
+    /// <summary>Reporting bucket only (Education, Employment, …). Free text: families are not a closed list.</summary>
+    public string Family { get; private set; } = CheckFamily.Other;
 
     public SpokeStage Stage { get; private set; }
 

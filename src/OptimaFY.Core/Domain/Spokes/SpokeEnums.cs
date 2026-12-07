@@ -1,6 +1,11 @@
 namespace OptimaFY.Core.Domain.Spokes;
 
-/// <summary>The three parallel checks of the hub-and-spoke figure.</summary>
+/// <summary>
+/// The three families the hub-and-spoke figure was drawn with. <b>Not</b> the identity of a check: a case
+/// dispatches check codes (see <see cref="CheckPlan"/>) and this enum survives only as the vocabulary of
+/// the legacy <c>/spokes/{spoke}</c> routes and of commands published before check codes existed.
+/// New code must use <see cref="CheckFamily"/> and a check code.
+/// </summary>
 public enum SpokeType : byte
 {
     Education = 1,

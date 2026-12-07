@@ -25,6 +25,13 @@ public static class CaseEndpoints
             .WithName("SubmitCase")
             .Produces<ApiResponse<CaseResponse>>(StatusCodes.Status201Created);
 
+        // The 1..N intake: base64 documents, validated against the frozen schemas the resolve returns, then
+        // pinned to the client's package and dispatched. Every refusal happens before the case exists.
+        cases.MapPost("/intake", IntakeAsync)
+            .RequireAuthorization(Policies.Applicant)
+            .WithName("IntakeCase")
+            .Produces<ApiResponse<CaseResponse>>(StatusCodes.Status201Created);
+
         cases.MapGet("/{caseId:guid}", GetAsync)
             .RequireAuthorization(Policies.BusinessUser)
             .WithName("GetCase");
@@ -49,11 +56,48 @@ public static class CaseEndpoints
             .RequireAuthorization(Policies.BusinessUser)
             .WithName("TransitionCase");
 
-        // Machine-to-machine: a spoke reporting a terminal result.
-        endpoints.MapPost("/internal/cases/{caseId:guid}/spokes/{spoke}/result", RecordSpokeResultAsync)
+        // Machine-to-machine: a check reporting a terminal result. The check code is the identity; the
+        // legacy '/spokes/{spoke}' route stays as an alias for callers that predate check codes.
+        endpoints.MapPost("/internal/cases/{caseId:guid}/checks/{checkCode}/result", RecordCheckResultAsync)
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("RecordCheckResult");
+
+        endpoints.MapPost("/internal/cases/{caseId:guid}/spokes/{spoke}/result", RecordLegacySpokeResultAsync)
             .RequireAuthorization(Policies.InternalService)
             .WithTags("Internal")
             .WithName("RecordSpokeResult");
+
+        // Machine-to-machine, the other way: OptimumCore asks CaseEngine what is still in flight before
+        // it retires a definition or moves a client between account managers, and tells it when a client
+        // has been deactivated.
+        endpoints.MapGet("/internal/cases/in-flight", async (
+                string? clientCode,
+                string? definitionId,
+                string? checkCode,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await service.GetInFlightAsync(
+                    new InFlightCaseQuery(clientCode, definitionId, checkCode), cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("GetInFlightCases");
+
+        endpoints.MapPost("/internal/cases/clients/{clientCode}/deactivate", async (
+                string clientCode,
+                DeactivateClientCasesRequest? request,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                (await service.DeactivateClientAsync(clientCode, request?.Reason, cancellationToken))
+                    .Match(
+                        value => Results.Ok(value),
+                        error => Results.Problem(
+                            detail: error.Message,
+                            statusCode: ErrorCodes.ToStatusCode(error.Code),
+                            extensions: new Dictionary<string, object?> { ["code"] = error.Code })))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("DeactivateClientCases");
 
         return endpoints;
     }
@@ -63,6 +107,12 @@ public static class CaseEndpoints
         CaseService service,
         CancellationToken cancellationToken) =>
         service.SubmitAsync(request, cancellationToken).ToApiResultAsync(StatusCodes.Status201Created);
+
+    private static Task<IResult> IntakeAsync(
+        IntakeCaseRequest request,
+        CaseService service,
+        CancellationToken cancellationToken) =>
+        service.IntakeAsync(request, cancellationToken).ToApiResultAsync(StatusCodes.Status201Created);
 
     private static async Task<IResult> GetAsync(
         Guid caseId,
@@ -151,13 +201,24 @@ public static class CaseEndpoints
         service.TransitionAsync(caseId, trigger, request?.Reason, cancellationToken: cancellationToken)
             .ToApiResultAsync();
 
-    private static Task<IResult> RecordSpokeResultAsync(
+    private static Task<IResult> RecordCheckResultAsync(
         Guid caseId,
-        SpokeType spoke,
-        RecordSpokeResultRequest request,
+        string checkCode,
+        RecordCheckResultRequest request,
         CaseService service,
         CancellationToken cancellationToken) =>
-        service.RecordSpokeResultAsync(caseId, spoke, request.Result, cancellationToken).ToApiResultAsync();
+        service.RecordCheckResultAsync(caseId, checkCode, request.Result, cancellationToken).ToApiResultAsync();
+
+    /// <summary>Legacy alias: the three-value spoke is mapped onto its check code before dispatch.</summary>
+    private static Task<IResult> RecordLegacySpokeResultAsync(
+        Guid caseId,
+        SpokeType spoke,
+        RecordCheckResultRequest request,
+        CaseService service,
+        CancellationToken cancellationToken) =>
+        service.RecordCheckResultAsync(
+                caseId, CheckFamily.FromSpokeType(spoke).ToUpperInvariant(), request.Result, cancellationToken)
+            .ToApiResultAsync();
 }
 
-public sealed record RecordSpokeResultRequest(CheckResult Result);
+public sealed record RecordCheckResultRequest(CheckResult Result);

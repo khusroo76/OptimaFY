@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using OptimaFY.Core.Common.Errors;
+using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
@@ -39,6 +42,84 @@ internal sealed class TestCurrentUser : ICurrentUser
 }
 
 /// <summary>
+/// Stands in for CaseEngine's in-flight surface: the guards and the deactivation cascade are the only
+/// things OptimumCore asks of it, so a list of open cases is all a test needs.
+/// </summary>
+internal sealed class TestInFlightCases : IInFlightCaseGateway
+{
+    private readonly List<InFlightCase> _cases = [];
+
+    /// <summary>Simulates an unreachable CaseEngine: every call must fail closed.</summary>
+    public bool Unavailable { get; set; }
+
+    public List<string> Deactivated { get; } = [];
+
+    /// <summary>A case reached a terminal stage: it must stop counting as in flight.</summary>
+    public TestInFlightCases Close(string clientCode)
+    {
+        _cases.RemoveAll(item =>
+            string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase));
+
+        return this;
+    }
+
+    public TestInFlightCases Open(string clientCode, string? definitionId = null, params string[] checkCodes)
+    {
+        _cases.Add(new InFlightCase(
+            Guid.NewGuid(),
+            $"FY-TEST-{_cases.Count + 1:D5}",
+            clientCode,
+            "InProgress",
+            definitionId,
+            definitionId is null ? null : 1,
+            checkCodes,
+            IsPinned: definitionId is not null));
+
+        return this;
+    }
+
+    public Task<Result<InFlightCases>> GetAsync(InFlightCaseQuery query, CancellationToken cancellationToken)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<InFlightCases>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        var matches = _cases.Where(item =>
+            (string.IsNullOrWhiteSpace(query.ClientCode)
+                || string.Equals(item.ClientCode, query.ClientCode, StringComparison.OrdinalIgnoreCase))
+            && (string.IsNullOrWhiteSpace(query.DefinitionId)
+                || !item.IsPinned
+                || string.Equals(item.DefinitionId, query.DefinitionId, StringComparison.Ordinal))
+            && (string.IsNullOrWhiteSpace(query.CheckCode)
+                || !item.IsPinned
+                || item.CheckCodes.Contains(query.CheckCode, StringComparer.OrdinalIgnoreCase)));
+
+        return Task.FromResult(Result<InFlightCases>.Ok(new InFlightCases(matches.ToArray())));
+    }
+
+    public Task<Result<int>> DeactivateClientAsync(
+        string clientCode,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<int>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        Deactivated.Add(clientCode);
+
+        var cancelled = _cases.RemoveAll(item =>
+            string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase));
+
+        return Task.FromResult(Result<int>.Ok(cancelled));
+    }
+}
+
+/// <summary>
 /// In-memory OptimumCore: the real services over an InMemory database, so the tests exercise the
 /// validators, the audit trail and the caseload ledger rather than a stub of them. Creating the
 /// database also applies the <c>HasData</c> catalogue, exactly like a migration would.
@@ -49,14 +130,18 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
 
     private readonly ServiceProvider _provider;
 
-    private OptimumCoreHarness(ServiceProvider provider, FixedSystemClock clock)
+    private OptimumCoreHarness(ServiceProvider provider, FixedSystemClock clock, TestInFlightCases inFlight)
     {
         _provider = provider;
         Clock = clock;
+        InFlight = inFlight;
     }
 
     /// <summary>The clock every service reads, so a test can advance past an OTP expiry or a lock window.</summary>
     public FixedSystemClock Clock { get; }
+
+    /// <summary>The case engine's in-flight state as the client master sees it.</summary>
+    public TestInFlightCases InFlight { get; }
 
     public static async Task<OptimumCoreHarness> CreateAsync(
         ICurrentUser? actor = null,
@@ -66,10 +151,12 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         var services = new ServiceCollection();
         var database = $"optimum-core-{Guid.NewGuid():N}";
         var clock = new FixedSystemClock(now ?? Now);
+        var inFlight = new TestInFlightCases();
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
+        services.AddSingleton<IInFlightCaseGateway>(inFlight);
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<UserAdmin>();
@@ -81,8 +168,11 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Intake.IntakeResolver>();
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(new JwtOptions
         {
             Issuer = "optima-fy-optimum-core",
@@ -102,7 +192,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
         }
 
-        return new OptimumCoreHarness(provider, clock);
+        return new OptimumCoreHarness(provider, clock, inFlight);
     }
 
     public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)

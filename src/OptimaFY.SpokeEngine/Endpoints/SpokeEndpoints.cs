@@ -12,6 +12,11 @@ public sealed record MlrGapRequest(string Reason);
 
 public sealed record CompleteCheckRequest(CheckResult Result);
 
+/// <summary>
+/// Manual control over one check. Every route addresses the check by its <c>checkCode</c>, because the code
+/// is the identity; the legacy <c>/{spoke}</c> routes remain as aliases that map the three-value enum onto
+/// its check code, so an operator tool built before check codes keeps working.
+/// </summary>
 public static class SpokeEndpoints
 {
     public static IEndpointRouteBuilder MapSpokeEndpoints(this IEndpointRouteBuilder endpoints)
@@ -25,13 +30,67 @@ public static class SpokeEndpoints
                 Results.Ok(await service.ListAsync(caseId, cancellationToken)))
             .RequireAuthorization(Policies.BusinessUser);
 
+        group.MapPost("/{caseId:guid}/checks/{checkCode}/mlr-gap", (
+                Guid caseId,
+                string checkCode,
+                MlrGapRequest request,
+                SpokeCheckService service,
+                CancellationToken cancellationToken) =>
+                service.RecordMlrGapAsync(caseId, checkCode, request.Reason, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent);
+
+        group.MapPost("/{caseId:guid}/checks/{checkCode}/mlr-met", (
+                Guid caseId,
+                string checkCode,
+                SpokeCheckService service,
+                CancellationToken cancellationToken) =>
+                service.RecordMlrMetAsync(caseId, checkCode, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent);
+
+        group.MapPost("/{caseId:guid}/checks/{checkCode}/corrections", (
+                Guid caseId,
+                string checkCode,
+                SpokeCheckService service,
+                CancellationToken cancellationToken) =>
+                service.ApplyCorrectionsAsync(caseId, checkCode, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.ValidationAgent);
+
+        group.MapPost("/{caseId:guid}/checks/{checkCode}/verify", (
+                Guid caseId,
+                string checkCode,
+                SpokeCheckService service,
+                CancellationToken cancellationToken) =>
+                service.VerifyAsync(caseId, checkCode, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.InternalService);
+
+        group.MapPost("/{caseId:guid}/checks/{checkCode}/complete", (
+                Guid caseId,
+                string checkCode,
+                CompleteCheckRequest request,
+                SpokeCheckService service,
+                CancellationToken cancellationToken) =>
+                service.CompleteAsync(caseId, checkCode, request.Result, cancellationToken).ToApiResultAsync())
+            .RequireAuthorization(Policies.InternalService);
+
+        MapLegacySpokeRoutes(group);
+
+        return endpoints;
+    }
+
+    /// <summary>
+    /// The pre-check-code surface: <c>/{spoke}</c> where spoke is Education, Employment or Certification.
+    /// It resolves to the same check code the case would have dispatched, nothing more.
+    /// </summary>
+    private static void MapLegacySpokeRoutes(RouteGroupBuilder group)
+    {
         group.MapPost("/{caseId:guid}/{spoke}/mlr-gap", (
                 Guid caseId,
                 SpokeType spoke,
                 MlrGapRequest request,
                 SpokeCheckService service,
                 CancellationToken cancellationToken) =>
-                service.RecordMlrGapAsync(caseId, spoke, request.Reason, cancellationToken).ToApiResultAsync())
+                service.RecordMlrGapAsync(caseId, LegacyCode(spoke), request.Reason, cancellationToken)
+                    .ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         group.MapPost("/{caseId:guid}/{spoke}/mlr-met", (
@@ -39,7 +98,7 @@ public static class SpokeEndpoints
                 SpokeType spoke,
                 SpokeCheckService service,
                 CancellationToken cancellationToken) =>
-                service.RecordMlrMetAsync(caseId, spoke, cancellationToken).ToApiResultAsync())
+                service.RecordMlrMetAsync(caseId, LegacyCode(spoke), cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         group.MapPost("/{caseId:guid}/{spoke}/corrections", (
@@ -47,7 +106,7 @@ public static class SpokeEndpoints
                 SpokeType spoke,
                 SpokeCheckService service,
                 CancellationToken cancellationToken) =>
-                service.ApplyCorrectionsAsync(caseId, spoke, cancellationToken).ToApiResultAsync())
+                service.ApplyCorrectionsAsync(caseId, LegacyCode(spoke), cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
 
         group.MapPost("/{caseId:guid}/{spoke}/verify", (
@@ -55,7 +114,7 @@ public static class SpokeEndpoints
                 SpokeType spoke,
                 SpokeCheckService service,
                 CancellationToken cancellationToken) =>
-                service.VerifyAsync(caseId, spoke, cancellationToken).ToApiResultAsync())
+                service.VerifyAsync(caseId, LegacyCode(spoke), cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.InternalService);
 
         group.MapPost("/{caseId:guid}/{spoke}/complete", (
@@ -64,9 +123,11 @@ public static class SpokeEndpoints
                 CompleteCheckRequest request,
                 SpokeCheckService service,
                 CancellationToken cancellationToken) =>
-                service.CompleteAsync(caseId, spoke, request.Result, cancellationToken).ToApiResultAsync())
+                service.CompleteAsync(caseId, LegacyCode(spoke), request.Result, cancellationToken)
+                    .ToApiResultAsync())
             .RequireAuthorization(Policies.InternalService);
-
-        return endpoints;
     }
+
+    private static string LegacyCode(SpokeType spoke) =>
+        CheckFamily.FromSpokeType(spoke).ToUpperInvariant();
 }

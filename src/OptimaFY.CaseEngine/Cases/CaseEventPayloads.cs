@@ -16,10 +16,24 @@ public sealed record CaseAssignedPayload(
 public sealed record CaseStatusChangedPayload(
     Guid CaseId, CaseStage From, CaseStage To, CaseStatusId Status, PortalStatus PortalStatus, DateTimeOffset ChangedAt);
 
-public sealed record CaseChecksStartedPayload(Guid CaseId, IReadOnlyList<SpokeType> Spokes, DateTimeOffset StartedAt);
+/// <summary>One check as it appears in a case event: its identity and the family it reports under.</summary>
+public sealed record CaseCheckStarted(string CheckCode, string Family);
 
-public sealed record CaseSpokeUpdatedPayload(
-    Guid CaseId, SpokeType Spoke, SpokeStage Stage, SpokeStatusId Status, CheckResult Result, DateTimeOffset UpdatedAt);
+public sealed record CaseChecksStartedPayload(
+    Guid CaseId, IReadOnlyList<CaseCheckStarted> Checks, DateTimeOffset StartedAt);
+
+/// <summary>
+/// A check moved. Published as <c>case.spoke-updated</c> (wire name frozen): the payload carries the check
+/// code as the identity and the family for grouping, never a position in a fixed list of three.
+/// </summary>
+public sealed record CaseCheckUpdatedPayload(
+    Guid CaseId,
+    string CheckCode,
+    string Family,
+    SpokeStage Stage,
+    SpokeStatusId Status,
+    CheckResult Result,
+    DateTimeOffset UpdatedAt);
 
 public sealed record CaseAggregationPayload(
     Guid CaseId, CaseReportOutcome Outcome, DateTimeOffset CompletedAt);
@@ -42,6 +56,12 @@ public sealed record CaseMarkedSufficientPayload(
 
 public sealed record CaseClosedPayload(Guid CaseId, CaseStage Stage, DateTimeOffset ClosedAt);
 
-/// <summary>Command consumed by SpokeEngine: run one check for a case.</summary>
+/// <summary>Mirror of a case closed because its client was deactivated.</summary>
+public sealed record CaseCancelledPayload(Guid CaseId, string Reason, DateTimeOffset CancelledAt);
+
+/// <summary>
+/// Command consumed by SpokeEngine: run one check for a case. The check code is the identity and the
+/// family rides along for reporting, so the runner never has to know a fixed list of check types.
+/// </summary>
 public sealed record SpokeStartRequestedPayload(
-    Guid CaseId, string ReferenceNumber, SpokeType Spoke, DateTimeOffset RequestedAt);
+    Guid CaseId, string ReferenceNumber, string CheckCode, string Family, DateTimeOffset RequestedAt);

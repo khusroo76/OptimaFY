@@ -8,14 +8,22 @@ namespace OptimaFY.CaseEngine.Cases;
 
 public sealed partial class CaseFile
 {
-    /// <summary>Submitted -&gt; InProgress: creates the three parallel checks and dispatches them.</summary>
-    public Result Activate(DateTimeOffset now)
+    /// <summary>
+    /// Submitted -&gt; InProgress: pins the case to the client's configuration, creates the checks that
+    /// configuration names and dispatches them.
+    /// </summary>
+    public Result Activate(DateTimeOffset now, CaseConfigurationSnapshot? configuration = null)
     {
         var transition = TryTransition(CaseTransitionTrigger.Activate, CaseActor.System, null);
 
         if (transition.IsFailure)
         {
             return transition;
+        }
+
+        if (configuration is not null)
+        {
+            PinConfiguration(configuration, now);
         }
 
         ActivatedAt = now;
@@ -25,6 +33,31 @@ public sealed partial class CaseFile
             new CaseActivatedPayload(Id, OwnerAgentId, now));
 
         StartChecks(now);
+
+        return Result.Ok();
+    }
+
+    /// <summary>
+    /// Any live stage -&gt; Cancelled. Driven by OptimumCore when a client is deactivated: the client may
+    /// not receive cases, so it may not keep running them either. Every check that has not reported is
+    /// left as it stands (it is never marked terminal), which is why the case can be cancelled with the
+    /// checks mid-flight.
+    /// </summary>
+    public Result Cancel(string reason, CaseActor actor, DateTimeOffset now)
+    {
+        var transition = TryTransition(CaseTransitionTrigger.Cancel, actor, reason);
+
+        if (transition.IsFailure)
+        {
+            return transition;
+        }
+
+        CancelledReason = reason.Trim();
+
+        MoveTo(CaseStage.Cancelled, CaseStatusId.ClientDeactivated, now);
+
+        Raise(Topics.CaseEvents, EventTypes.CaseCancelled,
+            new CaseCancelledPayload(Id, CancelledReason, now));
 
         return Result.Ok();
     }
@@ -112,13 +145,13 @@ public sealed partial class CaseFile
             return transition;
         }
 
-        if (SpokeChecks.Count == 0)
+        if (Checks.Count == 0)
         {
             return Result.Fail(ErrorCodes.ChecksNotStarted,
-                "The three parallel checks must be dispatched before the case can be closed.");
+                "The case's checks must be dispatched before it can be closed.");
         }
 
-        if (!SpokeChecks.All(check => check.IsTerminal))
+        if (!Checks.All(check => check.IsTerminal))
         {
             return Result.Fail(ErrorCodes.ChecksNotTerminal,
                 "Every check must reach a terminal result before the case can be marked sufficient.");

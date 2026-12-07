@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OptimaFY.CaseEngine.Cases;
 using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Domain.Spokes;
@@ -17,8 +18,44 @@ public sealed record AssignCaseRequest(string AgentId);
 /// <summary>Optional reason; mandatory for transitions that the state machine flags.</summary>
 public sealed record TransitionRequest(string? Reason = null);
 
-public sealed record SpokeCheckResponse(
-    SpokeType Spoke,
+/// <summary>
+/// One document attached to a check. <c>ContentBase64</c> is the file itself (D3): the applicant portal has
+/// no object store in the flow yet, and a size limit is cheaper to enforce at the edge than a second hop.
+/// <c>Values</c> are the field values the applicant typed for that check, validated against the check's
+/// frozen schema.
+/// </summary>
+public sealed record IntakeDocument(
+    string CheckCode,
+    string FileName,
+    string ContentType,
+    string ContentBase64,
+    Dictionary<string, JsonElement>? Values = null);
+
+/// <summary>
+/// An applicant's intake: who they are, which client and package the case is for, which optional checks they
+/// selected or asked for in their own words, and the documents that evidence each check.
+/// </summary>
+public sealed record IntakeCaseRequest(
+    string ApplicantId,
+    string ApplicantName,
+    string ApplicantEmail,
+    string ClientCode,
+    string? SubjectName = null,
+    string? ApplicantPhone = null,
+    string? PackageCode = null,
+    IReadOnlyList<string>? RequestedChecks = null,
+    IReadOnlyList<string>? SelectedOptionalChecks = null,
+    string? FreeText = null,
+    string? Locale = null,
+    IReadOnlyList<IntakeDocument>? Documents = null);
+
+/// <summary>
+/// One check of a case. <c>CheckCode</c> is the identity of the check; <c>Family</c> is the reporting bucket
+/// (Education, Employment, …) and is free text, so a client may run checks of any family.
+/// </summary>
+public sealed record CaseCheckResponse(
+    string CheckCode,
+    string Family,
     SpokeStage Stage,
     SpokeStatusId Status,
     CheckResult Result,
@@ -46,8 +83,19 @@ public sealed record CaseResponse(
     DateTimeOffset? ClosedAt,
     string? InsufficiencyReason,
     string? CustomerId,
-    IReadOnlyList<SpokeCheckResponse> SpokeChecks,
-    string? ApplicantPhone = null)
+    IReadOnlyList<CaseCheckResponse> Checks,
+    string? ApplicantPhone = null,
+    string? ConfigurationDefinitionId = null,
+    int? ConfigurationVersion = null,
+    string? ConfigurationFingerprint = null,
+    DateTimeOffset? ConfigurationPinnedAt = null,
+    IReadOnlyList<string>? ConfigurationCheckCodes = null,
+    string? CancelledReason = null,
+    string? PackageCode = null,
+    int? PackageVersion = null,
+    decimal? PackagePrice = null,
+    string? PackageCurrency = null,
+    decimal? QuoteTotal = null)
 {
     public static CaseResponse From(CaseFile file) => new(
         file.Id,
@@ -69,13 +117,27 @@ public sealed record CaseResponse(
         file.ClosedAt,
         file.InsufficiencyReason,
         file.CustomerId,
-        file.SpokeChecks
-            .OrderBy(check => check.Type)
-            .Select(check => new SpokeCheckResponse(
-                check.Type, check.Stage, check.Status, check.Result,
+        file.Checks
+            .OrderBy(check => check.Family, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(check => check.CheckCode, StringComparer.OrdinalIgnoreCase)
+            .Select(check => new CaseCheckResponse(
+                check.CheckCode, check.Family, check.Stage, check.Status, check.Result,
                 check.MlrGapReason, check.StartedAt, check.CompletedAt))
             .ToArray(),
-        file.ApplicantPhone);
+        file.ApplicantPhone,
+        file.ConfigurationDefinitionId,
+        file.ConfigurationVersion,
+        file.ConfigurationFingerprint,
+        file.ConfigurationPinnedAt,
+        file.Configuration?.CheckCodes,
+        file.CancelledReason,
+        file.Configuration?.Package?.PackageCode,
+        file.Configuration?.Package?.Version,
+        file.Configuration?.Package?.Price,
+        file.Configuration?.Package?.Currency,
+        file.Configuration is null || file.Configuration.Package is null
+            ? null
+            : file.Configuration.QuoteTotal);
 }
 
 /// <summary>Row of the agent worklist ("My cases") and of the applicant's case history.</summary>
@@ -108,3 +170,34 @@ public sealed record CaseQuery(
     int Page = 1,
     int PageSize = 25,
     IReadOnlyCollection<string>? ClientCodes = null);
+
+/// <summary>
+/// One in-flight case, as OptimumCore sees it when it has to decide whether a definition may be
+/// retired or a client may lose its key account manager.
+/// </summary>
+public sealed record InFlightCase(
+    Guid CaseId,
+    string ReferenceNumber,
+    string? ClientCode,
+    CaseStage Stage,
+    string? DefinitionId,
+    int? DefinitionVersion,
+    IReadOnlyList<string> CheckCodes,
+    bool IsPinned);
+
+/// <summary>Filters on the in-flight surface. Every member is optional; no filter means "all".</summary>
+public sealed record InFlightCaseQuery(
+    string? ClientCode = null,
+    string? DefinitionId = null,
+    string? CheckCode = null);
+
+public sealed record InFlightCaseSummary(IReadOnlyList<InFlightCase> Cases)
+{
+    public int Count => Cases.Count;
+}
+
+/// <summary>Outcome of cancelling every in-flight case of one client.</summary>
+public sealed record ClientDeactivationResult(string ClientCode, int Cancelled, IReadOnlyList<Guid> CaseIds);
+
+/// <summary>Optional body of the deactivation route: the reason recorded on every cancelled case.</summary>
+public sealed record DeactivateClientCasesRequest(string? Reason = null);

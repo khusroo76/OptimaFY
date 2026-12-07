@@ -31,6 +31,8 @@ public static class V1ClientEndpoints
         MapClients(endpoints);
         MapKeyAccountManagers(endpoints);
         MapConfiguration(endpoints);
+        MapPackages(endpoints);
+        MapKeywords(endpoints);
 
         return endpoints;
     }
@@ -225,5 +227,105 @@ public static class V1ClientEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.ChecksWrite)
             .WithName("V1ValidateClientCheckData");
+    }
+
+    /// <summary>
+    /// The package a client subscribes to (D6) and the quote that prices it (D4). Adopting a package also
+    /// adopts its member checks - it is the one call that configures a client end to end.
+    /// </summary>
+    private static void MapPackages(IEndpointRouteBuilder endpoints)
+    {
+        var packages = endpoints.MapGroup("/api/v1/core/clients/{clientId:guid}/packages")
+            .WithTags("Client packages (v1)");
+
+        packages.MapPost("/", async (
+                Guid clientId,
+                AdoptPackageRequest request,
+                ClientConfigurationAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.AdoptPackageAsync(clientId, request, cancellationToken)).Match(
+                    value => V1Response.Created(
+                        value,
+                        value.UpdateAvailable
+                            ? $"Package {value.PackageCode} bound at v{value.Version}; " +
+                              $"v{value.LatestVersion} is available."
+                            : $"Package {value.PackageCode} bound at v{value.Version} " +
+                              $"({value.Price} {value.Currency}, {value.Checks.Count} checks)."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1AdoptClientPackage");
+
+        packages.MapPost("/quote", async (
+                Guid clientId,
+                QuotePackageRequest? request,
+                ClientConfigurationAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.QuoteAsync(
+                    clientId, request ?? new QuotePackageRequest(), cancellationToken)).Match(
+                    value => V1Response.Ok(value, $"Quote total {value.Total} {value.Currency}."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsRead)
+            .WithName("V1QuoteClientPackage");
+
+        packages.MapDelete("/", async (
+                Guid clientId,
+                ClientConfigurationAdmin admin,
+                CancellationToken cancellationToken) =>
+            {
+                var retired = await admin.RetirePackageAsync(clientId, cancellationToken);
+
+                return retired.IsSuccess
+                    ? V1Response.Ok(new { clientId, status = "Retired" }, "Package retired.")
+                    : V1Response.Fail(retired.Error!);
+            })
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1RetireClientPackage");
+    }
+
+    /// <summary>
+    /// The client's check vocabulary (D5). Client-scoped by construction: the client id is in the path of
+    /// every route, so a keyword can never be looked up without one.
+    /// </summary>
+    private static void MapKeywords(IEndpointRouteBuilder endpoints)
+    {
+        var keywords = endpoints.MapGroup("/api/v1/core/clients/{clientId:guid}/check-keywords")
+            .WithTags("Client check keywords (v1)");
+
+        keywords.MapGet("/", async (
+                Guid clientId,
+                CheckKeywordAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.ListAsync(clientId, cancellationToken)).Match(
+                    value => V1Response.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsRead)
+            .WithName("V1ListClientCheckKeywords");
+
+        keywords.MapPost("/", async (
+                Guid clientId,
+                AddCheckKeywordRequest request,
+                CheckKeywordAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.AddAsync(clientId, request, cancellationToken)).Match(
+                    created => V1Response.Created(
+                        created, $"Keyword '{created.Keyword}' maps to check '{created.CheckCode}'."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1AddClientCheckKeyword");
+
+        keywords.MapDelete("/{keyword}", async (
+                Guid clientId,
+                string keyword,
+                CheckKeywordAdmin admin,
+                CancellationToken cancellationToken) =>
+            {
+                var removed = await admin.RemoveAsync(clientId, keyword, cancellationToken);
+
+                return removed.IsSuccess
+                    ? V1Response.Ok(new { keyword, status = "Removed" }, "Keyword removed.")
+                    : V1Response.Fail(removed.Error!);
+            })
+            .RequirePermission(Permissions.ChecksWrite)
+            .WithName("V1RemoveClientCheckKeyword");
     }
 }

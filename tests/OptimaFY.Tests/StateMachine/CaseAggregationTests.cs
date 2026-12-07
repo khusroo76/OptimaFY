@@ -52,21 +52,21 @@ public sealed class CaseAggregationTests
     }
 
     [Fact]
-    public void Outlook_works_on_the_spoke_projection()
+    public void Aggregation_works_on_the_check_projection()
     {
-        (SpokeType Type, CheckResult Result)[] spokes =
+        (string CheckCode, CheckResult Result)[] checks =
         [
-            (SpokeType.Education, CheckResult.Positive),
-            (SpokeType.Employment, CheckResult.Utv),
-            (SpokeType.Certification, CheckResult.None),
+            ("EDUCATION", CheckResult.Positive),
+            ("EMPLOYMENT", CheckResult.Utv),
+            ("CERTIFICATION", CheckResult.None),
         ];
 
-        Assert.False(CaseAggregation.IsComplete(spokes));
-        Assert.Equal(CaseReportOutcome.Pending, CaseAggregation.Aggregate(spokes));
+        Assert.False(CaseAggregation.IsComplete(checks));
+        Assert.Equal(CaseReportOutcome.Pending, CaseAggregation.Aggregate(checks));
 
-        spokes[2] = (SpokeType.Certification, CheckResult.Positive);
+        checks[2] = ("CERTIFICATION", CheckResult.Positive);
 
-        Assert.True(CaseAggregation.IsComplete(spokes));
-        Assert.Equal(CaseReportOutcome.Utv, CaseAggregation.Aggregate(spokes));
+        Assert.True(CaseAggregation.IsComplete(checks));
+        Assert.Equal(CaseReportOutcome.Utv, CaseAggregation.Aggregate(checks));
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OptimaFY.Core.Common.Errors;
+using OptimaFY.Core.Validation;
 using OptimaFY.OptimumCore.Application.Definitions;
 using Xunit;
 

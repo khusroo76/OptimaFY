@@ -1,0 +1,172 @@
+namespace OptimaFY.Core.Common.Errors;
+
+/// <summary>One catalogued error code: its stable token, a short title and what it means operationally.</summary>
+public sealed record ErrorCodeInfo(string Code, string Title, string Meaning)
+{
+    /// <summary>The HTTP status <see cref="ErrorCodes.ToStatusCode"/> answers with; kept beside the meaning.</summary>
+    public int StatusCode => ErrorCodes.ToStatusCode(Code);
+}
+
+/// <summary>
+/// Every code in <see cref="ErrorCodes"/>, described once. The codes are the contract a client branches on;
+/// this catalogue is what a support engineer or a runbook reads, and what the wiki's error table is built
+/// from. <c>ErrorCatalogTests</c> reflects over <see cref="ErrorCodes"/> and fails when a new constant is
+/// added without a description here, so the two lists cannot drift.
+/// </summary>
+public static class ErrorCatalog
+{
+    public static IReadOnlyList<ErrorCodeInfo> All { get; } =
+    [
+        // Envelope and infrastructure
+        new(ErrorCodes.ValidationFailed, "Validation failed", "One or more fields were rejected; read validationErrors for the per-field detail."),
+        new(ErrorCodes.NotFound, "Not found", "The addressed resource does not exist, or the caller may not learn that it does."),
+        new(ErrorCodes.Conflict, "Conflict", "The resource is not in the state the request assumes (duplicate, already applied, concurrently changed)."),
+        new(ErrorCodes.Forbidden, "Forbidden", "The caller is authenticated but not permitted to perform this action."),
+        new(ErrorCodes.Unauthorized, "Unauthorized", "The token is missing, expired or not accepted by this service."),
+        new(ErrorCodes.Unexpected, "Unexpected error", "An unhandled fault. The correlation id in the response identifies the log entry."),
+        new(ErrorCodes.DependencyUnavailable, "Dependency unavailable", "A downstream service could not be reached, so the request was refused rather than guessed."),
+
+        // Case state machine
+        new(ErrorCodes.InvalidTransition, "Invalid case transition", "The stage machine does not allow this trigger from the case's current stage."),
+        new(ErrorCodes.ReasonRequired, "Reason required", "This transition must state why it happened."),
+        new(ErrorCodes.OwnerRequired, "Owner required", "The case must have an owner agent before this transition."),
+        new(ErrorCodes.CaseReadOnly, "Case read-only", "The case is closed and cannot be changed."),
+        new(ErrorCodes.ChecksNotStarted, "Checks not started", "The case cannot be closed before its checks have been dispatched."),
+        new(ErrorCodes.ChecksNotTerminal, "Checks not terminal", "Every check must reach a terminal result before the case can be marked sufficient."),
+        new(ErrorCodes.ReportNotComposed, "Report not composed", "The validation report does not exist yet."),
+
+        // Assignment
+        new(ErrorCodes.OwnerUnchanged, "Owner unchanged", "The case is already owned by the agent named in the request."),
+        new(ErrorCodes.NoAgentAvailable, "No agent available", "Auto-assignment found no eligible agent with capacity."),
+
+        // Documents
+        new(ErrorCodes.DocumentTooLarge, "Document too large", "A submitted document exceeds the per-document size limit."),
+        new(ErrorCodes.DocumentTypeNotAllowed, "Document type not allowed", "A submitted document is not PDF, JPEG or PNG."),
+        new(ErrorCodes.DocumentLimitExceeded, "Document limit exceeded", "The intake carries more documents than one case may hold."),
+
+        // Insufficiency
+        new(ErrorCodes.InsufficiencyNotFound, "Insufficiency not found", "No insufficiency cycle exists for the case."),
+        new(ErrorCodes.InsufficiencyAlreadyOpen, "Insufficiency already open", "The case already has an open insufficiency cycle."),
+        new(ErrorCodes.InsufficiencyClosed, "Insufficiency closed", "The cycle is closed and cannot accept this action."),
+        new(ErrorCodes.InsufficiencyNotDue, "Insufficiency not due", "The follow-up attempt is not due yet."),
+        new(ErrorCodes.AttemptOutOfSequence, "Attempt out of sequence", "The BRD plan requires the attempts to be performed in order."),
+        new(ErrorCodes.AttemptAlreadyPerformed, "Attempt already performed", "That attempt has already been recorded."),
+        new(ErrorCodes.BackDatingNotAllowed, "Back-dating not allowed", "An attempt cannot be recorded in the past."),
+        new(ErrorCodes.SlaExpired, "SLA expired", "The response window has closed."),
+        new(ErrorCodes.StatusNotAllowed, "Insufficiency status not allowed", "The insufficiency does not accept this status."),
+
+        // Service levels
+        new(ErrorCodes.SlaProfileNotFound, "SLA profile not found", "No service-level profile is configured for that customer."),
+        new(ErrorCodes.SlaProfileInvalid, "SLA profile invalid", "The service-level profile is not coherent (windows, bands or working days)."),
+
+        // Spokes (the frozen legacy vocabulary; payloads now carry check codes)
+        new(ErrorCodes.SpokeAlreadyStarted, "Check already started", "The check has already been dispatched for this case."),
+        new(ErrorCodes.SpokeNotTerminal, "Check not terminal", "The check has not reached a terminal result."),
+        new(ErrorCodes.ResultImmutable, "Result immutable", "A terminal check result cannot change."),
+        new(ErrorCodes.ResultRequired, "Result required", "A terminal result is required in the request body."),
+
+        // Integration
+        new(ErrorCodes.DeliveryNotFound, "Delivery not found", "No delivery record exists for that reference."),
+        new(ErrorCodes.InvalidSignature, "Invalid signature", "The webhook signature does not match the body."),
+
+        // Notifications
+        new(ErrorCodes.NotificationNotFound, "Notification not found", "No notification exists with that id."),
+        new(ErrorCodes.NotificationNotRetryable, "Notification not retryable", "The notification is not in a state that can be retried."),
+        new(ErrorCodes.NotificationTemplateNotFound, "Template not found", "No template exists for that (key, channel, locale)."),
+        new(ErrorCodes.NotificationTemplateExists, "Template exists", "A template already exists for that (key, channel, locale)."),
+        new(ErrorCodes.NotificationTemplateMissing, "Template missing", "A template is required before the notification can be dispatched."),
+
+        // OptimumCore: users, roles, organisation
+        new(ErrorCodes.UserNotFound, "User not found", "No roster member exists with that id."),
+        new(ErrorCodes.UserLeadsOrgUnit, "User leads an org unit", "An org-unit leader cannot be removed while leading it."),
+        new(ErrorCodes.RoleNotFound, "Role not found", "No role exists with that code."),
+        new(ErrorCodes.RoleImmutable, "Role immutable", "System roles cannot be edited or deleted."),
+        new(ErrorCodes.RoleInUse, "Role in use", "The role is still granted to at least one user."),
+        new(ErrorCodes.OrgUnitNotFound, "Org unit not found", "No org unit exists with that id."),
+        new(ErrorCodes.OrgUnitCodeExists, "Org unit code exists", "An org unit already uses that code."),
+        new(ErrorCodes.OrgUnitLevelInvalid, "Org unit level invalid", "The level does not follow its parent's level."),
+        new(ErrorCodes.OrgUnitCycle, "Org unit cycle", "The move would make an org unit its own ancestor."),
+        new(ErrorCodes.OrgUnitHasChildren, "Org unit has children", "The unit still has child units."),
+        new(ErrorCodes.OrgUnitHasMembers, "Org unit has members", "The unit still has members."),
+        new(ErrorCodes.OrgUnitInactive, "Org unit inactive", "The unit is inactive and cannot receive members or children."),
+        new(ErrorCodes.OrgUnitLeaderNotMember, "Leader not a member", "The leader must belong to the unit they lead."),
+        new(ErrorCodes.OrgUnitRootExists, "Root exists", "The organisation already has a root unit."),
+
+        // Sign-in
+        new(ErrorCodes.InvalidCredentials, "Invalid credentials", "Unknown identifier or wrong password - deliberately one answer for both."),
+        new(ErrorCodes.AccountInactive, "Account inactive", "The principal is deactivated."),
+        new(ErrorCodes.AccountLocked, "Account locked", "Too many failed attempts; the account is locked until the window passes."),
+        new(ErrorCodes.PasswordAlreadySet, "Password already set", "The principal already has a password and cannot set one again this way."),
+        new(ErrorCodes.NotImplemented, "Not implemented", "The contract exists on paper but is not built in this release."),
+        new(ErrorCodes.OtpInvalid, "One-time code invalid", "The submitted code does not match."),
+        new(ErrorCodes.OtpExpired, "One-time code expired", "The challenge has expired; request a new one."),
+        new(ErrorCodes.OtpAlreadyUsed, "One-time code already used", "The challenge was already consumed."),
+        new(ErrorCodes.OtpAttemptsExceeded, "One-time code attempts exceeded", "The challenge is burned; request a new one."),
+        new(ErrorCodes.DevOtpNotEnabled, "Development code disabled", "One-time codes are not exposed on this host."),
+
+        // v1 user management
+        new(ErrorCodes.DuplicateEmployeeCode, "Duplicate employee code", "Another roster member already uses that employee code."),
+        new(ErrorCodes.DuplicateEmail, "Duplicate email", "Another roster member already uses that email address."),
+        new(ErrorCodes.CannotDeactivateSelf, "Cannot deactivate self", "A user cannot deactivate their own account."),
+        new(ErrorCodes.LastSuperAdmin, "Last super administrator", "The last active super administrator cannot be deactivated."),
+
+        // Client master
+        new(ErrorCodes.ClientNotFound, "Client not found", "No client exists with that code or id."),
+        new(ErrorCodes.ClientCodeExists, "Duplicate client code", "Another client already uses that code."),
+        new(ErrorCodes.ClientInactive, "Client inactive", "The client is deactivated and may neither receive cases nor be configured."),
+        new(ErrorCodes.KamNotFound, "KAM not found", "No roster member exists with that id."),
+        new(ErrorCodes.KamIneligible, "KAM not eligible", "The agent does not hold the key account manager role."),
+        new(ErrorCodes.KamInactive, "KAM inactive", "The agent is deactivated and cannot own clients."),
+        new(ErrorCodes.ClientHasOpenCases, "Client has open cases", "The change is refused while the client still has cases in flight."),
+        new(ErrorCodes.DefinitionInUse, "Definition in use", "An in-flight case still runs this definition, so it cannot be retired."),
+        new(ErrorCodes.ClientNotReady, "Client not ready", "The client is missing a workflow, a package or its checks."),
+        new(ErrorCodes.CaseflowNotFound, "Case flow not found", "The client has no active workflow binding."),
+
+        // Workflow catalogue
+        new(ErrorCodes.WorkflowDefinitionNotFound, "Workflow definition not found", "No workflow definition exists with that id."),
+        new(ErrorCodes.WorkflowDefinitionExists, "Workflow definition exists", "A workflow definition already uses that id."),
+        new(ErrorCodes.WorkflowNotAssignable, "Workflow not assignable", "The workflow is retired or has no published version."),
+        new(ErrorCodes.WorkflowVersionUnknown, "Workflow version unknown", "The workflow has no such published version."),
+        new(ErrorCodes.UnsupportedActivityType, "Unsupported activity type", "The body declares an activity the platform cannot run."),
+
+        // Check catalogue
+        new(ErrorCodes.CheckDefinitionNotFound, "Check definition not found", "No check definition exists with that id."),
+        new(ErrorCodes.CheckCodeExists, "Check code exists", "A check definition already uses that code."),
+        new(ErrorCodes.CheckDefinitionInvalid, "Check definition invalid", "The stored definition body cannot be read (a data-integrity alarm)."),
+        new(ErrorCodes.CheckDefinitionVersionUnknown, "Check version unknown", "The check has no such published version."),
+        new(ErrorCodes.CheckNotConfigured, "Check not configured for client", "The client has not adopted the check, so it may not be submitted against it."),
+        new(ErrorCodes.CheckFamilyMissing, "Check family missing", "A check must declare a family before it can be published."),
+        new(ErrorCodes.CheckNotPublished, "Check not published", "The check has no published version to adopt or package."),
+
+        // Check packages
+        new(ErrorCodes.PackageDefinitionNotFound, "Package not found", "No check package exists with that code or id."),
+        new(ErrorCodes.PackageCodeExists, "Package code exists", "A package already uses that code."),
+        new(ErrorCodes.PackageInvalid, "Package invalid", "The package body is structurally wrong (title, price, currency or members)."),
+        new(ErrorCodes.PackageVersionUnknown, "Package version unknown", "The package has no such published version."),
+        new(ErrorCodes.PackageHasNoChecks, "Package has no checks", "A package must carry at least one check."),
+        new(ErrorCodes.PackageInUse, "Package in use", "An in-flight case still runs this package, so it cannot be retired."),
+        new(ErrorCodes.DuplicateCheckInPackage, "Duplicate check in package", "A package may name a check only once."),
+        new(ErrorCodes.OptionalCheckNeedsPrice, "Optional check needs a price", "An optional member must carry its own unit cost (D4)."),
+        new(ErrorCodes.PackageNotConfigured, "Package not configured for client", "The client has not adopted the package."),
+
+        // Keywords (client-scoped, D5)
+        new(ErrorCodes.CheckKeywordExists, "Keyword exists", "The client already maps that keyword to a check."),
+        new(ErrorCodes.CheckKeywordNotFound, "Keyword not found", "The client has no such keyword."),
+
+        // Intake
+        new(ErrorCodes.IntakeDuplicateCheck, "Duplicate check in intake", "The intake names the same check twice."),
+        new(ErrorCodes.IntakeCheckUnresolved, "Intake check unresolved", "A requested check is neither in the package nor adopted by the client."),
+        new(ErrorCodes.IntakeDocumentMissing, "Intake document missing", "A dispatched check has no submitted document."),
+    ];
+
+    private static readonly Dictionary<string, ErrorCodeInfo> ByCode =
+        All.ToDictionary(info => info.Code, StringComparer.Ordinal);
+
+    /// <summary>The catalogue entry for a code, or null when the code is not catalogued.</summary>
+    public static ErrorCodeInfo? Find(string? code) =>
+        code is not null && ByCode.TryGetValue(code, out var info) ? info : null;
+
+    /// <summary>"title (code)" - what a runbook or a log line should say about a failure.</summary>
+    public static string Describe(string? code) =>
+        Find(code) is { } info ? $"{info.Title} ({info.Code})" : $"Uncatalogued error ({code})";
+}

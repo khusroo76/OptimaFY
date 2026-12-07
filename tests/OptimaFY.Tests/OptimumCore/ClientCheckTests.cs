@@ -34,7 +34,7 @@ public sealed class ClientCheckTests
     {
         var created = await harness.WriteAsync(services => services
             .GetRequiredService<CheckDefinitionCatalog>()
-            .CreateAsync(new CreateCheckDefinitionRequest("SALARY", "Salary certificate", "Payroll check.")));
+            .CreateAsync(new CreateCheckDefinitionRequest("SALARY", "Salary certificate", "Payroll check.", Family: "Employment")));
 
         await harness.WriteAsync(services => services
             .GetRequiredService<CheckDefinitionCatalog>()

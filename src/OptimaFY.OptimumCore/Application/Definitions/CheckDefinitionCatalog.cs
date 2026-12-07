@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Domain.Spokes;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
+using OptimaFY.Core.Validation;
+using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
 
@@ -13,9 +16,14 @@ public sealed record CreateCheckDefinitionRequest(
     string? CheckNameEn,
     string? DescriptionEn,
     string? CheckNameAr = null,
-    string? DescriptionAr = null);
+    string? DescriptionAr = null,
+    string? Family = null);
 
-public sealed record PublishCheckVersionRequest(string? DefinitionJson);
+/// <summary>
+/// A new immutable version. <see cref="Family"/> may be supplied (or re-supplied) here; publishing is
+/// where a family becomes mandatory, so a draft can exist before the check has been classified.
+/// </summary>
+public sealed record PublishCheckVersionRequest(string? DefinitionJson, string? Family = null);
 
 public sealed record CheckVersionSummary(
     int Version,
@@ -31,6 +39,7 @@ public sealed record CheckDefinitionResponse(
     string? CheckNameAr,
     string DescriptionEn,
     string? DescriptionAr,
+    string Family,
     string Status,
     int CurrentVersion,
     IReadOnlyList<CheckVersionSummary> Versions,
@@ -43,6 +52,7 @@ public sealed record CheckVersionResponse(
     int Version,
     string Fingerprint,
     int FieldCount,
+    string Family,
     string DefinitionJson,
     DateTimeOffset PublishedAt,
     string PublishedBy);
@@ -61,17 +71,20 @@ public sealed class CheckDefinitionCatalog
     private readonly ISystemClock _clock;
     private readonly UserAuditLog _audit;
     private readonly ICurrentUser _currentUser;
+    private readonly IInFlightCaseGateway _cases;
 
     public CheckDefinitionCatalog(
         OptimumCoreDbContext db,
         ISystemClock clock,
         UserAuditLog audit,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IInFlightCaseGateway cases)
     {
         _db = db;
         _clock = clock;
         _audit = audit;
         _currentUser = currentUser;
+        _cases = cases;
     }
 
     public async Task<PagedResponse<CheckDefinitionResponse>> ListAsync(
@@ -153,7 +166,8 @@ public sealed class CheckDefinitionCatalog
             request.DescriptionEn ?? string.Empty,
             _clock.UtcNow,
             request.CheckNameAr,
-            request.DescriptionAr);
+            request.DescriptionAr,
+            request.Family);
 
         _db.CheckDefinitions.Add(check);
 
@@ -197,6 +211,19 @@ public sealed class CheckDefinitionCatalog
                 $"The body declares code '{parsed.Value.Code}' but this definition is '{check.CheckCode}'."));
         }
 
+        // Families are open data (D1), but a check with no family cannot be grouped in a report, so the
+        // family gate belongs here - at publish - rather than surfacing as an ungrouped row on a live case.
+        var family = CheckFamily.Normalise(
+            new[] { request.Family, check.Family }
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)));
+
+        if (string.IsNullOrWhiteSpace(request.Family) && string.IsNullOrWhiteSpace(check.Family))
+        {
+            return Result<CheckVersionResponse>.Fail(ErrorCodes.CheckFamilyMissing,
+                $"Check definition '{check.CheckCode}' must declare a family (Education, Employment, or any " +
+                "family the client uses) before it can be published.");
+        }
+
         var canonical = parsed.Value.ToCanonicalJson();
         var now = _clock.UtcNow;
         var version = check.CurrentVersion + 1;
@@ -208,21 +235,22 @@ public sealed class CheckDefinitionCatalog
             WorkflowDefinitionRules.Fingerprint(canonical),
             parsed.Value.Fields.Count,
             now,
-            _currentUser.SubjectName);
+            _currentUser.SubjectName,
+            family);
 
-        check.Publish(version, now);
+        check.Publish(version, now, family);
 
         _db.CheckDefinitionVersions.Add(row);
 
         _audit.Record(UserAuditActions.CheckDefinitionPublished, AuditEntityTypes.CheckDefinition, check.Id,
             $"Check definition '{check.CheckCode}' published as version {version} " +
-            $"({parsed.Value.Fields.Count} fields).");
+            $"({parsed.Value.Fields.Count} fields, family '{family}').");
 
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result<CheckVersionResponse>.Ok(new CheckVersionResponse(
-            check.Id, check.CheckCode, version, row.Fingerprint, row.FieldCount, row.DefinitionJson,
-            row.PublishedAt, row.PublishedBy));
+            check.Id, check.CheckCode, version, row.Fingerprint, row.FieldCount, row.Family,
+            row.DefinitionJson, row.PublishedAt, row.PublishedBy));
     }
 
     public async Task<Result<CheckVersionResponse>> GetVersionAsync(
@@ -249,7 +277,56 @@ public sealed class CheckDefinitionCatalog
                 $"Check definition '{check.CheckCode}' has no version {version}.")
             : Result<CheckVersionResponse>.Ok(new CheckVersionResponse(
                 check.Id, check.CheckCode, row.Version, row.Fingerprint, row.FieldCount,
-                row.DefinitionJson, row.PublishedAt, row.PublishedBy));
+                row.Family, row.DefinitionJson, row.PublishedAt, row.PublishedBy));
+    }
+
+    /// <summary>
+    /// Retires a global check definition: no client may adopt it any more. Refused while an in-flight case
+    /// is still running it - including a case that cannot prove which checks it runs, because such a case
+    /// may be on this one. Idempotent.
+    /// </summary>
+    public async Task<Result<CheckDefinitionResponse>> RetireAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var check = await _db.CheckDefinitions
+            .FirstOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+
+        if (check is null)
+        {
+            return Result<CheckDefinitionResponse>.Fail(ErrorCodes.CheckDefinitionNotFound,
+                $"Check definition {id} does not exist.");
+        }
+
+        if (check.Status == DefinitionStatus.Retired)
+        {
+            return Result<CheckDefinitionResponse>.Ok((await ProjectAsync([check], cancellationToken))[0]);
+        }
+
+        var inFlight = await _cases.GetAsync(
+            new InFlightCaseQuery(CheckCode: check.CheckCode), cancellationToken);
+
+        if (inFlight.IsFailure)
+        {
+            return Result<CheckDefinitionResponse>.Fail(inFlight.Error!);
+        }
+
+        if (inFlight.Value.Count > 0)
+        {
+            return Result<CheckDefinitionResponse>.Fail(ErrorCodes.DefinitionInUse,
+                $"Check definition '{check.CheckCode}' cannot be retired: " +
+                $"{inFlight.Value.Count} case(s) are still in flight on it " +
+                "(or cannot prove which checks they run).");
+        }
+
+        check.Retire(_clock.UtcNow);
+
+        _audit.Record(UserAuditActions.CheckDefinitionRetired, AuditEntityTypes.CheckDefinition,
+            check.Id, $"Check definition '{check.CheckCode}' retired.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<CheckDefinitionResponse>.Ok((await ProjectAsync([check], cancellationToken))[0]);
     }
 
     /// <summary>Fingerprints of every published check, by code: the boot-time drift check's input.</summary>
@@ -326,6 +403,7 @@ public sealed class CheckDefinitionCatalog
             check.CheckNameAr,
             check.DescriptionEn,
             check.DescriptionAr,
+            check.Family is { Length: > 0 } family ? family : CheckFamily.FromCheckCode(check.CheckCode),
             check.Status.ToString(),
             check.CurrentVersion,
             byDefinition.GetValueOrDefault(check.Id) ?? [],

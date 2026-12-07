@@ -75,10 +75,33 @@ public sealed partial class CaseFile
 
     public DateTimeOffset? InsufficiencyRaisedAt { get; private set; }
 
+    /// <summary>
+    /// The configuration this case runs under. Captured at activation and immutable afterwards, so a
+    /// client migrating to a newer definition only changes what its <em>next</em> case starts under.
+    /// </summary>
+    public string? ConfigurationDefinitionId { get; private set; }
+
+    public int? ConfigurationVersion { get; private set; }
+
+    public string? ConfigurationFingerprint { get; private set; }
+
+    /// <summary>The full <see cref="CaseConfigurationSnapshot"/> as JSON: definition, version and checks.</summary>
+    public string? ConfigurationJson { get; private set; }
+
+    public DateTimeOffset? ConfigurationPinnedAt { get; private set; }
+
+    /// <summary>Why a case was cancelled (client deactivation). Null on every other path to a terminal stage.</summary>
+    public string? CancelledReason { get; private set; }
+
+    /// <summary>The pinned configuration, deserialised. Null while the case has not started.</summary>
+    public CaseConfigurationSnapshot? Configuration => CaseConfigurationSnapshot.FromJson(ConfigurationJson);
+
+    public bool IsConfigurationPinned => ConfigurationPinnedAt is not null;
+
     /// <summary>Optimistic concurrency token; two agents cannot decide the same case twice.</summary>
     public byte[] RowVersion { get; private set; } = [];
 
-    public ICollection<SpokeCheck> SpokeChecks { get; private set; } = [];
+    public ICollection<CaseCheck> Checks { get; private set; } = [];
 
     public bool IsTerminal => CaseStateMachine.IsTerminal(Stage);
 
@@ -155,4 +178,43 @@ public sealed partial class CaseFile
 
     private void Raise(string topic, string eventType, object payload) =>
         _pending.Add(new PendingEvent(topic, eventType, payload));
+}
+
+/// <summary>
+/// Configuration pinning lives beside the aggregate so nothing outside it can rewrite what a running
+/// case started under. A second pin is ignored: a redelivered activation cannot move a case.
+/// </summary>
+public sealed partial class CaseFile
+{
+    public void PinConfiguration(CaseConfigurationSnapshot configuration, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (IsConfigurationPinned)
+        {
+            return;
+        }
+
+        ConfigurationDefinitionId = configuration.DefinitionId;
+        ConfigurationVersion = configuration.DefinitionVersion;
+        ConfigurationFingerprint = configuration.DefinitionFingerprint;
+        ConfigurationJson = configuration.ToJson();
+        ConfigurationPinnedAt = now;
+    }
+
+    /// <summary>
+    /// The checks this case dispatches: the checks the client's configuration pinned at activation. A case
+    /// that could not be pinned (no client, or no configuration on it) runs the platform's own three checks,
+    /// which is what every case ran before pinning existed. The list is a set of check codes, so a
+    /// configuration may dispatch one check or many, and families never limit it.
+    /// </summary>
+    public IReadOnlyList<CheckPlan> ChecksToRun
+    {
+        get
+        {
+            var pinned = Configuration?.CheckPlans ?? [];
+
+            return pinned.Count > 0 ? pinned : PlatformCheckCatalog.Defaults;
+        }
+    }
 }

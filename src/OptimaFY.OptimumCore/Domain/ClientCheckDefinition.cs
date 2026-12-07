@@ -22,6 +22,9 @@ public sealed class ClientCheckDefinition
 
     public string? CheckNameAr { get; private set; }
 
+    /// <summary>The family frozen with the copy; the case snapshot groups on this, never on a code prefix.</summary>
+    public string Family { get; private set; } = string.Empty;
+
     /// <summary>The frozen schema copy the validator reads. Never re-read from the global table.</summary>
     public string DefinitionJson { get; private set; } = string.Empty;
 
@@ -42,7 +45,8 @@ public sealed class ClientCheckDefinition
         string definitionJson,
         string createdBy,
         DateTimeOffset now,
-        string? checkNameAr = null) => new()
+        string? checkNameAr = null,
+        string? family = null) => new()
     {
         ClientId = clientId,
         SourceCheckDefinitionId = sourceCheckDefinitionId,
@@ -50,6 +54,7 @@ public sealed class ClientCheckDefinition
         CheckCode = (checkCode ?? string.Empty).Trim(),
         CheckNameEn = (checkNameEn ?? string.Empty).Trim(),
         CheckNameAr = string.IsNullOrWhiteSpace(checkNameAr) ? null : checkNameAr.Trim(),
+        Family = (family ?? string.Empty).Trim(),
         DefinitionJson = definitionJson,
         Status = ConfigurationStatus.Active,
         CreatedAt = now,
@@ -123,4 +128,5 @@ public static class ConfigurationTypes
     public const string Caseflow = "caseflow";
     public const string Check = "check";
     public const string Client = "client";
+    public const string Package = "package";
 }

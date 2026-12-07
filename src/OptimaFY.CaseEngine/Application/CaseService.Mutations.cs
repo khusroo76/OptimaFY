@@ -55,9 +55,25 @@ public sealed partial class CaseService
         var now = _clock.UtcNow;
         var effectiveActor = actor ?? _currentUser.Actor;
 
+        // Activation is where a case starts under a configuration, so it is where the client is
+        // consulted: no configuration, no start.
+        CaseConfigurationSnapshot? configuration = null;
+
+        if (trigger == CaseTransitionTrigger.Activate)
+        {
+            var resolved = await ResolveConfigurationAsync(file, cancellationToken);
+
+            if (resolved.IsFailure)
+            {
+                return Result<CaseResponse>.Fail(resolved.Error!);
+            }
+
+            configuration = resolved.Value;
+        }
+
         var outcome = trigger switch
         {
-            CaseTransitionTrigger.Activate => file.Activate(now),
+            CaseTransitionTrigger.Activate => file.Activate(now, configuration),
             CaseTransitionTrigger.MarkInsufficient => file.MarkInsufficient(reason!, effectiveActor, now),
             CaseTransitionTrigger.SubmitCorrections => file.SubmitCorrections(now),
             CaseTransitionTrigger.RejectCorrections => file.RejectCorrections(reason!, effectiveActor, now),
@@ -83,10 +99,10 @@ public sealed partial class CaseService
         return Result<CaseResponse>.Ok(CaseResponse.From(file));
     }
 
-    /// <summary>Consumes a terminal spoke result and re-runs the aggregation rule.</summary>
-    public async Task<Result<CaseResponse>> RecordSpokeResultAsync(
+    /// <summary>Consumes a terminal check result and re-runs the aggregation rule.</summary>
+    public async Task<Result<CaseResponse>> RecordCheckResultAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CheckResult result,
         CancellationToken cancellationToken = default)
     {
@@ -97,7 +113,7 @@ public sealed partial class CaseService
             return Result<CaseResponse>.Fail(error!);
         }
 
-        var recorded = file.RecordSpokeResult(spoke, result, _clock.UtcNow);
+        var recorded = file.RecordCheckResult(checkCode, result, _clock.UtcNow);
 
         if (recorded.IsFailure)
         {
@@ -109,9 +125,9 @@ public sealed partial class CaseService
         return Result<CaseResponse>.Ok(CaseResponse.From(file));
     }
 
-    public async Task<Result<CaseResponse>> RecordSpokeMlrGapAsync(
+    public async Task<Result<CaseResponse>> RecordCheckMlrGapAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         string reason,
         CancellationToken cancellationToken = default)
     {
@@ -122,7 +138,7 @@ public sealed partial class CaseService
             return Result<CaseResponse>.Fail(error!);
         }
 
-        var recorded = file.RecordSpokeMlrGap(spoke, reason, _clock.UtcNow);
+        var recorded = file.RecordCheckMlrGap(checkCode, reason, _clock.UtcNow);
 
         if (recorded.IsFailure)
         {
@@ -134,9 +150,9 @@ public sealed partial class CaseService
         return Result<CaseResponse>.Ok(CaseResponse.From(file));
     }
 
-    public async Task<Result<CaseResponse>> RecordSpokeProgressAsync(
+    public async Task<Result<CaseResponse>> RecordCheckProgressAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         SpokeStatusId status,
         CancellationToken cancellationToken = default)
     {
@@ -147,7 +163,7 @@ public sealed partial class CaseService
             return Result<CaseResponse>.Fail(error!);
         }
 
-        var recorded = file.RecordSpokeProgress(spoke, status, _clock.UtcNow);
+        var recorded = file.RecordCheckProgress(checkCode, status, _clock.UtcNow);
 
         if (recorded.IsFailure)
         {
@@ -164,7 +180,7 @@ public sealed partial class CaseService
         CancellationToken cancellationToken)
     {
         var file = await _db.Cases
-            .Include(item => item.SpokeChecks)
+            .Include(item => item.Checks)
             .FirstOrDefaultAsync(item => item.Id == caseId, cancellationToken);
 
         return file is null

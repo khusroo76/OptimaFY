@@ -26,6 +26,12 @@ public enum CaseStage : byte
 
     /// <summary>Insufficiency fulfilment unsuccessful / 21 working days elapsed. Terminal.</summary>
     HandedToQa = 7,
+
+    /// <summary>
+    /// OptimumCore deactivated the client this case belongs to. Terminal, and the only stage a case
+    /// reaches without the desk deciding it: deactivating a client deactivates its in-flight cases.
+    /// </summary>
+    Cancelled = 8,
 }
 
 /// <summary>
@@ -57,6 +63,9 @@ public enum CaseStatusId : byte
 
     // Sufficient
     AwaitingFinalisation = 31,
+
+    // Cancelled - the client was deactivated while the case was in flight
+    ClientDeactivated = 41,
 }
 
 public enum CaseTransitionTrigger : byte
@@ -69,6 +78,9 @@ public enum CaseTransitionTrigger : byte
     MarkSufficient = 6,
     Finalise = 7,
     HandToQa = 8,
+
+    /// <summary>System-initiated: the client was deactivated, so every in-flight case is closed with it.</summary>
+    Cancel = 9,
 }
 
 /// <summary>Who is allowed to drive a transition (BRD §9 permission matrix).</summary>
@@ -130,6 +142,7 @@ public static class CaseStatusCatalog
         [CaseStatusId.FulfilmentUnsuccessful] = CaseStage.Pending,
         [CaseStatusId.CorrectionsReceived] = CaseStage.UnderReview,
         [CaseStatusId.AwaitingFinalisation] = CaseStage.Sufficient,
+        [CaseStatusId.ClientDeactivated] = CaseStage.Cancelled,
     };
 
     public static CaseStage StageOf(CaseStatusId status) =>
@@ -149,13 +162,14 @@ public static class CaseStatusCatalog
         CaseStage.Sufficient => CaseStatusId.AwaitingFinalisation,
         CaseStage.Finalised => CaseStatusId.None,
         CaseStage.HandedToQa => CaseStatusId.None,
+        CaseStage.Cancelled => CaseStatusId.ClientDeactivated,
         _ => CaseStatusId.None,
     };
 
     public static PortalStatus ToPortalStatus(CaseStage stage) => stage switch
     {
         CaseStage.Pending => PortalStatus.PendingActionRequired,
-        CaseStage.Finalised or CaseStage.HandedToQa => PortalStatus.Closed,
+        CaseStage.Finalised or CaseStage.HandedToQa or CaseStage.Cancelled => PortalStatus.Closed,
         _ => PortalStatus.ApplicationInProgress,
     };
 

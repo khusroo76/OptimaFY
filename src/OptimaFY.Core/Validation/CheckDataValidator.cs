@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 
-namespace OptimaFY.OptimumCore.Application.Definitions;
+namespace OptimaFY.Core.Validation;
 
 /// <summary>
 /// Runtime validation of submitted check data against a <em>client's</em> frozen copy of a definition.

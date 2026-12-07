@@ -7,7 +7,7 @@ using OptimaFY.SpokeEngine.Persistence;
 
 namespace OptimaFY.SpokeEngine.Messaging;
 
-/// <summary>Receives "start the three checks" commands from CaseEngine.</summary>
+/// <summary>Receives "run this check" commands from CaseEngine, one per check.</summary>
 public sealed class SpokeCommandConsumer : KafkaConsumerBase<SpokeDbContext>
 {
     public SpokeCommandConsumer(

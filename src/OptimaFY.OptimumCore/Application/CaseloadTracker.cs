@@ -10,6 +10,9 @@ public sealed record CaseAssignedEvent(Guid CaseId, string? PreviousAgentId, str
 /// <summary>Mirror of the CaseEngine <c>case.finalised</c> payload.</summary>
 public sealed record CaseClosedEvent(Guid CaseId, string Stage, DateTimeOffset ClosedAt);
 
+/// <summary>Mirror of the CaseEngine <c>case.cancelled</c> payload (client deactivation).</summary>
+public sealed record CaseCancelledEvent(Guid CaseId, string Reason, DateTimeOffset CancelledAt);
+
 /// <summary>
 /// Keeps <see cref="Agent.OpenCaseload"/> true. The ledger is the authority: an assignment opens a
 /// row, a reassignment moves it, a closure closes it, and the agent's counter is recomputed from the

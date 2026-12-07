@@ -30,7 +30,15 @@ public sealed class SpokeCheckService
         SpokeStartCommand command,
         CancellationToken cancellationToken = default)
     {
-        var existing = await FindAsync(command.CaseId, command.Spoke, cancellationToken);
+        var plan = command.ResolvePlan();
+
+        if (plan is null)
+        {
+            return Result<SpokeCheckResponse>.Fail(
+                ErrorCodes.ValidationFailed, "The command names no check to run.");
+        }
+
+        var existing = await FindAsync(command.CaseId, plan.CheckCode, cancellationToken);
 
         if (existing is not null)
         {
@@ -38,7 +46,7 @@ public sealed class SpokeCheckService
         }
 
         var record = SpokeCheckRecord.Start(
-            command.CaseId, command.ReferenceNumber, command.Spoke, _clock.UtcNow);
+            command.CaseId, command.ReferenceNumber, plan, _clock.UtcNow);
 
         _db.Checks.Add(record);
         await _db.SaveChangesAsync(cancellationToken);
@@ -48,7 +56,7 @@ public sealed class SpokeCheckService
 
     public async Task<Result<SpokeCheckResponse>> RecordMlrGapAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         string reason,
         CancellationToken cancellationToken = default)
     {
@@ -58,7 +66,7 @@ public sealed class SpokeCheckService
                 AppError.Validation(nameof(reason), "An MRL gap reason is required."));
         }
 
-        var (record, error) = await LoadAsync(caseId, spoke, cancellationToken);
+        var (record, error) = await LoadAsync(caseId, checkCode, cancellationToken);
 
         if (record is null)
         {
@@ -67,15 +75,15 @@ public sealed class SpokeCheckService
 
         return record.RecordMlrGap(reason, _clock.UtcNow)
             ? await CommitAsync(record, EventTypes.SpokeMlrGap, reason, cancellationToken)
-            : Immutable(spoke);
+            : Immutable(checkCode);
     }
 
     public async Task<Result<SpokeCheckResponse>> RecordMlrMetAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CancellationToken cancellationToken = default)
     {
-        var (record, error) = await LoadAsync(caseId, spoke, cancellationToken);
+        var (record, error) = await LoadAsync(caseId, checkCode, cancellationToken);
 
         if (record is null)
         {
@@ -84,15 +92,15 @@ public sealed class SpokeCheckService
 
         return record.RecordMlrMet(_clock.UtcNow)
             ? await CommitAsync(record, EventTypes.SpokeMlrMet, null, cancellationToken)
-            : Immutable(spoke);
+            : Immutable(checkCode);
     }
 
     public async Task<Result<SpokeCheckResponse>> ApplyCorrectionsAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CancellationToken cancellationToken = default)
     {
-        var (record, error) = await LoadAsync(caseId, spoke, cancellationToken);
+        var (record, error) = await LoadAsync(caseId, checkCode, cancellationToken);
 
         if (record is null)
         {
@@ -101,12 +109,12 @@ public sealed class SpokeCheckService
 
         return record.ApplyCorrections(_clock.UtcNow)
             ? await CommitAsync(record, EventTypes.SpokeCorrectionsApplied, null, cancellationToken)
-            : Immutable(spoke);
+            : Immutable(checkCode);
     }
 
     public async Task<Result<SpokeCheckResponse>> CompleteAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CheckResult result,
         CancellationToken cancellationToken = default)
     {
@@ -116,7 +124,7 @@ public sealed class SpokeCheckService
                 ErrorCodes.ResultRequired, "A terminal result (Positive, Negative or UTV) is required.");
         }
 
-        var (record, error) = await LoadAsync(caseId, spoke, cancellationToken);
+        var (record, error) = await LoadAsync(caseId, checkCode, cancellationToken);
 
         if (record is null)
         {
@@ -125,16 +133,16 @@ public sealed class SpokeCheckService
 
         return record.Complete(result, _clock.UtcNow)
             ? await CommitAsync(record, EventTypes.SpokeCompleted, null, cancellationToken)
-            : Immutable(spoke);
+            : Immutable(checkCode);
     }
 
     /// <summary>Calls the verification gateway and closes the check with its result.</summary>
     public async Task<Result<SpokeCheckResponse>> VerifyAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CancellationToken cancellationToken = default)
     {
-        var (record, error) = await LoadAsync(caseId, spoke, cancellationToken);
+        var (record, error) = await LoadAsync(caseId, checkCode, cancellationToken);
 
         if (record is null)
         {
@@ -143,16 +151,17 @@ public sealed class SpokeCheckService
 
         if (record.IsTerminal)
         {
-            return Immutable(spoke);
+            return Immutable(checkCode);
         }
 
         record.ForceVerificationStage(_clock.UtcNow);
 
-        var result = await _gateway.VerifyAsync(caseId, spoke, cancellationToken);
+        var result = await _gateway.VerifyAsync(
+            caseId, new CheckPlan(record.CheckCode, record.Family), cancellationToken);
 
         return record.Complete(result, _clock.UtcNow)
             ? await CommitAsync(record, EventTypes.SpokeCompleted, null, cancellationToken)
-            : Immutable(spoke);
+            : Immutable(checkCode);
     }
 
     public async Task<IReadOnlyList<SpokeCheckResponse>> ListAsync(
@@ -162,7 +171,8 @@ public sealed class SpokeCheckService
         var records = await _db.Checks
             .AsNoTracking()
             .Where(check => check.CaseId == caseId)
-            .OrderBy(check => check.Spoke)
+            .OrderBy(check => check.Family)
+            .ThenBy(check => check.CheckCode)
             .ToArrayAsync(cancellationToken);
 
         return records.Select(SpokeCheckResponse.From).ToArray();
@@ -170,21 +180,21 @@ public sealed class SpokeCheckService
 
     private async Task<SpokeCheckRecord?> FindAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CancellationToken cancellationToken) =>
         await _db.Checks.FirstOrDefaultAsync(
-            check => check.CaseId == caseId && check.Spoke == spoke, cancellationToken);
+            check => check.CaseId == caseId && check.CheckCode == checkCode, cancellationToken);
 
     private async Task<(SpokeCheckRecord? Record, AppError? Error)> LoadAsync(
         Guid caseId,
-        SpokeType spoke,
+        string checkCode,
         CancellationToken cancellationToken)
     {
-        var record = await FindAsync(caseId, spoke, cancellationToken);
+        var record = await FindAsync(caseId, checkCode, cancellationToken);
 
         return record is null
             ? (null, AppError.Create(ErrorCodes.NotFound,
-                $"The '{spoke}' check for case {caseId} has not been started."))
+                $"The '{checkCode}' check for case {caseId} has not been started."))
             : (record, null);
     }
 
@@ -195,7 +205,8 @@ public sealed class SpokeCheckService
         CancellationToken cancellationToken)
     {
         var payload = new SpokeEventPayload(
-            record.CaseId, record.Spoke, record.Stage, record.Status, record.Result, reason);
+            record.CaseId, record.CheckCode, record.Family,
+            record.Stage, record.Status, record.Result, reason);
 
         // The status change and its event share one SaveChanges: exactly-once by construction.
         _db.Enqueue(Topics.SpokeEvents, eventType, payload, _clock.UtcNow, EventContext.System, record.CaseId);
@@ -205,7 +216,7 @@ public sealed class SpokeCheckService
         return Result<SpokeCheckResponse>.Ok(SpokeCheckResponse.From(record));
     }
 
-    private static Result<SpokeCheckResponse> Immutable(SpokeType spoke) =>
+    private static Result<SpokeCheckResponse> Immutable(string checkCode) =>
         Result<SpokeCheckResponse>.Fail(ErrorCodes.ResultImmutable,
-            $"The '{spoke}' check is already complete; its result cannot change.");
+            $"The '{checkCode}' check is already complete; its result cannot change.");
 }

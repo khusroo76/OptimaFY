@@ -43,9 +43,9 @@ public static class CaseAggregation
     }
 
     /// <summary>Aggregates the projection kept by CaseEngine from the SpokeEngine events.</summary>
-    public static CaseReportOutcome Aggregate(IEnumerable<(SpokeType Type, CheckResult Result)> spokes) =>
-        Aggregate(spokes.Select(s => s.Result));
+    public static CaseReportOutcome Aggregate(IEnumerable<(string CheckCode, CheckResult Result)> checks) =>
+        Aggregate(checks.Select(check => check.Result));
 
-    public static bool IsComplete(IEnumerable<(SpokeType Type, CheckResult Result)> spokes) =>
-        AllTerminal(spokes.Select(s => s.Result));
+    public static bool IsComplete(IEnumerable<(string CheckCode, CheckResult Result)> checks) =>
+        AllTerminal(checks.Select(check => check.Result));
 }

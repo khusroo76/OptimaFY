@@ -85,6 +85,17 @@ public sealed class CoreWorkflowDefinition
         Description = (description ?? string.Empty).Trim();
         UpdatedAt = now;
     }
+
+    /// <summary>
+    /// Withdraws the design from adoption. Published versions stay on disk - the copies clients took from
+    /// them must remain explainable - but nothing may adopt the workflow any more. The caller has already
+    /// proved that no in-flight case is still running it.
+    /// </summary>
+    public void Retire(DateTimeOffset now)
+    {
+        Status = DefinitionStatus.Retired;
+        UpdatedAt = now;
+    }
 }
 
 /// <summary>

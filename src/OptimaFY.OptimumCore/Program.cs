@@ -41,8 +41,22 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Intake.IntakeResolver>();
+
+// The guards that need case state (retire a definition, orphan a client, deactivate a client) read it
+// from CaseEngine rather than keeping a projection that could be seconds stale.
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Clients.CaseEngineOptions>()
+    .Bind(builder.Configuration.GetSection(OptimaFY.OptimumCore.Application.Clients.CaseEngineOptions.SectionName));
+
+builder.Services.AddHttpClient<
+        OptimaFY.OptimumCore.Application.Clients.IInFlightCaseGateway,
+        OptimaFY.OptimumCore.Application.Clients.CaseEngineInFlightCases>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5));
+
 builder.Services.AddHostedService<AccessBootstrap>();
 
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);

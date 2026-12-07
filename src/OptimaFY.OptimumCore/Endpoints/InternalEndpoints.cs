@@ -6,6 +6,7 @@ using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Security;
 using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Application.Definitions;
+using OptimaFY.OptimumCore.Application.Intake;
 
 namespace OptimaFY.OptimumCore.Endpoints;
 
@@ -41,6 +42,17 @@ public static class InternalEndpoints
             .RequireAuthorization(Policies.InternalService)
             .WithName("InternalGetClientCaseflowByCode");
 
+        // What CaseEngine pins a new case to: the client's state, its workflow version and its adopted
+        // checks, with fingerprints. A ready=false answer carries the reasons, so the engine can refuse
+        // the case instead of guessing.
+        internalApi.MapGet("/clients/by-code/{clientCode}/configuration", async (
+                string clientCode,
+                ClientConfigurationReader reader,
+                CancellationToken cancellationToken) =>
+                Respond(await reader.GetConfigurationForClientCodeAsync(clientCode, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithName("InternalGetClientConfiguration");
+
         // The KAM scoping answer: the codes of the clients this account manager owns. An empty array
         // means "no clients", and the caller must treat that as "see nothing", never "see everything".
         internalApi.MapGet("/clients/kam/{agentId:guid}/codes", async (
@@ -74,6 +86,23 @@ public static class InternalEndpoints
                 Results.Ok(await catalogue.ManifestAsync(cancellationToken)))
             .RequireAuthorization(Policies.InternalService)
             .WithName("InternalCheckManifest");
+
+        internalApi.MapGet("/check-package-manifest", async (
+                CheckPackageCatalog catalogue,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await catalogue.ManifestAsync(cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithName("InternalCheckPackageManifest");
+
+        // The one call the intake pipeline makes into OptimumCore. Read-only, cacheable and fails closed:
+        // an answer it cannot give is a refusal to start the case, never a case with no checks.
+        internalApi.MapPost("/intake/resolve", async (
+                IntakeResolveRequest request,
+                IntakeResolver resolver,
+                CancellationToken cancellationToken) =>
+                Respond(await resolver.ResolveAsync(request, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithName("InternalResolveIntake");
 
         return endpoints;
     }

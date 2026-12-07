@@ -39,6 +39,8 @@ public sealed partial class CaseService
     private readonly ICurrentUser _currentUser;
     private readonly IWorkflowOrchestrator _workflows;
     private readonly IAgentDirectoryClient _agents;
+    private readonly IClientConfigurationSource _configurations;
+    private readonly IIntakeResolver _intakes;
     private readonly AssignmentOptions _assignment;
     private readonly ILogger<CaseService> _logger;
 
@@ -48,14 +50,18 @@ public sealed partial class CaseService
         ICurrentUser currentUser,
         IWorkflowOrchestrator workflows,
         IAgentDirectoryClient agents,
+        IClientConfigurationSource configurations,
         IOptions<AssignmentOptions> assignment,
-        ILogger<CaseService> logger)
+        ILogger<CaseService> logger,
+        IIntakeResolver? intakes = null)
     {
         _db = db;
         _clock = clock;
         _currentUser = currentUser;
         _workflows = workflows;
         _agents = agents;
+        _configurations = configurations;
+        _intakes = intakes ?? new UnavailableIntakeResolver();
         _assignment = assignment.Value;
         _logger = logger;
     }
@@ -114,7 +120,7 @@ public sealed partial class CaseService
         CancellationToken cancellationToken = default)
     {
         var file = await _db.Cases
-            .Include(item => item.SpokeChecks)
+            .Include(item => item.Checks)
             .FirstOrDefaultAsync(item => item.Id == caseId, cancellationToken);
 
         return file is null
@@ -127,7 +133,7 @@ public sealed partial class CaseService
         CancellationToken cancellationToken = default)
     {
         var file = await _db.Cases
-            .Include(item => item.SpokeChecks)
+            .Include(item => item.Checks)
             .FirstOrDefaultAsync(item => item.ReferenceNumber == referenceNumber, cancellationToken);
 
         return file is null
@@ -171,11 +177,15 @@ public sealed partial class CaseService
 
         if (query.Open == true)
         {
-            cases = cases.Where(file => file.Stage != CaseStage.Finalised && file.Stage != CaseStage.HandedToQa);
+            cases = cases.Where(file => file.Stage != CaseStage.Finalised
+                && file.Stage != CaseStage.HandedToQa
+                && file.Stage != CaseStage.Cancelled);
         }
         else if (query.Open == false)
         {
-            cases = cases.Where(file => file.Stage == CaseStage.Finalised || file.Stage == CaseStage.HandedToQa);
+            cases = cases.Where(file => file.Stage == CaseStage.Finalised
+                || file.Stage == CaseStage.HandedToQa
+                || file.Stage == CaseStage.Cancelled);
         }
 
         var total = await cases.CountAsync(cancellationToken);

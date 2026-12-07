@@ -3,6 +3,7 @@ using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
+using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
 
@@ -60,17 +61,20 @@ public sealed class WorkflowDefinitionCatalog
     private readonly ISystemClock _clock;
     private readonly UserAuditLog _audit;
     private readonly ICurrentUser _currentUser;
+    private readonly IInFlightCaseGateway _cases;
 
     public WorkflowDefinitionCatalog(
         OptimumCoreDbContext db,
         ISystemClock clock,
         UserAuditLog audit,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IInFlightCaseGateway cases)
     {
         _db = db;
         _clock = clock;
         _audit = audit;
         _currentUser = currentUser;
+        _cases = cases;
     }
 
     public async Task<PagedResponse<WorkflowDefinitionResponse>> ListAsync(
@@ -271,6 +275,56 @@ public sealed class WorkflowDefinitionCatalog
                 fingerprints.GetValueOrDefault((row.DefinitionId, row.CurrentVersion)) ?? string.Empty))
             .OrderBy(entry => entry.DefinitionId, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// Retires a global workflow definition: no client may adopt it any more, and nothing new can be
+    /// bound to it. Refused while an in-flight case is still running it - including a case that cannot
+    /// prove which definition it runs, because such a case may be on this one. Idempotent.
+    /// </summary>
+    public async Task<Result<WorkflowDefinitionResponse>> RetireAsync(
+        string definitionId,
+        CancellationToken cancellationToken = default)
+    {
+        var definition = await _db.WorkflowDefinitions
+            .FirstOrDefaultAsync(entity => entity.DefinitionId == definitionId, cancellationToken);
+
+        if (definition is null)
+        {
+            return Result<WorkflowDefinitionResponse>.Fail(ErrorCodes.WorkflowDefinitionNotFound,
+                $"Workflow definition '{definitionId}' does not exist.");
+        }
+
+        if (definition.Status == DefinitionStatus.Retired)
+        {
+            return Result<WorkflowDefinitionResponse>.Ok(
+                (await ProjectAsync([definition], cancellationToken))[0]);
+        }
+
+        var inFlight = await _cases.GetAsync(
+            new InFlightCaseQuery(DefinitionId: definition.DefinitionId), cancellationToken);
+
+        if (inFlight.IsFailure)
+        {
+            return Result<WorkflowDefinitionResponse>.Fail(inFlight.Error!);
+        }
+
+        if (inFlight.Value.Count > 0)
+        {
+            return Result<WorkflowDefinitionResponse>.Fail(ErrorCodes.DefinitionInUse,
+                $"Workflow definition '{definition.DefinitionId}' cannot be retired: " +
+                $"{inFlight.Value.Count} case(s) are still in flight on it " +
+                "(or cannot prove which definition they run).");
+        }
+
+        definition.Retire(_clock.UtcNow);
+
+        _audit.Record(UserAuditActions.WorkflowDefinitionRetired, AuditEntityTypes.WorkflowDefinition,
+            null, $"Workflow definition '{definition.DefinitionId}' retired.");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<WorkflowDefinitionResponse>.Ok((await ProjectAsync([definition], cancellationToken))[0]);
     }
 
     private sealed record VersionRow(

@@ -58,6 +58,18 @@ public sealed class CaseEventsConsumer : KafkaConsumerBase<OptimumCoreDbContext>
                 }
 
                 break;
+
+            // A client deactivation closes its in-flight cases; they leave the caseload exactly as a
+            // finalisation does, otherwise the agent's counter would keep counting a case nobody owns.
+            case EventTypes.CaseCancelled:
+                var cancelled = envelope.PayloadAs<CaseCancelledEvent>();
+
+                if (cancelled is not null)
+                {
+                    await tracker.CloseAsync(cancelled.CaseId, cancelled.CancelledAt, cancellationToken);
+                }
+
+                break;
         }
     }
 }

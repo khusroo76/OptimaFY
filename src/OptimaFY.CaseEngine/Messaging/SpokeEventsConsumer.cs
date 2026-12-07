@@ -9,9 +9,29 @@ using OptimaFY.Core.Messaging;
 
 namespace OptimaFY.CaseEngine.Messaging;
 
-/// <summary>Payloads published by SpokeEngine on fy.spoke.events.</summary>
+/// <summary>
+/// Payload published by SpokeEngine on fy.spoke.events. The check code is the identity; the legacy
+/// three-value <c>spoke</c> enum is still read so an event produced before check codes existed is not
+/// dropped on a rolling deploy.
+/// </summary>
 public sealed record SpokeResultEvent(
-    Guid CaseId, SpokeType Spoke, SpokeStage Stage, SpokeStatusId Status, CheckResult Result, string? Reason);
+    Guid CaseId,
+    SpokeStage Stage,
+    SpokeStatusId Status,
+    CheckResult Result,
+    string? Reason,
+    string? CheckCode = null,
+    string? Family = null,
+    SpokeType? Spoke = null)
+{
+    /// <summary>The check this event belongs to: the code when present, otherwise the legacy enum's family.</summary>
+    public string? ResolveCheckCode() =>
+        !string.IsNullOrWhiteSpace(CheckCode)
+            ? CheckCode!.Trim()
+            : Spoke is { } legacy
+                ? CheckFamily.FromSpokeType(legacy).ToUpperInvariant()
+                : null;
+}
 
 /// <summary>
 /// Projects spoke events onto the case aggregate. The inbox row, the projection and the
@@ -46,8 +66,15 @@ public sealed class SpokeEventsConsumer : KafkaConsumerBase<CaseDbContext>
             return;
         }
 
+        var checkCode = payload.ResolveCheckCode();
+
+        if (checkCode is null)
+        {
+            return;
+        }
+
         var file = await dbContext.Cases
-            .Include(item => item.SpokeChecks)
+            .Include(item => item.Checks)
             .FirstOrDefaultAsync(item => item.Id == payload.CaseId, cancellationToken);
 
         if (file is null)
@@ -62,16 +89,16 @@ public sealed class SpokeEventsConsumer : KafkaConsumerBase<CaseDbContext>
         switch (envelope.EventType)
         {
             case EventTypes.SpokeMlrGap:
-                file.RecordSpokeMlrGap(payload.Spoke, payload.Reason ?? "MRL gap", now);
+                file.RecordCheckMlrGap(checkCode, payload.Reason ?? "MRL gap", now);
                 break;
 
             case EventTypes.SpokeCompleted:
-                file.RecordSpokeResult(payload.Spoke, payload.Result, now);
+                file.RecordCheckResult(checkCode, payload.Result, now);
                 break;
 
             case EventTypes.SpokeMlrMet:
             case EventTypes.SpokeCorrectionsApplied:
-                file.RecordSpokeProgress(payload.Spoke, payload.Status, now);
+                file.RecordCheckProgress(checkCode, payload.Status, now);
                 break;
         }
 

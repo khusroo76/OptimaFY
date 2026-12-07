@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using OptimaFY.Core.Common.Results;
 
-namespace OptimaFY.OptimumCore.Application.Definitions;
+namespace OptimaFY.Core.Validation;
 
 /// <summary>
 /// Structural validation of a check definition body, run once when a version is published.
