@@ -86,6 +86,13 @@ public enum CaseActor : byte
     /// </summary>
     Integration = 6,
     Admin = 7,
+
+    /// <summary>
+    /// Read-only client observer. Like <see cref="Integration"/> it is granted no case transition:
+    /// a key account manager reads the cases of the clients it owns and nothing more. Its visibility
+    /// is scoped by <c>CaseFile.CustomerId</c>, never by the transition matrix.
+    /// </summary>
+    KeyAccountManager = 8,
 }
 
 /// <summary>Validation outcome is a field on the case, not a status (BRD §7).</summary>

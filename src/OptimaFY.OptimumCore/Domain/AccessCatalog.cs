@@ -89,6 +89,15 @@ public static class AccessCatalog
         (Permissions.OrgRead, "org", "Read the organisation hierarchy."),
         (Permissions.OrgWrite, "org", "Create, rename, move, (de)activate organisation units and set leaders."),
         (Permissions.AuditRead, "audit", "Read the user, role and organisation audit trail."),
+        (Permissions.ClientsRead, "clients", "Read the client master, its workflow binding and its check definitions."),
+        (Permissions.ClientsWrite, "clients", "Register and update clients."),
+        (Permissions.ClientsDeactivate, "clients", "Deactivate a client."),
+        (Permissions.ClientsKam, "clients", "Change a client's key account manager and read the KAM lookup."),
+        (Permissions.ClientsCaseflow, "clients", "Bind a client to a published workflow and migrate it to another version."),
+        (Permissions.WorkflowsRead, "workflows", "Read the global workflow design catalogue."),
+        (Permissions.WorkflowsWrite, "workflows", "Author and publish global workflow definition versions."),
+        (Permissions.ChecksRead, "checks", "Read the global check definition catalogue and client check copies."),
+        (Permissions.ChecksWrite, "checks", "Author and publish global check definition versions, and validate check data."),
     ];
 
     public static readonly (string Code, string Name, string Description)[] RoleDefinitions =
@@ -97,6 +106,8 @@ public static class AccessCatalog
         (Roles.ValidationAgent, "Validation Agent", "Validates and finalises assigned cases."),
         (Roles.ImtAgent, "IMT Agent", "Executes verification work and QA review."),
         (Roles.TeamLeader, "Team Leader", "Runs a team: manages its members and org data."),
+        (Roles.KeyAccountManager, "Key Account Manager",
+            "Read-only client owner: sees the cases of the clients it is assigned to and nothing else."),
         (Roles.Integration, "Integration", "Machine credential for client-facing egress."),
         (Roles.Admin, "Administrator", "Platform administration: holds every permission."),
         (Roles.Internal, "Internal Service", "Machine credential for service-to-service calls."),
@@ -110,6 +121,10 @@ public static class AccessCatalog
             Permissions.OrgRead, Permissions.OrgWrite, Permissions.AuditRead]),
         (Roles.ValidationAgent, [Permissions.UsersRead, Permissions.OrgRead]),
         (Roles.ImtAgent, [Permissions.UsersRead, Permissions.OrgRead]),
+
+        // The KAM is read-only by design. `workflows.read`/`checks.read` let the dashboard describe
+        // what a client is configured with; no write grant and no case transition is given.
+        (Roles.KeyAccountManager, [Permissions.ClientsRead, Permissions.WorkflowsRead, Permissions.ChecksRead]),
         (Roles.Applicant, []),
         (Roles.Integration, []),
         (Roles.Internal, []),

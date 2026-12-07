@@ -60,6 +60,24 @@ public static class UserAuditActions
     public const string OrgUnitLeaderChanged = "org-unit.leader-changed";
     public const string OrgUnitDeactivated = "org-unit.deactivated";
     public const string OrgUnitActivated = "org-unit.activated";
+
+    // Client master and its configuration
+    public const string ClientRegistered = "client.registered";
+    public const string ClientUpdated = "client.updated";
+    public const string ClientDeactivated = "client.deactivated";
+    public const string ClientActivated = "client.activated";
+    public const string ClientKamChanged = "client.kam-changed";
+    public const string ClientCaseflowAdopted = "client.caseflow-adopted";
+    public const string ClientCaseflowMigrated = "client.caseflow-migrated";
+    public const string ClientCheckAdopted = "client.check-adopted";
+    public const string ClientCheckMigrated = "client.check-migrated";
+    public const string ClientCheckRetired = "client.check-retired";
+
+    // Global design catalogues
+    public const string WorkflowDefinitionCreated = "workflow-definition.created";
+    public const string WorkflowDefinitionPublished = "workflow-definition.published";
+    public const string CheckDefinitionCreated = "check-definition.created";
+    public const string CheckDefinitionPublished = "check-definition.published";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>
@@ -68,4 +86,7 @@ public static class AuditEntityTypes
     public const string User = "user";
     public const string Role = "role";
     public const string OrgUnit = "org-unit";
+    public const string Client = "client";
+    public const string WorkflowDefinition = "workflow-definition";
+    public const string CheckDefinition = "check-definition";
 }

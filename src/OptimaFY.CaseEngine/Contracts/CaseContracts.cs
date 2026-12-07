@@ -106,4 +106,5 @@ public sealed record CaseQuery(
     string? ApplicantId = null,
     bool? Open = null,
     int Page = 1,
-    int PageSize = 25);
+    int PageSize = 25,
+    IReadOnlyCollection<string>? ClientCodes = null);

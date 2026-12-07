@@ -5,9 +5,10 @@ using OptimaFY.OptimumCore.Domain;
 namespace OptimaFY.OptimumCore.Persistence;
 
 /// <summary>
-/// OptimumCore's own database: the staff roster, its roles and (from the next module) the
-/// organisation hierarchy, clients, agreements and check definitions. Definitions themselves stay in
-/// each tenant's workflow database; this context only holds business configuration.
+/// OptimumCore's own database: the staff roster, its roles, the organisation hierarchy, the client
+/// master and the global design catalogues (workflow and check definitions) with the frozen
+/// per-client copies taken from them. Definitions are <em>documents</em> here - OptimumCore never
+/// executes them and never writes to a tenant's Elsa tables; that projection belongs to CaseEngine.
 /// </summary>
 public sealed class OptimumCoreDbContext : ServiceDbContext
 {
@@ -36,6 +37,22 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
     public DbSet<CoreCredential> Credentials => Set<CoreCredential>();
 
     public DbSet<CoreOtpChallenge> OtpChallenges => Set<CoreOtpChallenge>();
+
+    public DbSet<Client> Clients => Set<Client>();
+
+    public DbSet<ClientCaseflow> ClientCaseflows => Set<ClientCaseflow>();
+
+    public DbSet<ClientCheckDefinition> ClientCheckDefinitions => Set<ClientCheckDefinition>();
+
+    public DbSet<ClientConfigurationHistory> ConfigurationHistory => Set<ClientConfigurationHistory>();
+
+    public DbSet<CoreWorkflowDefinition> WorkflowDefinitions => Set<CoreWorkflowDefinition>();
+
+    public DbSet<CoreWorkflowDefinitionVersion> WorkflowDefinitionVersions => Set<CoreWorkflowDefinitionVersion>();
+
+    public DbSet<CoreCheckDefinition> CheckDefinitions => Set<CoreCheckDefinition>();
+
+    public DbSet<CoreCheckDefinitionVersion> CheckDefinitionVersions => Set<CoreCheckDefinitionVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,6 +96,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureOrganisation(modelBuilder);
         ConfigureCredentials(modelBuilder);
         ConfigureOtpChallenges(modelBuilder);
+        ConfigureClients(modelBuilder);
+        ConfigureDefinitions(modelBuilder);
     }
 
     /// <summary>
@@ -235,6 +254,162 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(entry => entry.Summary).HasMaxLength(1000).IsRequired();
             entity.HasIndex(entry => entry.OccurredAt);
             entity.HasIndex(entry => new { entry.EntityType, entry.EntityId });
+        });
+    }
+
+    /// <summary>
+    /// The client master and the frozen copies it owns. The filtered unique indexes are what make the
+    /// invariants real in the database: one active case flow per client, one active copy per check code.
+    /// SQL Server enforces the filters; the InMemory provider ignores them, so the services enforce the
+    /// same rules in code and the tests exercise that path.
+    /// </summary>
+    private static void ConfigureClients(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Client>(entity =>
+        {
+            entity.ToTable("CoreClients");
+            entity.HasKey(client => client.Id);
+            entity.Property(client => client.ClientCode).HasMaxLength(10).IsRequired();
+            entity.Property(client => client.ClientCodeNormalized).HasMaxLength(10).IsRequired();
+            entity.Property(client => client.ClientNameEn).HasMaxLength(200).IsRequired();
+            entity.Property(client => client.ClientNameAr).HasMaxLength(200);
+            entity.Property(client => client.ClientAddressEn).HasMaxLength(400).IsRequired();
+            entity.Property(client => client.ClientAddressAr).HasMaxLength(400);
+            entity.Property(client => client.Status).HasConversion<int>();
+            entity.Property(client => client.RowVersion).IsRowVersion();
+            entity.Ignore(client => client.IsActive);
+
+            entity.HasOne<Agent>()
+                .WithMany()
+                .HasForeignKey(client => client.KamAgentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(client => client.ClientCodeNormalized).IsUnique();
+            entity.HasIndex(client => new { client.KamAgentId, client.Status });
+            entity.HasIndex(client => client.Status);
+        });
+
+        modelBuilder.Entity<ClientCaseflow>(entity =>
+        {
+            entity.ToTable("CoreClientCaseflows");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.SourceDefinitionId).HasMaxLength(100).IsRequired();
+            entity.Property(row => row.Description).HasMaxLength(300).IsRequired();
+            entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.Status).HasConversion<int>();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(row => new { row.ClientId, row.Status });
+            entity.HasIndex(row => row.ClientId)
+                .IsUnique()
+                .HasFilter("[Status] = 2")
+                .HasDatabaseName("IX_CoreClientCaseflows_OneActivePerClient");
+        });
+
+        modelBuilder.Entity<ClientCheckDefinition>(entity =>
+        {
+            entity.ToTable("CoreClientCheckDefinitions");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.CheckCode).HasMaxLength(50).IsRequired();
+            entity.Property(row => row.CheckNameEn).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.CheckNameAr).HasMaxLength(200);
+            entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.Status).HasConversion<int>();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(row => new { row.ClientId, row.CheckCode })
+                .IsUnique()
+                .HasFilter("[Status] = 2")
+                .HasDatabaseName("IX_CoreClientCheckDefinitions_OneActivePerCode");
+        });
+
+        modelBuilder.Entity<ClientConfigurationHistory>(entity =>
+        {
+            entity.ToTable("CoreClientConfigurationHistory");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.ConfigurationType).HasMaxLength(20).IsRequired();
+            entity.Property(entry => entry.ReferenceCode).HasMaxLength(100).IsRequired();
+            entity.Property(entry => entry.ChangeType).HasConversion<int>();
+            entity.Property(entry => entry.ChangedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(entry => entry.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(entry => new { entry.ClientId, entry.ChangedAt });
+            entity.HasIndex(entry => new { entry.ConfigurationType, entry.ReferenceCode });
+        });
+    }
+
+    /// <summary>
+    /// The global design catalogues. These are the <em>documents</em>; a tenant-wide Elsa table is a
+    /// rebuildable projection of them, which is why nothing here carries a tenant column.
+    /// </summary>
+    private static void ConfigureDefinitions(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CoreWorkflowDefinition>(entity =>
+        {
+            entity.ToTable("CoreWorkflowDefinitions");
+            entity.HasKey(definition => definition.DefinitionId);
+            entity.Property(definition => definition.DefinitionId).HasMaxLength(100);
+            entity.Property(definition => definition.WorkflowName).HasMaxLength(200).IsRequired();
+            entity.Property(definition => definition.Description).HasMaxLength(1000).IsRequired();
+            entity.Property(definition => definition.Status).HasConversion<int>();
+            entity.Property(definition => definition.RowVersion).IsRowVersion();
+            entity.HasIndex(definition => definition.Status);
+        });
+
+        modelBuilder.Entity<CoreWorkflowDefinitionVersion>(entity =>
+        {
+            entity.ToTable("CoreWorkflowDefinitionVersions");
+            entity.HasKey(version => new { version.DefinitionId, version.Version });
+            entity.Property(version => version.DefinitionId).HasMaxLength(100);
+            entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.PublishedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<CoreWorkflowDefinition>()
+                .WithMany()
+                .HasForeignKey(version => version.DefinitionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(version => version.Fingerprint);
+        });
+
+        modelBuilder.Entity<CoreCheckDefinition>(entity =>
+        {
+            entity.ToTable("CoreCheckDefinitions");
+            entity.HasKey(check => check.Id);
+            entity.Property(check => check.CheckCode).HasMaxLength(50).IsRequired();
+            entity.Property(check => check.CheckCodeNormalized).HasMaxLength(50).IsRequired();
+            entity.Property(check => check.CheckNameEn).HasMaxLength(200).IsRequired();
+            entity.Property(check => check.CheckNameAr).HasMaxLength(200);
+            entity.Property(check => check.DescriptionEn).HasMaxLength(1000).IsRequired();
+            entity.Property(check => check.DescriptionAr).HasMaxLength(1000);
+            entity.Property(check => check.Status).HasConversion<int>();
+            entity.Property(check => check.RowVersion).IsRowVersion();
+
+            entity.HasIndex(check => check.CheckCodeNormalized).IsUnique();
+            entity.HasIndex(check => check.Status);
+        });
+
+        modelBuilder.Entity<CoreCheckDefinitionVersion>(entity =>
+        {
+            entity.ToTable("CoreCheckDefinitionVersions");
+            entity.HasKey(version => new { version.CheckDefinitionId, version.Version });
+            entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.PublishedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<CoreCheckDefinition>()
+                .WithMany()
+                .HasForeignKey(version => version.CheckDefinitionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(version => version.Fingerprint);
         });
     }
 }

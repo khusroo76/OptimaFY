@@ -82,6 +82,9 @@ public static class SecurityExtensions
             .AddPolicy(Policies.QualityAssurance, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.ImtAgent, Roles.TeamLeader, Roles.Admin))
+            .AddPolicy(Policies.CaseDeskRead, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireRole(Roles.ValidationAgent, Roles.Admin, Roles.KeyAccountManager))
             .AddPolicy(Policies.Administrator, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.Admin))

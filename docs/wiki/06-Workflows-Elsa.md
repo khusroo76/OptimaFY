@@ -61,6 +61,36 @@ to, the operational store they write and the event bus they publish to — is dr
 | `optimafy-insufficiency-escalation` | `OptimaFyDefinitions.InsufficiencyEscalation` | Attempt, wait, follow up, escalate |
 | `optimafy-qa-handover` | `OptimaFyDefinitions.QaHandover` | Escalation to the QA desk |
 
+## Who owns a definition (and who may not touch it)
+
+The client configuration module (5a) made the ownership rule explicit, and it is worth reading before
+editing anything under the `Elsa` schema:
+
+| Artifact | Owner | Rule |
+|---|---|---|
+| The **document** — the workflow JSON, its versions and its fingerprint | OptimumCore (`CoreWorkflowDefinitions` / `…Versions`) | authored and published through `/api/v1/core/workflow-definitions`; append-only |
+| The **projection** — `Elsa.WorkflowDefinitions` rows in `OptimaWF_DB` | CaseEngine (5b, not built) | **rebuildable, never hand-edited** |
+| What actually **runs** today | `AddWorkflowsFrom(assembly)` | the code-first lifecycle, unchanged |
+
+Two consequences that a reviewer should hold onto:
+
+1. **Nothing in this build materialises a client's JSON.** Publishing a version stores a document and a
+   fingerprint; it does not create an Elsa definition. Running it is 5b, gated on the Elsa proof (R7).
+2. **A fingerprint mismatch is a health-check failure, not a repair instruction.** If a projection ever
+   disagrees with `GET /internal/workflow-manifest`, the projection is rebuilt from the document — it is
+   never patched in place. That is what keeps "the document is authoritative" true.
+
+The authoring side validates against a **pinned activity vocabulary** (`WorkflowDefinitionRules`), which
+is a hand-maintained list of the activities this repository registers — `Sequence`, `Flowchart`, `If`,
+`Switch`, `ForEach`, `While`, `Parallel`, `Fork`, `Join`, `Delay`, `WriteLine`,
+`CallOptimaFyEndpointActivity`, `SendAttemptNotificationActivity`. Add an activity to that list only when
+it is registered in `AddOptimaFyWorkflows`, or an authored document will reference something the host
+cannot build.
+
+OptimumCore deliberately does **not** reference Elsa, which is why the vocabulary is a string list rather
+than reflection over activity types. See [OptimumCore](13-OptimumCore#client-master-and-configuration).
+
+
 ## Case lifecycle shape
 
 ::: mermaid

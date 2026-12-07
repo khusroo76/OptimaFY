@@ -1258,6 +1258,44 @@ ignored parameter. `password` is honoured on **create only** — later changes g
 `PUT /api/v1/core/users/{id}/password`, which is audited as `user.password-changed`.
 
 
+### v1 client management
+
+The client master, its configuration and the two design catalogues. All of these answer the v1 envelope
+and are permission-checked — full request/response samples, the adopt/migrate lifecycle and the UI states
+are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Frontend).
+
+| Method | Path | Permission |
+|---|---|---|
+| `GET` | `/api/v1/core/clients?search=&kamAgentId=&status=&pageNumber=&pageSize=` | `clients.read` |
+| `POST` | `/api/v1/core/clients` | `clients.write` |
+| `GET` · `PUT` | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
+| `PATCH` | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
+| `PUT` | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` |
+| `GET` | `/api/v1/core/key-account-managers` | `clients.kam` |
+| `GET` | `/api/v1/core/clients/{clientId}/configuration?includeHistory=` | `clients.read` |
+| `PUT` | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
+| `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
+| `POST` | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
+| `GET` · `POST` | `/api/v1/core/workflow-definitions` | `workflows.read` · `workflows.write` |
+| `GET` | `/api/v1/core/workflow-definitions/{definitionId}` · `…/versions/{version}` | `workflows.read` |
+| `POST` | `/api/v1/core/workflow-definitions/{definitionId}/versions` | `workflows.write` |
+| `GET` · `POST` | `/api/v1/core/check-definitions` | `checks.read` · `checks.write` |
+| `GET` | `/api/v1/core/check-definitions/{id}` · `…/versions/{version}` | `checks.read` |
+| `POST` | `/api/v1/core/check-definitions/{id}/versions` | `checks.write` |
+
+Both catalogues are **append-only**: a version is published, never edited, and a client's copy of it is
+frozen at adoption. `updateAvailable` is derived on every read, not stored.
+
+Service-to-service routes carry the DTO directly (no envelope) and need the `X-Internal-Api-Key` scheme:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/internal/clients/{clientId}/caseflow` | the client's frozen workflow + fingerprint |
+| `GET` | `/internal/clients/by-code/{clientCode}/caseflow` | the same, keyed by `CaseFile.CustomerId` |
+| `GET` | `/internal/clients/kam/{agentId}/codes` | the client codes a KAM owns; empty means "see nothing" |
+| `GET` | `/internal/workflow-definitions/{definitionId}/{version}` | a published body + fingerprint |
+| `GET` | `/internal/workflow-manifest` · `/internal/check-manifest` | fingerprints only, no bodies |
+
 ### Token shape
 
 | Aspect | Contract |
@@ -1266,11 +1304,11 @@ ignored parameter. `password` is honoured on **create only** — later changes g
 | `iss` / `aud` | `Jwt:Issuer` / `Jwt:Audience` — the `JwtOptions` defaults are `optimafy` / `optimafy-clients`, while every shipped `appsettings.json` sets `optima-fy-identity` / `optima-fy`. Every service must be configured with the **same** pair, because each one validates issuer and audience itself |
 | Lifetime | `Jwt:ExpiryMinutes`, default `480` (8 h); `expiresAt` is the exact expiry |
 | Claims | `sub` (subject id), `name`, `actor`, `branch` (agents only), and one `role` claim per slug |
-| `actor` | derived from the roles: `internal` → `System`, `admin` → `Admin`, `team_leader` → `TeamLeader`, `imt_agent` → `ImtAgent`, `validation_agent` → `ValidationAgent`, `integration` → `Integration`, `applicant` → `Applicant` |
+| `actor` | derived from the roles: `internal` → `System`, `admin` → `Admin`, `team_leader` → `TeamLeader`, `imt_agent` → `ImtAgent`, `validation_agent` → `ValidationAgent`, `integration` → `Integration`, `applicant` → `Applicant`, `key_account_manager` → `KeyAccountManager`. An unmapped slug falls through to `System`, which is why every slug in `Roles.All` must have a branch |
 | Validation | issuer, audience, signing key and lifetime are all checked; `ClockSkew` is 30 s and `MapInboundClaims` is off, so `sub` and `role` arrive under those exact names |
 
 Role slugs — the only values `POST /api/agents/` accepts (they are trimmed and lower-cased): `applicant`,
-`validation_agent`, `imt_agent`, `team_leader`, `integration`, `admin`, `internal`.
+`validation_agent`, `imt_agent`, `team_leader`, `key_account_manager`, `integration`, `admin`, `internal`.
 
 ### What a policy means
 
@@ -1279,6 +1317,7 @@ Role slugs — the only values `POST /api/agents/` accepts (they are trimmed and
 | `BusinessUser` | any authenticated principal |
 | `Applicant` | `applicant` or `admin` |
 | `ValidationAgent` | `validation_agent` or `admin` |
+| `CaseDeskRead` | `validation_agent`, `admin` or `key_account_manager` — the case list and detail read path; a KAM's row scope is applied in the endpoint |
 | `QualityAssurance` | `imt_agent`, `team_leader` or `admin` |
 | `Administrator` | `admin` |
 | `InternalService` | the `X-Internal-Api-Key` scheme only (`InternalAuth:ApiKey`) — the policy pins `AuthSchemes.Internal`, so a JWT cannot satisfy it even with the `internal` role |

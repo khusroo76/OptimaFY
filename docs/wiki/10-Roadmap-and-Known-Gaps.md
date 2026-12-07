@@ -31,6 +31,15 @@ development. Elsa's persistence context needs its own migrations when
 `case.activated` to finalisation, with the HTTP activities calling the services back over the
 internal key, and the timeline delays proven against the working-day calendar.
 
+**This is also the gate on 5b.** The client configuration module stores, validates and versions each
+client's workflow JSON (5a, shipped — see [OptimumCore](13-OptimumCore#client-master-and-configuration)),
+but nothing materialises that JSON into an Elsa definition. Building the importer, the per-tenant
+materialisation, the fingerprint reconciliation and the snapshot fallback (5b) before the engine has been
+proven to run anything code-first would stack an unverified consumer on an unverified executor. Prove
+this item, then 5b; until then the JSON is an authoritative *record* and the code-first lifecycle is the
+executor.
+
+
 ## 3. Channel adapters are seams
 
 | Seam | Current behaviour | Needed |
@@ -198,6 +207,7 @@ this list only maps today's items onto it:
 | 6. Observability | **R4** |
 | 3. Channel adapters (email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |
 | 2. Elsa runtime, 3a. QA handover consumer | **R7** |
+| 2 (5b). Materialise a client's workflow JSON | **after R7** — the importer and fingerprint reconciliation are gated on item 2 passing |
 | 9. Read model, reporting and packaging | **R8**, **R9**, **R10** |
 | 10. Per-customer service levels | after **R5**, when the profile can be published as an event |
 | 5. Container images | not on the critical path — **ADR-006** prefers VMs until replica counts demand otherwise |

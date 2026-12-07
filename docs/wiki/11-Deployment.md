@@ -157,7 +157,7 @@ Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return
 
 Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
 prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
-run fails, so an artifact that exists is an artifact that passed `295` tests.
+run fails, so an artifact that exists is an artifact that passed `366` tests.
 
 **Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
 `SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
@@ -293,7 +293,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 295, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 366, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -877,7 +877,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `295` tests passed.
+- [ ] Release commit recorded; build clean; `366` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.

@@ -102,18 +102,48 @@ public static class ErrorCodes
     public const string CannotDeactivateSelf = "cannot_deactivate_self";
     public const string LastSuperAdmin = "last_super_admin";
 
+    // Client master (`/api/v1/core/clients`)
+    public const string ClientNotFound = "client_not_found";
+    public const string ClientCodeExists = "duplicate_client_code";
+    public const string ClientInactive = "client_inactive";
+    public const string KamNotFound = "kam_not_found";
+    public const string KamIneligible = "kam_not_eligible";
+    public const string KamInactive = "kam_inactive";
+
+    // Client -> workflow definition binding
+    public const string CaseflowNotFound = "caseflow_not_found";
+
+    // Global workflow design catalogue (`/api/v1/core/workflow-definitions`)
+    public const string WorkflowDefinitionNotFound = "workflow_definition_not_found";
+    public const string WorkflowDefinitionExists = "workflow_definition_exists";
+    public const string WorkflowNotAssignable = "workflow_not_assignable";
+    public const string WorkflowVersionUnknown = "workflow_version_unknown";
+    public const string UnsupportedActivityType = "unsupported_activity_type";
+
+    // Global check design catalogue (`/api/v1/core/check-definitions`)
+    public const string CheckDefinitionNotFound = "check_definition_not_found";
+    public const string CheckCodeExists = "check_code_exists";
+    public const string CheckDefinitionInvalid = "check_definition_invalid";
+    public const string CheckDefinitionVersionUnknown = "check_definition_version_unknown";
+    public const string CheckNotConfigured = "check_not_configured_for_client";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
         ValidationFailed or ReasonRequired or BackDatingNotAllowed or ResultRequired
             or SlaProfileInvalid or InsufficiencyNotDue or OrgUnitLevelInvalid
-            or OtpInvalid or OtpExpired or OtpAlreadyUsed => 400,
+            or OtpInvalid or OtpExpired or OtpAlreadyUsed
+            or KamIneligible or KamInactive
+            or WorkflowNotAssignable or WorkflowVersionUnknown or UnsupportedActivityType
+            or CheckDefinitionInvalid or CheckDefinitionVersionUnknown => 400,
         Unauthorized or InvalidCredentials => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
-            or UserNotFound or RoleNotFound or OrgUnitNotFound => 404,
+            or UserNotFound or RoleNotFound or OrgUnitNotFound
+            or ClientNotFound or KamNotFound or CaseflowNotFound
+            or WorkflowDefinitionNotFound or CheckDefinitionNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -121,7 +151,11 @@ public static class ErrorCodes
             or OrgUnitCycle or OrgUnitHasChildren or OrgUnitHasMembers or OrgUnitInactive
             or OrgUnitLeaderNotMember or OrgUnitRootExists or PasswordAlreadySet
             or DuplicateEmployeeCode or DuplicateEmail or CannotDeactivateSelf
-            or LastSuperAdmin => 409,
+            or LastSuperAdmin
+            or ClientCodeExists or ClientInactive
+            or WorkflowDefinitionExists
+            or CheckCodeExists
+            or CheckNotConfigured => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,

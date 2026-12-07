@@ -23,9 +23,30 @@ public static class Permissions
     // Audit trail
     public const string AuditRead = "audit.read";
 
+    // Client master (OptimumCore, `docs/wiki/13-OptimumCore.md` §C)
+    public const string ClientsRead = "clients.read";
+    public const string ClientsWrite = "clients.write";
+    public const string ClientsDeactivate = "clients.deactivate";
+
+    /// <summary>Moves a client to another key account manager and reads the KAM lookup.</summary>
+    public const string ClientsKam = "clients.kam";
+
+    /// <summary>Binds a client to a workflow definition and migrates it to a newer global version.</summary>
+    public const string ClientsCaseflow = "clients.caseflow";
+
+    // Global design catalogues. Authoring a workflow is authoring executable logic, so it is kept
+    // separate from `clients.caseflow` on purpose: an operator may bind a published definition
+    // without being able to publish a new one.
+    public const string WorkflowsRead = "workflows.read";
+    public const string WorkflowsWrite = "workflows.write";
+    public const string ChecksRead = "checks.read";
+    public const string ChecksWrite = "checks.write";
+
     public static readonly string[] All =
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
+        ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow,
+        WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
     ];
 
     /// <summary>Policy name registered for a permission by <see cref="PermissionPolicies"/>.</summary>

@@ -11,7 +11,7 @@
 > **Source of truth.** Each host publishes OpenAPI at `/swagger` (and `/swagger/v1/swagger.json`). When
 > this guide and Swagger disagree, Swagger wins — and the page needs fixing, so raise it.
 
-## The eight chapters
+## The nine chapters
 
 | # | Business step | Engines | Chapter |
 |---|---|---|---|
@@ -23,11 +23,14 @@
 | 06 | The applicant correction loop and evidence | InsuffEngine | [Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
 | 07 | The two clocks and their bands | CaseSlaEngine | [Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
 | 08 | What the applicant is told (messages and templates) | NotificationEngine | [Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
+| 09 | Client master, workflow binding, check adoption, design catalogues | OptimumCore | [Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
 
-Two chapters deliberately start with **Planned — not implemented** blocks: the client/agreement registry
-([02](14-Implementation-Guide/02-Client-Module)) and the configurable check catalogue
-([03](14-Implementation-Guide/03-Check-Creation)). Those routes do not exist in this build; through the
-gateway they answer 404.
+Chapter [03](14-Implementation-Guide/03-Check-Creation) still starts with a **Planned — not implemented**
+block for the *configurable* check catalogue. That gap is now narrow: the catalogue itself
+(`/api/v1/core/check-definitions`) and per-client adoption ship, and what remains is the spoke-side
+consumption of an adopted check. The registry's planned block in
+[02](14-Implementation-Guide/02-Client-Module) has been retired — the client master is live under
+`/api/v1/core/clients`, and [09](14-Implementation-Guide/09-Client-Management-Frontend) is its manual.
 
 Chapter [01](14-Implementation-Guide/01-User-Management) now works the same way: it documents the running
 identity contract **and** a per-area "Target contract v1 — Planned" block beside it (password sign-in, OTP for
@@ -43,7 +46,8 @@ external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call
                   ├─→ 05 validate → insufficiency raised (worklist, follow-ups)
                   ├─→ 06 applicant returns → evidence attached → re-validation
                   ├─→ 07 clocks: Validation (hours) + Insufficiency (days), banded
-                  └─→ 08 messages: every stage change notifies, wording from templates
+                  ├─→ 08 messages: every stage change notifies, wording from templates
+                  └─→ 09 clients: master, owner, workflow binding, checks → configures 02 and 03
 ```
 
 ## One origin: the gateway

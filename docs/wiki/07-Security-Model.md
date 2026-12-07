@@ -86,12 +86,40 @@ only `1` opts in, so `true` is a validation error rather than a silent opt-in. I
 | `validation_agent` | Validation Agent | Own cases, assign, activate, decide sufficiency, finalise the report |
 | `imt_agent` | IMT Agent | QA desk |
 | `team_leader` | Team Leader | QA desk, escalation |
+| `key_account_manager` | Client owner | **Read-only**: its own clients, their configuration, and their cases. Drives no case transition |
 | `integration` | Client-facing egress (`OptimaQB`) | No case transition — the machine credential for the outbound side |
 | `admin` | Administrator | Everything, including catalogue and roster |
 | `internal` | Machine | Internal endpoints only |
 
 `CaseActorRoles.ToActor` maps a token's role set onto exactly one `CaseActor`, highest privilege
 first, so a multi-role token behaves predictably.
+
+### The `System` fallback is a trap, and it is guarded
+
+`ToActor` ends with `return CaseActor.System`, which is the **highest-privilege** actor in the transition
+matrix. Any role slug without an explicit mapping branch therefore becomes the most powerful caller in
+the platform — silently, at request time. `key_account_manager` is the first human role that is not a
+desk role, so it was the first one exposed to this; it is mapped explicitly
+(`CaseActor.KeyAccountManager = 8`) and `CaseActorRolesTests` pins two invariants: the KAM never resolves
+to `System`, and every slug in `Roles.All` except `internal` resolves to a real actor. A future role that
+forgets its branch fails the build instead of widening access.
+
+### Row-level scoping (the KAM)
+
+Transport authorisation says *whether* a caller may read cases; it cannot say *which*. For the key
+account manager the "which" is data — `CoreClients.KamAgentId` — so `CaseEngine.CaseAccessScope` resolves
+it per request:
+
+| Caller | Scope |
+|---|---|
+| desk role (`admin`, `validation_agent`, `imt_agent`, `team_leader`, `integration`) | unrestricted, no lookup at all |
+| KAM that also holds a desk role | unrestricted — highest privilege wins, same rule as `ToActor` |
+| KAM only | the client codes it owns, read from OptimumCore `GET /internal/clients/kam/{agentId}/codes` |
+| KAM with an unreachable directory | **nothing** — the scope fails closed |
+
+The list is filtered on `CaseFile.CustomerId`, and the detail routes answer **404** rather than 403 so a
+KAM cannot confirm that a case outside its clients exists. An empty code set means "see nothing", never
+"see everything". See [OptimumCore](13-OptimumCore#a-key-account-manager-sees-its-own-clients-cases-and-nothing-else).
 
 ## Policies
 
@@ -102,6 +130,7 @@ first, so a multi-role token behaves predictably.
 | `policy.applicant` | `applicant` or `admin` |
 | `policy.validation-agent` | `validation_agent` or `admin` |
 | `policy.quality-assurance` | `imt_agent`, `team_leader` or `admin` |
+| `policy.case-desk-read` | `validation_agent`, `admin` or `key_account_manager` — the case list and detail read path; KAM scoping is applied in the endpoint, not here |
 | `policy.administrator` | `admin` |
 
 ### Permission policies

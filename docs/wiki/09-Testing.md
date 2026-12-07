@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 295 tests, all green
+dotnet test tests/OptimaFY.Tests          # 366 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -38,6 +38,13 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | One-time codes | `OptimumCore/OtpChallengeTests` | Code is never stored in clear, single use, expiry, the attempt cap, re-issue supersedes the previous challenge, unknown id indistinguishable from a wrong code |
 | `isDev` gating | `OptimumCore/DevOtpSignInTests` | Flag off ⇒ 403 `dev_otp_not_enabled`, flag on ⇒ a real challenge, `otp` absent on an ordinary sign-in, `verify-otp` redeems once, a `Pro` body answers 501 before the flag is consulted |
 | v1 roster | `OptimumCore/V1UserDirectoryTests` | Paging/search/sort, the joined projection (`orgUnitPath`, `leaderAgentId`, `passwordSet`, `firstLoginRequired`), create-only conflicts, self-deactivation and last-admin guards |
+| Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
+| Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |
+| Check adoption and data | `OptimumCore/ClientCheckTests` | Adopt binds v1, duplicate check code conflicts (case-insensitive), valid data normalises (trim, invariant number), missing/invalid/unknown fields reported per field, an unadopted check answers `check_not_configured_for_client`, a new version flips `updateAvailable` and changes what validates, retire removes it and writes history |
+| Check schema | `OptimumCore/CheckDefinitionTests` | All seven data types accepted, an eighth rejected, dropdown without options rejected, duplicate field codes rejected case-insensitively, a lookaround pattern rejected, a safe pattern accepted, backwards numeric range rejected, oversized body rejected before parsing |
+| Workflow catalogue | `OptimumCore/WorkflowDefinitionCatalogTests` | Unknown activity rejected (`unsupported_activity_type`), empty `activities` rejected, duplicate activity ids rejected, the export form of a type name accepted, the fingerprint is stable and sensitive, publish increments the version, the manifest reports the newest, a published body reads back byte for byte |
+| Actor mapping | `Security/CaseActorRolesTests` | **The KAM never resolves to `CaseActor.System`**, every slug but `internal` maps to a real actor, highest privilege wins, `IsStaff` excludes the KAM, the bundle is read-only, the catalogue and the admin grants stay in step |
+| KAM scoping | `Cases/CaseAccessScopeTests` | A desk role is unrestricted with **zero** directory calls, a KAM is limited to its codes (case-insensitively), no clients means nothing, an unreachable directory fails closed, a KAM that is also a desk agent keeps the full view |
 
 `CaseServiceTests` deserves a note: it runs the real `CaseDbContext` model on the in-memory provider,
 so it doubles as an aggregate-mapping test — owned spoke checks, enum conversions and outbox enqueue

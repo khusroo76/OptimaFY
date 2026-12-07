@@ -36,6 +36,13 @@ builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<UserDirectory>();
 builder.Services.AddScoped<OrgUnitService>();
 builder.Services.AddScoped<CaseloadTracker>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientDirectory>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
 builder.Services.AddHostedService<AccessBootstrap>();
 
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);

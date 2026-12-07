@@ -2,12 +2,13 @@
 
 OptimumCore (`:5087`, `OptimaFY_OptimumCore`) is the platform service that replaced
 `OptimaFY.IdentityEngine`. It owns the staff roster, the role and permission catalogue, the
-organisation hierarchy, the caseload ledger and the audit trail; from Phase 2 it also owns client and
-agreement configuration, and from Phase 3 the check catalogue. It still issues the access tokens every
-other host validates.
+organisation hierarchy, the caseload ledger and the audit trail; it also owns the **client master**,
+the **client configuration** (which workflow and which checks a client runs) and the **global design
+catalogues** those configuration rows are copied from. It still issues the access tokens every other
+host validates.
 
 It is **configuration only**: no case data, no workflow state, no cross-service navigation
-properties. One database per service still holds.
+properties, and **no reference to Elsa**. One database per service still holds.
 
 | Concern | Table(s) | Notes |
 |---|---|---|
@@ -19,7 +20,12 @@ properties. One database per service still holds.
 | Caseload | `CaseloadEntries` | one row per case; open rows are the caseload |
 | Audit | `UserAudit` | append-only |
 | Applicants | `Applicants` | IMS projection, unchanged |
+| Client master | `CoreClients` | code 2-10 chars, `KamAgentId`, `Status`; unique on the case-folded code |
+| Client configuration | `CoreClientCaseflows`, `CoreClientCheckDefinitions` | **frozen copies** of published global versions - the isolation mechanism (§ below) |
+| Configuration history | `CoreClientConfigurationHistory` | append-only, carries the JSON that was in force |
+| Global design catalogues | `CoreWorkflowDefinitions` / `…Versions`, `CoreCheckDefinitions` / `…Versions` | the documents; `(Id, Version)` is the key and a version is never updated |
 | Messaging | `OutboxMessages`, `InboxMessages` | from `ServiceDbContext` |
+
 
 ## Sign-in
 
@@ -53,13 +59,40 @@ mis-seeded grant from locking the platform out of its own configuration.
 | `team_leader` | `users.read`, `users.write`, `roles.read`, `org.read`, `org.write`, `audit.read` |
 | `validation_agent` | `users.read`, `org.read` |
 | `imt_agent` | `users.read`, `org.read` |
+| `key_account_manager` | `clients.read`, `workflows.read`, `checks.read` — **read-only on purpose** |
 | `applicant`, `integration`, `internal` | none |
 
-Permissions today: `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`,
-`org.read`, `org.write`, `audit.read`. `integration` and `internal` are machine credentials and can
-never be attached to a person; registration rejects them.
+Permissions today (17): `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`,
+`org.read`, `org.write`, `audit.read`, `clients.read`, `clients.write`, `clients.deactivate`,
+`clients.kam`, `clients.caseflow`, `workflows.read`, `workflows.write`, `checks.read`, `checks.write`.
+`integration` and `internal` are machine credentials and can never be attached to a person; registration
+rejects them.
+
+The client grants are split so a single operator does not need blanket authority: binding a published
+workflow to a client (`clients.caseflow`) is a different grant from publishing a new one
+(`workflows.write`), and moving a client to another owner (`clients.kam`) is different again from
+editing its address (`clients.write`).
 
 `PUT /api/core/roles/{code}` replaces a bundle. `admin` and `internal` are immutable (`role_immutable`).
+
+### `key_account_manager` and the `CaseActor` fallback
+
+`CaseActorRoles.ToActor` returns the **highest-privilege** actor a token's roles can justify, and its
+final statement is `return CaseActor.System`. That fallback is correct for `internal` and dangerous for
+anything else: `CaseActor.System` outranks every desk actor in the transition matrix. A role slug with
+no mapping branch therefore silently becomes the most powerful caller in the platform.
+
+The key account manager is the first human role that is *not* a desk role, so it is the first one that
+would have hit that path. It is mapped explicitly (`CaseActor.KeyAccountManager = 8`), it is deliberately
+absent from `IsStaff`, and `CaseActorRolesTests` asserts two invariants:
+
+- `ToActor(["key_account_manager"]) != CaseActor.System`;
+- every slug in `Roles.All` **except `internal`** resolves to a real actor, so the same mistake cannot be
+  made again by a future role.
+
+It drives no case transition at all, exactly like `integration`; its visibility comes from scoping
+(below), not from the matrix.
+
 
 ## Organisation hierarchy
 
@@ -99,6 +132,155 @@ query instead of a recursive walk. The invariants are enforced by `OrgUnitServic
 case, `case.reassigned` moves it, `case.finalised` closes it. `Agents.OpenCaseload` is **recomputed**
 from the open rows after every change, so a re-delivery or a repair converges instead of drifting.
 `GET /api/agents/next?role=` reads that counter, which is what makes least-loaded assignment real.
+
+## Client master and configuration
+
+### Who owns what
+
+The module is split at one line, and the line matters:
+
+| Side | Owner | What it does |
+|---|---|---|
+| **Authoring** | OptimumCore | stores, validates, versions and serves the workflow JSON and the check JSON |
+| **Materialisation** | CaseEngine + Elsa | turns a client's copy into a running workflow instance |
+
+OptimumCore **never** references Elsa and never writes a tenant's `WorkflowDefinitions` row. The Elsa
+rows are a *rebuildable projection* of the document OptimumCore owns: never hand-edited, and the
+fingerprint stamped on every published version is what lets a boot-time check prove the two agree.
+A fingerprint mismatch is a health-check failure, not a repair instruction.
+
+This is what keeps the execution path unchanged. `AddWorkflowsFrom(assembly)` still registers the
+code-first lifecycle, `management.UseCache(_ => {})` still pins the topology, and
+[`WorkflowCachingTests`](09-Testing) still fails the build on regression. Adding the client module
+cost the running system **nothing**.
+
+### Reaching the executor is deferred behind a gate (5a / 5b)
+
+| Stage | Scope | Status |
+|---|---|---|
+| **5a** (this build) | OptimumCore stores, validates, versions and serves JSON; every adopter gets a frozen copy; the internal read routes exist | shipped |
+| **5b** | a JSON importer, per-tenant materialisation, fingerprint reconciliation at boot, snapshot fallback | **gated on R7**: prove Elsa runs a case at all, code-first, on a real instance |
+
+5a is useful on its own and costs nothing: the document, the version history, the per-client copy, the
+validation and the fingerprint are all real, and the executor is untouched. 5b adds a consumer of data
+that already exists, so adopting it later is additive work, not a rewrite.
+
+The fallback if 5b never happens, recorded here so the ADR has an exit: **JSON is the authoritative
+record, code-first stays the executor, fingerprints are drift-checked at boot.** Still zero runtime
+cost, still no schema change.
+
+### Entity model
+
+```
+CoreWorkflowDefinitions (DefinitionId)          CoreCheckDefinitions (Id)
+  WorkflowName, Status, CurrentVersion            CheckCode, Status, CurrentVersion
+        | 1..n                                          | 1..n
+        v                                               v
+CoreWorkflowDefinitionVersions                   CoreCheckDefinitionVersions
+  (DefinitionId, Version)  <- immutable             (CheckDefinitionId, Version)  <- immutable
+  WorkflowJson, Fingerprint, ActivityCount          DefinitionJson, Fingerprint, FieldCount
+
+CoreClients (Id)
+  ClientCode / ClientCodeNormalized, KamAgentId -> Agents, Status
+        | 1..n (one Active)
+        +-- CoreClientCaseflows          SourceDefinitionId, SourceVersion, WorkflowJson (frozen)
+        +-- CoreClientCheckDefinitions   CheckCode (unique per client), DefinitionJson (frozen)
+        +-- CoreClientConfigurationHistory  FromVersion -> ToVersion, ChangeType, SnapshotJson
+```
+
+Uniqueness, enforced where the platform can enforce it:
+
+| Constraint | Where |
+|---|---|
+| `CoreClients.ClientCodeNormalized` unique | real index; the column exists because SQL Server is case-insensitive and the InMemory test provider is not |
+| one **active** case flow per client | filtered unique index `WHERE Status = 2`, plus a service check (InMemory ignores filters) |
+| one **active** copy per `(ClientId, CheckCode)` | filtered unique index, plus a service check |
+| `(DefinitionId, Version)` / `(CheckDefinitionId, Version)` | primary key; there is no update path |
+
+### The copy is the isolation mechanism
+
+Adopting a definition **copies** its published JSON into a client-owned row. Two clients on the same
+source version are two independent rows with identical bytes. That buys three things at once:
+
+1. publishing v2 tomorrow cannot change what a client runs today — the copy is not a pointer;
+2. two clients can sit on different versions of the same definition without a schema per tenant;
+3. every configuration a client ever ran is still on disk, next to a history row naming the JSON.
+
+The copy is never edited. The only mutation is **replace**: retire the current row, insert a fresh copy of
+the chosen version. That is what makes "no client-side editing of copies" a property of the code rather
+than a convention in the UI.
+
+`updateAvailable` is **derived on every read** by comparing the copy's `SourceVersion` with the
+catalogue's `CurrentVersion`. Storing it would let it go stale; deriving it means a publish is visible on
+the next request.
+
+`ClientConfigurationChangeType` records why the configuration moved: `Adopted` (0 → N), `Migrated`
+(N → M), `Retired` (N → 0). The history carries `SnapshotJson`, so the timeline can be replayed even if
+the copies are purged.
+
+### What a body has to pass
+
+Workflow JSON (`WorkflowDefinitionRules`):
+
+- an object with a non-empty `activities` array, at most 200 entries, at most 256 KiB;
+- every activity carries a `type`, and the **simple type name** must be in the pinned vocabulary:
+  `Sequence`, `Flowchart`, `If`, `Switch`, `ForEach`, `While`, `Parallel`, `Fork`, `Join`, `Delay`,
+  `WriteLine`, `CallOptimaFyEndpointActivity`, `SendAttemptNotificationActivity`. Scripts, timers and
+  arbitrary HTTP calls are not in it;
+- activity ids, when present, are unique.
+
+Check JSON (`CheckDefinitionValidator`):
+
+- `{ code, title, fields[] }`, 1-200 fields, at most 64 KiB; `code` must equal the definition's code;
+- exactly **seven** data types: `text`, `number`, `date`, `boolean`, `email`, `dropdown`, `multiselect`;
+- `dropdown`/`multiselect` need 1-100 unique options; text bounds and numeric ranges are validated per
+  type and rejected where they do not apply;
+- `pattern` is allowed on `text`/`email` only, compiled with `RegexOptions.NonBacktracking` and a 200 ms
+  timeout. Lookarounds, backreferences and atomic groups throw under that mode and are rejected, which
+  removes the catastrophic-backtracking vector from a user-supplied regex.
+
+There is no JSON-schema library in the solution, so both validators are hand-written and both are
+covered by tests. The canonical form is stored, so re-publishing an unchanged schema yields the same
+fingerprint.
+
+Submitted **check data** is validated at runtime against the *client's own frozen copy*
+(`CheckDataValidator`), never against the catalogue: a check the client has not adopted answers
+`check_not_configured_for_client` (409), so adopting is what grants the right to submit.
+
+### Fingerprints and the manifest
+
+Every published version carries `Fingerprint` = lower-case hex SHA-256 of the stored text. Three read
+surfaces use it:
+
+| Route | Content |
+|---|---|
+| `GET /internal/clients/{id}/caseflow` · `/internal/clients/by-code/{code}/caseflow` | the client's frozen body **and** its fingerprint |
+| `GET /internal/workflow-definitions/{id}/{version}` | the published body and its fingerprint |
+| `GET /internal/workflow-manifest` · `/internal/check-manifest` | `[{ …, version, fingerprint }]` — **no bodies** |
+
+A consumer that fetches a body can prove what it loaded; a boot-time check can compare projections
+without dragging every document over the wire. The manifest is the cheap half on purpose.
+
+### A key account manager sees its own clients' cases, and nothing else
+
+The mapping lives in `CoreClients.KamAgentId`, so it is read, not duplicated:
+
+```http
+GET /internal/clients/kam/{agentId}/codes   ->   ["ACME","BETA"]
+```
+
+CaseEngine resolves the scope per request in `CaseAccessScope`:
+
+| Caller | Result |
+|---|---|
+| any desk role (`admin`, `validation_agent`, `imt_agent`, `team_leader`, `integration`) | unrestricted, **zero** lookups |
+| KAM that also holds a desk role | unrestricted — highest privilege wins, mirroring `ToActor` |
+| KAM only | restricted to its client codes |
+| KAM whose directory call fails | restricted to **nothing** (fails closed) |
+
+`GET /api/cases` filters on `CaseFile.CustomerId ∈ codes`; `GET /api/cases/{id}` and
+`/by-reference/{ref}` answer **404**, not 403, so a KAM cannot learn that a case outside its clients
+exists. An empty code set matches nothing — "see nothing", never "see everything".
 
 ## API
 
@@ -149,6 +331,36 @@ Permission-checked, one claim lookup each:
 | PUT | `/api/v1/core/roles/{code}` | `roles.write` |
 | GET | `/api/v1/core/permissions` | `roles.read` |
 | GET | `/api/v1/core/audit` | `audit.read` |
+| GET · POST | `/api/v1/core/clients` | `clients.read` · `clients.write` |
+| GET · PUT | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
+| PATCH | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
+| PUT | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` |
+| GET | `/api/v1/core/key-account-managers` | `clients.kam` |
+| GET | `/api/v1/core/clients/{clientId}/configuration` | `clients.read` |
+| PUT | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
+| POST · DELETE | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
+| POST | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
+| GET · POST | `/api/v1/core/workflow-definitions` | `workflows.read` · `workflows.write` |
+| GET | `/api/v1/core/workflow-definitions/{definitionId}` · `.../versions/{version}` | `workflows.read` |
+| POST | `/api/v1/core/workflow-definitions/{definitionId}/versions` | `workflows.write` |
+| GET · POST | `/api/v1/core/check-definitions` | `checks.read` · `checks.write` |
+| GET | `/api/v1/core/check-definitions/{id}` · `.../versions/{version}` | `checks.read` |
+| POST | `/api/v1/core/check-definitions/{id}/versions` | `checks.write` |
+
+### Service-to-service reads
+
+These carry the DTO directly (no `ApiResponse` envelope) and require the `internal` scheme
+(`X-Internal-Api-Key` **and** the `internal` role claim). They are the 5a consumption surface plus the
+KAM scoping answer.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/internal/clients/{clientId}/caseflow` | the client's frozen workflow + fingerprint |
+| GET | `/internal/clients/by-code/{clientCode}/caseflow` | the same, keyed by `CaseFile.CustomerId` |
+| GET | `/internal/clients/kam/{agentId}/codes` | the client codes this KAM owns (empty = see nothing) |
+| GET | `/internal/workflow-definitions/{definitionId}/{version}` | a published body + fingerprint |
+| GET | `/internal/workflow-manifest` | `[{ definitionId, version, fingerprint }]`, no bodies |
+| GET | `/internal/check-manifest` | `[{ checkCode, version, fingerprint }]`, no bodies |
 
 Two behaviours belong to the v1 layer rather than the services underneath it, because they are about the
 *caller* and not the record: `POST /users` is **create-only** (a replayed HR feed gets 409, never a silent
@@ -188,5 +400,9 @@ in `HasData`; changing a bundle is a migration, which is the review gate we want
 
 `tests/OptimaFY.Tests/OptimumCore` covers the catalogue, the hierarchy invariants, the roster (paging,
 search, deactivation, membership), password sign-in and its failure ladder, the one-time code store and
-its `isDev` gating, the v1 roster projection, the caseload ledger, the audit trail and the token claims —
-81 of the suite's 295 tests.
+its `isDev` gating, the v1 roster projection, the caseload ledger, the audit trail, the token claims, the
+client master (code conformance, case-insensitive uniqueness, KAM eligibility, audited moves), the
+copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator and the
+runtime data validator — 129 of the suite's 366 tests. `tests/OptimaFY.Tests/Security` adds
+`CaseActorRolesTests`, which pins the KAM → `CaseActor` mapping and the "no slug silently becomes
+`System`" invariant.

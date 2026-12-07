@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using OptimaFY.CaseEngine.Application;
+using OptimaFY.CaseEngine.Clients;
 using OptimaFY.CaseEngine.Contracts;
+using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Domain.Spokes;
@@ -32,7 +34,7 @@ public static class CaseEndpoints
             .WithName("GetCaseByReference");
 
         cases.MapGet("/", ListAsync)
-            .RequireAuthorization(Policies.ValidationAgent)
+            .RequireAuthorization(Policies.CaseDeskRead)
             .WithName("ListCases");
 
         cases.MapPost("/{caseId:guid}/assign", AssignAsync)
@@ -62,17 +64,51 @@ public static class CaseEndpoints
         CancellationToken cancellationToken) =>
         service.SubmitAsync(request, cancellationToken).ToApiResultAsync(StatusCodes.Status201Created);
 
-    private static Task<IResult> GetAsync(Guid caseId, CaseService service, CancellationToken cancellationToken) =>
-        service.GetAsync(caseId, cancellationToken).ToApiResultAsync();
+    private static async Task<IResult> GetAsync(
+        Guid caseId,
+        CaseService service,
+        CaseAccessScope scope,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.GetAsync(caseId, cancellationToken);
 
-    private static Task<IResult> GetByReferenceAsync(
+        if (result.IsFailure)
+        {
+            return result.ToApiResult();
+        }
+
+        var access = await scope.ResolveAsync(cancellationToken);
+
+        // 404, not 403: a key account manager must not learn that a case outside its clients exists.
+        return access.Allows(result.Value.CustomerId)
+            ? result.ToApiResult()
+            : Result<CaseResponse>.Fail(ErrorCodes.NotFound, $"Case {caseId} does not exist.").ToApiResult();
+    }
+
+    private static async Task<IResult> GetByReferenceAsync(
         string reference,
         CaseService service,
-        CancellationToken cancellationToken) =>
-        service.GetByReferenceAsync(reference, cancellationToken).ToApiResultAsync();
+        CaseAccessScope scope,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.GetByReferenceAsync(reference, cancellationToken);
+
+        if (result.IsFailure)
+        {
+            return result.ToApiResult();
+        }
+
+        var access = await scope.ResolveAsync(cancellationToken);
+
+        return access.Allows(result.Value.CustomerId)
+            ? result.ToApiResult()
+            : Result<CaseResponse>.Fail(
+                ErrorCodes.NotFound, $"Case '{reference}' does not exist.").ToApiResult();
+    }
 
     private static async Task<IResult> ListAsync(
         CaseService service,
+        CaseAccessScope scope,
         CancellationToken cancellationToken,
         [FromQuery] CaseStage? stage = null,
         [FromQuery] string? ownerAgentId = null,
@@ -81,8 +117,12 @@ public static class CaseEndpoints
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25)
     {
+        var access = await scope.ResolveAsync(cancellationToken);
+
         var result = await service.ListAsync(
-            new CaseQuery(stage, ownerAgentId, applicantId, open, page, pageSize),
+            new CaseQuery(
+                stage, ownerAgentId, applicantId, open, page, pageSize,
+                access.IsRestricted ? access.ClientCodes : null),
             cancellationToken);
 
         return Results.Ok(result);

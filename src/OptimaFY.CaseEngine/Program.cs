@@ -31,6 +31,12 @@ builder.Services.AddOptions<OptimumCoreOptions>()
 builder.Services.AddHttpClient<IAgentDirectoryClient, AgentDirectoryClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(10));
 
+// The KAM's client list lives in OptimumCore's client master; CaseEngine reads it per request and
+// fails closed, so an unreachable directory shows an account manager nothing rather than everything.
+builder.Services.AddHttpClient<IKamClientDirectory, KamClientDirectory>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5));
+
+builder.Services.AddScoped<CaseAccessScope>();
 builder.Services.AddScoped<CaseService>();
 
 // Which definition a client runs is a business fact, so it stays in this database; the definitions

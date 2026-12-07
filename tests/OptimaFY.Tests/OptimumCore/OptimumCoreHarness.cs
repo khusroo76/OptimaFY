@@ -76,6 +76,13 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<UserDirectory>();
         services.AddScoped<OrgUnitService>();
         services.AddScoped<CaseloadTracker>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientDirectory>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
         services.AddSingleton<IOptions<JwtOptions>>(Options.Create(new JwtOptions
         {
             Issuer = "optima-fy-optimum-core",
@@ -151,6 +158,45 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         }
 
         return units.ToArray();
+    }
+
+    /// <summary>Seeds a roster member directly: client tests need a KAM the client can point at.</summary>
+    public Task<Agent> SeedAgentAsync(
+        string employeeCode,
+        IEnumerable<string> roles,
+        string? fullName = null) => WriteAsync(async services =>
+    {
+        var db = services.GetRequiredService<OptimumCoreDbContext>();
+        var agent = Agent.Register(
+            employeeCode,
+            $"{employeeCode.ToLowerInvariant()}@optimafy.test",
+            fullName ?? $"User {employeeCode}",
+            "Riyadh",
+            roles,
+            Now);
+
+        db.Agents.Add(agent);
+        await db.SaveChangesAsync();
+
+        return agent;
+    });
+
+    /// <summary>Registers a client through the real service, so its validation runs.</summary>
+    public async Task<Client> CreateClientAsync(
+        string clientCode,
+        Guid? kamAgentId = null,
+        string? name = null)
+    {
+        var created = await WriteAsync(async services =>
+            await services.GetRequiredService<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>()
+                .CreateAsync(new OptimaFY.OptimumCore.Application.Clients.CreateClientRequest(
+                    clientCode, name ?? $"Client {clientCode}", "Riyadh, KSA", kamAgentId)));
+
+        Assert.True(created.IsSuccess, created.Error?.Message);
+
+        return await WriteAsync(async services => await services
+            .GetRequiredService<OptimumCoreDbContext>()
+            .Clients.SingleAsync(client => client.Id == created.Value.Id));
     }
 
     public ValueTask DisposeAsync() => _provider.DisposeAsync();

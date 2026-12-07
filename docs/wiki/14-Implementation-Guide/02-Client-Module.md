@@ -5,17 +5,18 @@
 >
 > Business flow: the client (IMS applicant) submits a request, OptimaFY opens a case file for it, a
 > validation agent takes ownership and starts the checks. That is this chapter, endpoint by endpoint.
-> The **client / agreement registry** from the BRD is not in this release — its planned contract is at
-> the bottom of the page.
+> The **client / agreement registry** now lives in OptimumCore — its contract is at the bottom of this
+> page and its screens are specified in
+> [09 · Client Management](09-Client-Management-Frontend).
 
 ## Routes at a glance
 
 | Method | Path | Policy | Used by |
 |---|---|---|---|
 | `POST` | `/api/cases` | `applicant` role (or `admin`) | IMS portal — submit a case |
-| `GET` | `/api/cases/{caseId}` | any authenticated user | every case screen |
-| `GET` | `/api/cases/by-reference/{reference}` | any authenticated user | "find my case" by reference number |
-| `GET` | `/api/cases` | `validation_agent` (or `admin`) | agent worklist, applicant history filters |
+| `GET` | `/api/cases/{caseId}` | any authenticated user (a KAM is scoped to its clients) | every case screen |
+| `GET` | `/api/cases/by-reference/{reference}` | any authenticated user (a KAM is scoped to its clients) | "find my case" by reference number |
+| `GET` | `/api/cases` | `validation_agent`, `admin` or `key_account_manager` (`policy.case-desk-read`) | agent worklist, applicant history filters, KAM dashboard |
 | `POST` | `/api/cases/{caseId}/assign` | `validation_agent` (or `admin`) | "assign to me / to an agent" |
 | `POST` | `/api/cases/{caseId}/activate` | `validation_agent` (or `admin`) | start the checks |
 | `POST` | `/api/cases/{caseId}/transitions/{trigger}` | any authenticated user (the actor rules decide) | every stage change |
@@ -196,7 +197,7 @@ UI on `stage` + `status`. The full matrix is in [API Reference](../04-API-Refere
 
 ## The worklist
 
-`GET /api/cases` — requires `validation_agent` (or `admin`).
+`GET /api/cases` — requires `policy.case-desk-read`: `validation_agent`, `admin`, or `key_account_manager`.
 
 | Parameter | Type | Effect |
 |---|---|---|
@@ -205,6 +206,12 @@ UI on `stage` + `status`. The full matrix is in [API Reference](../04-API-Refere
 | `applicantId` | string | One applicant's history |
 | `open` | bool | `true` = not `Finalised`/`HandedToQa`; `false` = only those two; omit for everything |
 | `page`, `pageSize` | int | Default `1` / `25`; **an out-of-range `pageSize` silently falls back to 25** |
+
+> **A key account manager is scoped by the server.** The list is filtered to the clients it owns
+> (`CaseFile.CustomerId` ∈ its client codes), and `GET /api/cases/{id}` answers **404** for a case
+> outside them. There is no `clientId` query parameter to pass — sending one changes nothing. The scope
+> is resolved per request from the client master in OptimumCore, and an unreachable directory shows a KAM
+> **nothing** rather than everything. A user who holds a desk role *and* the KAM role keeps the full view.
 
 Sorted by `lastTransitionAt` descending — newest activity first.
 
@@ -349,52 +356,67 @@ the case projection follows.
 
 ## Known gaps to design around
 
-- **No per-row ownership filter.** `GET /api/cases/{id}` requires only an authenticated user, so an
-  applicant token can read any case whose id it knows. Scope applicant screens by `applicantId` in the
-  UI and treat case ids as opaque.
-- **No applicant list endpoint.** `GET /api/cases` needs `validation_agent`, so the portal reaches a case
-  by `by-reference/{reference}` or from a link in a notification.
+- **Applicants are not row-scoped.** `GET /api/cases/{id}` requires only an authenticated user, so an
+  applicant token can read any case whose id it knows. Key account managers *are* scoped (see the
+  worklist note); applicants are not, so scope their screens by `applicantId` and treat case ids as
+  opaque.
+- **No applicant list endpoint.** `GET /api/cases` needs `policy.case-desk-read`, so the portal reaches a
+  case by `by-reference/{reference}` or from a link in a notification.
 - **No case-level document upload.** Attachments belong to insufficiencies — see
   [Validation](05-Validation).
 
-## Client and agreement registry — Planned — not implemented
+## Client and agreement registry — shipped in OptimumCore (5a)
 
-> **Planned — not implemented.** Target shape only; the tables, routes and permissions below do not exist
-> in this build. No route below resolves today — an attempt returns **404 from YARP** (the router has no
-> matching prefix). Keep the SPA's client screens behind a feature flag until this lands.
+The registry is no longer planned. It lives in OptimumCore under `/api/v1/core/clients`, and the case
+engine reads it only through internal routes. The screens are specified in
+[09 · Client Management](09-Client-Management-Frontend); the entity model, versioning lifecycle and
+security matrix are in [13 · OptimumCore](../13-OptimumCore#client-master-and-configuration).
 
-What exists instead: `customerId` is a free-text string on the case (`POST /api/cases/`), used only to pick
-the per-customer SLA profile in InsuffEngine. There is no client master data, no agreement and no
-validation of that string.
-
-Planned contract (Phase 2):
+| Route | Permission | Purpose |
+|---|---|---|
+| `GET` `/api/v1/core/clients?search=&kamAgentId=&status=&pageNumber=&pageSize=` | `clients.read` | paged client list for the picker and the dashboard |
+| `POST` `/api/v1/core/clients` | `clients.write` | register a client (code conformed and unique) |
+| `GET` / `PUT` `/api/v1/core/clients/{clientId}` | `clients.read` / `clients.write` | one client / edit its details |
+| `PATCH` `…/{clientId}/activate` · `/deactivate` | `clients.deactivate` | lifecycle, audited |
+| `PUT` `…/{clientId}/key-account-manager` | `clients.kam` | hand the client to another KAM |
+| `GET` `/api/v1/core/key-account-managers` | `clients.kam` | the owner picker (roster filtered by role) |
+| `GET` `…/{clientId}/configuration?includeHistory=` | `clients.read` | workflow + checks + timeline in one response |
+| `PUT` `…/{clientId}/caseflow` | `clients.caseflow` | adopt or migrate the workflow |
+| `POST` / `DELETE` `…/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` | adopt or retire a check |
+| `POST` `…/{clientId}/checks/{checkCode}/validate` | `checks.write` | validate submitted data against the client's copy |
 
 ```http
-POST /api/core/clients
+POST /api/v1/core/clients
 Authorization: Bearer eyJ...
 Content-Type: application/json
 
-{ "code": "CUST-9", "name": "Almarai", "industry": "FMCG", "agreementSignedAt": "2026-01-15" }
+{ "clientCode": "ACME", "clientNameEn": "Almarai", "clientAddressEn": "Riyadh", "kamAgentId": null }
 ```
 
 ```json
 {
   "success": true,
-  "status": { "code": 201, "description": "OK" },
-  "value": { "id": "…", "code": "CUST-9", "name": "Almarai", "isActive": true, "agreementCount": 0 }
+  "message": "Client ACME created.",
+  "data": {
+    "id": "9b2f…",
+    "clientCode": "ACME",
+    "clientNameEn": "Almarai",
+    "kamAgentId": null,
+    "kamName": null,
+    "status": "Active",
+    "checkCount": 0,
+    "caseflow": null,
+    "createdAt": "2026-12-07T09:15:00+00:00",
+    "updatedAt": null,
+    "deactivatedAt": null
+  },
+  "errors": null
 }
 ```
 
-| Planned route | Purpose |
-|---|---|
-| `GET /api/core/clients?search=&isActive=&page=&pageSize=` | paged client list for the client picker |
-| `GET /api/core/clients/{clientId}` | one client with its agreements |
-| `POST /api/core/clients` | register a client (unique `code`, like org-unit codes) |
-| `POST /api/core/clients/{clientId}/agreements` | attach an agreement (scope, validity window, SLA profile) |
-| `GET /api/core/clients/{clientId}/agreements` | the agreements the check catalogue is gated on |
-
-Until then: treat `customerId` as opaque, pass it through unchanged, and show the raw value where the BRD
-asks for a client name.
+`customerId` on `POST /api/cases/` is still a free-text string. It is now meaningful: it is the client
+code a key account manager is scoped by, and the key the internal caseflow read resolves. Pass the
+client's `clientCode` unchanged — do not send the client GUID.
 
 ## React notes
 

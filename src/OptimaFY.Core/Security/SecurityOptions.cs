@@ -48,12 +48,20 @@ public static class Roles
     public const string Integration = "integration";
     public const string Admin = "admin";
 
+    /// <summary>
+    /// The client-facing account owner. It is a <em>read-only</em> role: it may see the cases of the
+    /// clients it is assigned to and nothing else, and it drives no case transition. It must stay
+    /// mapped onto <c>CaseActor.KeyAccountManager</c>, because an unmapped slug falls through to
+    /// <c>CaseActor.System</c> in <see cref="CaseActorRoles.ToActor"/> - the highest-privilege actor.
+    /// </summary>
+    public const string KeyAccountManager = "key_account_manager";
+
     /// <summary>Machine credential; grants service-to-service endpoints only.</summary>
     public const string Internal = "internal";
 
     public static readonly string[] All =
     [
-        Applicant, ValidationAgent, ImtAgent, TeamLeader, Integration, Admin, Internal,
+        Applicant, ValidationAgent, ImtAgent, TeamLeader, Integration, Admin, KeyAccountManager, Internal,
     ];
 }
 
@@ -73,6 +81,13 @@ public static class Policies
 
     /// <summary>IMT agents, team leaders and admins: QA desk.</summary>
     public const string QualityAssurance = "policy.quality-assurance";
+
+    /// <summary>
+    /// The case list and detail read path: the validation desk plus the key account manager, who
+    /// reads the cases of its own clients. Scoping is applied in the endpoint, not here, because the
+    /// mapping lives in OptimumCore (<c>Client.KamAgentId</c>) and not in the token.
+    /// </summary>
+    public const string CaseDeskRead = "policy.case-desk-read";
 
     /// <summary>Admins only (catalogue and configuration management).</summary>
     public const string Administrator = "policy.administrator";
@@ -100,6 +115,10 @@ public static class CaseActorRoles
         if (set.Contains(Roles.Integration)) return CaseActor.Integration;
         if (set.Contains(Roles.Applicant)) return CaseActor.Applicant;
 
+        // Must come before the fallback: without this branch a KAM token would resolve to
+        // CaseActor.System, which outranks every desk actor in the transition matrix.
+        if (set.Contains(Roles.KeyAccountManager)) return CaseActor.KeyAccountManager;
+
         return CaseActor.System;
     }
 
@@ -111,10 +130,18 @@ public static class CaseActorRoles
         CaseActor.TeamLeader => Roles.TeamLeader,
         CaseActor.Integration => Roles.Integration,
         CaseActor.Admin => Roles.Admin,
+        CaseActor.KeyAccountManager => Roles.KeyAccountManager,
         _ => Roles.Internal,
     };
 
+    /// <summary>
+    /// The desk: actors that are assigned cases and drive them. The key account manager is
+    /// deliberately absent - it observes and must never be an assignment target.
+    /// </summary>
     public static bool IsStaff(CaseActor actor) =>
         actor is CaseActor.ValidationAgent or CaseActor.ImtAgent or CaseActor.TeamLeader
             or CaseActor.Integration or CaseActor.Admin;
+
+    /// <summary>Read-only observers: they may see a case but drive no transition.</summary>
+    public static bool IsObserver(CaseActor actor) => actor is CaseActor.KeyAccountManager;
 }

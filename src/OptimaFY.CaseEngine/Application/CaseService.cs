@@ -160,6 +160,15 @@ public sealed partial class CaseService
             cases = cases.Where(file => file.ApplicantId == query.ApplicantId);
         }
 
+        // The key account manager's view: only the clients it owns. An empty set matches nothing, which
+        // is the intended "see nothing" answer - never "see everything".
+        if (query.ClientCodes is not null)
+        {
+            var codes = query.ClientCodes;
+
+            cases = cases.Where(file => file.CustomerId != null && codes.Contains(file.CustomerId));
+        }
+
         if (query.Open == true)
         {
             cases = cases.Where(file => file.Stage != CaseStage.Finalised && file.Stage != CaseStage.HandedToQa);
