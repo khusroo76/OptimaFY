@@ -1,32 +1,46 @@
-# 03 · Check Creation — the three parallel checks
+# 03 · Check Creation — the N parallel checks, keyed by check code
 
 > **Engine:** `OptimaFY.SpokeEngine` · **Gateway prefix:** `/api/spokes` · **Direct host (internal):**
 > `http://127.0.0.1:5082` · **Swagger:** `/swagger`
 >
-> Business flow: activating a case **creates** the three checks — **Education**, **Employment**,
-> **Certification** — and from then on the agent drives each one through four stages: data validation
-> (MRL gap / MRL met), insufficiency (applicant fixes), verification (the external provider), completed
-> (terminal result). There is no "create a check" endpoint: creation is the `Activate` transition on the
-> case ([chapter 02](02-Client-Module)), and the catalogue those three checks come from is fixed in code
-> (the configurable catalogue is planned — see the last section).
+> Business flow: activating a case **creates its checks** — whatever the client's package contains, 1..N of
+> them, and two of them may belong to the same family. From then on the agent drives each one through four
+> stages: data validation (MRL gap / MRL met), insufficiency (applicant fixes), verification (the external
+> provider), completed (terminal result). There is no "create a check" endpoint: creation is the `Activate`
+> transition on the case ([chapter 02](02-Client-Module)), and the checks come from the client's package or
+> its adopted checks, which is [chapter 10](10-Packages-and-Check-Intake)'s subject.
+>
+> **The identity of a check is its `checkCode`** (`DEGREE_ATTESTATION`, `SALARY`, …), not a fixed enum.
+> `family` (`Education`, `Employment`, `Certification`, or any value a client invents) is reporting metadata
+> only. Routes keyed by the old `{spoke}` value still resolve as aliases — see the note under the table.
 
 ## Routes
 
 | Method | Path | Policy | For |
 |---|---|---|---|
 | `GET` | `/api/spokes/case/{caseId}` | any authenticated user | the check panel on the case screen |
-| `POST` | `/api/spokes/{caseId}/{spoke}/mlr-gap` | `validation_agent` | record a minimum-requirement-level gap |
-| `POST` | `/api/spokes/{caseId}/{spoke}/mlr-met` | `validation_agent` | the documents meet the MRL |
-| `POST` | `/api/spokes/{caseId}/{spoke}/corrections` | `validation_agent` | the applicant supplied fixes; back to validation |
-| `POST` | `/api/spokes/{caseId}/{spoke}/verify` | `internal` key | **services only** — provider verification |
-| `POST` | `/api/spokes/{caseId}/{spoke}/complete` | `internal` key | **services only** — terminal result |
+| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/mlr-gap` | `validation_agent` | record a minimum-requirement-level gap |
+| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/mlr-met` | `validation_agent` | the documents meet the MRL |
+| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/corrections` | `validation_agent` | the applicant supplied fixes; back to validation |
+| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/verify` | `internal` key | **services only** — provider verification |
+| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/complete` | `internal` key | **services only** — terminal result |
 
-`{spoke}` is the enum member: `Education`, `Employment` or `Certification` (case-sensitive in a URL is
-usually tolerated, but send it exactly as shown).
+`{checkCode}` is the code the case was pinned to — the one in `case.checks[].checkCode` and in
+`configurationCheckCodes[]`. Send it exactly as it appears; matching is case-insensitive but the panel keys on
+the string it received.
+
+**Legacy aliases.** `/api/spokes/{caseId}/{spoke}/…` still answers, where `{spoke}` is `Education`,
+`Employment` or `Certification`. Every alias is resolved to one check code (`Education` → `EDUCATION`, and so
+on) and nothing more, so it only works for a case that actually runs that check. New code should use the
+`checks/{checkCode}` form: a case may run two checks of the same family, and a family is not an identity.
+
+`{spoke}` (legacy alias only) is `Education`, `Employment` or `Certification`; the `checks/{checkCode}` routes
+take the code instead and are the form to build against.
 
 ## Read the panel
 
-`GET /api/spokes/case/{caseId}` returns a **bare array** (no envelope, no paging):
+`GET /api/spokes/case/{caseId}` returns a **bare array** (no envelope, no paging), one row per check the case
+runs — as many rows as the package holds:
 
 ```http
 GET /api/spokes/case/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
@@ -38,7 +52,8 @@ Authorization: Bearer eyJ...
   {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Education",
+    "checkCode": "DEGREE_ATTESTATION",
+    "family": "Education",
     "stage": "Verification",
     "status": "VerificationInProgress",
     "result": "None",
@@ -51,7 +66,8 @@ Authorization: Bearer eyJ...
   {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Employment",
+    "checkCode": "EMPLOYMENT_LETTER",
+    "family": "Employment",
     "stage": "Insufficiency",
     "status": "ApplicantFixes",
     "result": "None",
@@ -64,7 +80,8 @@ Authorization: Bearer eyJ...
   {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Certification",
+    "checkCode": "SALARY",
+    "family": "Employment",
     "stage": "Completed",
     "status": "VerificationComplete",
     "result": "Positive",
@@ -77,7 +94,8 @@ Authorization: Bearer eyJ...
 ]
 ```
 
-An empty array means the case has not been activated yet — render "checks not started", not an error.
+Two rows share the family `Employment` above, which is exactly why the panel is keyed by `checkCode` and not by
+family. An empty array means the case has not been activated yet — render "checks not started", not an error.
 
 ### Enums you will render
 
@@ -102,7 +120,7 @@ is the field that tells you a check is terminal — the case engine uses exactly
 ## Record an MRL gap
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/Employment/mlr-gap
+POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/mlr-gap
 Authorization: Bearer eyJ...
 Content-Type: application/json
 ```
@@ -118,7 +136,8 @@ Content-Type: application/json
   "value": {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Employment",
+    "checkCode": "EMPLOYMENT_LETTER",
+    "family": "Employment",
     "stage": "Insufficiency",
     "status": "ApplicantFixes",
     "result": "None",
@@ -138,14 +157,14 @@ write it for them.
 | HTTP | `status.description` |
 |---|---|
 | 400 | `validation_failed` with field `reason` — `An MRL gap reason is required.` |
-| 404 | `not_found: The 'Employment' check for case {caseId} has not been started.` — the case is not activated |
-| 409 | `result_immutable: The 'Employment' check is already complete; its result cannot change.` — any action that does not apply to its stage uses this code and message |
-| 422 | `validation_failed` — `{spoke}` is not `Education`, `Employment` or `Certification` |
+| 404 | `not_found: The 'EMPLOYMENT_LETTER' check for case {caseId} has not been started.` — the case is not activated, or it does not run that check |
+| 409 | `result_immutable: The 'EMPLOYMENT_LETTER' check is already complete; its result cannot change.` — any action that does not apply to its stage uses this code and message |
+| 400 | *(route binding)* the legacy `{spoke}` value is not `Education`, `Employment` or `Certification` — the request never reaches the handler |
 
 ## Record the MRL as met
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/Education/mlr-met
+POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/DEGREE_ATTESTATION/mlr-met
 Authorization: Bearer eyJ...
 ```
 
@@ -158,7 +177,8 @@ No body. Response — 200 with the check, now in `Verification`:
   "value": {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Education",
+    "checkCode": "DEGREE_ATTESTATION",
+    "family": "Education",
     "stage": "Verification",
     "status": "VerificationInProgress",
     "result": "None",
@@ -179,7 +199,7 @@ panel or the case rather than expecting the response to be terminal. Codes: `404
 ## Applicant supplied the fixes
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/Employment/corrections
+POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/corrections
 Authorization: Bearer eyJ...
 ```
 
@@ -196,7 +216,7 @@ Both require the `internal` scheme (`X-Internal-Api-Key` + the `internal` role c
 call them; they are listed so a front-end developer recognises them in the Swagger page and does not try.
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/Certification/complete
+POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/SALARY/complete
 X-Internal-Api-Key: <InternalAuth:ApiKey>
 Content-Type: application/json
 
@@ -210,7 +230,8 @@ Content-Type: application/json
   "value": {
     "caseId": "5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d",
     "referenceNumber": "PSV-2026-000148",
-    "spoke": "Certification",
+    "checkCode": "SALARY",
+    "family": "Employment",
     "stage": "Completed",
     "status": "VerificationComplete",
     "result": "Positive",
@@ -225,8 +246,8 @@ Content-Type: application/json
 
 | Route | Body | Effect |
 |---|---|---|
-| `POST /api/spokes/{caseId}/{spoke}/verify` | — | asks the provider (simulated in this release) for a result; stays `VerificationInProgress`, same response shape |
-| `POST /api/spokes/{caseId}/{spoke}/complete` | `{ "result": "Positive" }` | terminal result: `stage: Completed`, `status: VerificationComplete`, `completedAt` set |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/verify` | — | asks the provider (simulated in this release) for a result; stays `VerificationInProgress`, same response shape |
+| `POST /api/spokes/{caseId}/checks/{checkCode}/complete` | `{ "result": "Positive" }` | terminal result: `stage: Completed`, `status: VerificationComplete`, `completedAt` set |
 
 `result` accepts `Positive`, `Negative`, `Utv`. `None` is rejected:
 
@@ -240,74 +261,61 @@ Content-Type: application/json
 }
 ```
 
-## How the case reflects a spoke change
+## How the case reflects a check change
 
-Every spoke mutation commits the status change **and** its `fy.spoke.events` row in one transaction;
-CaseEngine consumes the event and updates its `spokeChecks` projection. Two consequences for the UI:
+Every check mutation commits the status change **and** its `fy.spoke.events` row in one transaction; CaseEngine
+consumes the event and updates its `checks[]` projection. The published event type names did not change
+(`case.checks-started`, `case.spoke-updated`, `spoke.*`) — only their payloads gained `checkCode`/`family`.
+Two consequences for the UI:
 
-- The case response may lag the spoke response by a moment (one event hop). After an MRL action, update
-  the spoke panel from the response you got, and refetch the case on the next poll.
-- `case.spokeChecks[]` and `GET /api/spokes/case/{id}` must agree. If they disagree for more than a few
+- The case response may lag the check response by a moment (one event hop). After an MRL action, update
+  the check panel from the response you got, and refetch the case on the next poll.
+- `case.checks[]` and `GET /api/spokes/case/{id}` must agree. If they disagree for more than a few
   seconds while the bus is in-memory (`Kafka:Enabled=false`), the consumer is not running — see
   [Operations](../08-Operations).
 
-## Check catalogue — Planned — not implemented
+## Where the checks come from
 
-> **Planned — not implemented.** Target shape only; there is no catalogue table, no `CheckInstance` and no
-> route below in this build. No route below resolves today — an attempt returns **404 from YARP**. The three
-> checks are created by `CaseFile.Activate()` from a hard-coded list, which is why the panel always has
-> exactly three columns.
+The catalogue this chapter used to call *planned* has shipped. The chain, in order:
 
-Planned contract (Phase 3): a catalogue per client agreement, and case creation instantiating the checks
-that agreement selects instead of the fixed three.
+| Layer | What it is | Chapter |
+|---|---|---|
+| `check-definitions` | the platform's check catalogue: code, family, version, evidence schema | [09](09-Client-Management-Frontend) |
+| client adoption | the frozen copy the client actually runs (`ClientCheckDefinitions`) | [09](09-Client-Management-Frontend) |
+| `check-packages` / client packages | the priced unit naming 1..N checks; optional members carry their own cost | [10](10-Packages-and-Check-Intake) |
+| `POST /api/cases/intake` | the applicant's submission that resolves the package, validates the documents and creates the checks | [10](10-Packages-and-Check-Intake) |
 
-```http
-GET /api/core/check-catalogue?clientId=CUST-9
-Authorization: Bearer eyJ...
-```
-
-```json
-[
-  {
-    "code": "EDU",
-    "name": "Education verification",
-    "spoke": "Education",
-    "isRequired": true,
-    "slaProfileCode": "EDU-5D"
-  },
-  {
-    "code": "EMP",
-    "name": "Employment verification",
-    "spoke": "Employment",
-    "isRequired": true,
-    "slaProfileCode": "EMP-7D"
-  }
-]
-```
-
-| Planned route | Purpose |
-|---|---|
-| `GET /api/core/check-catalogue?clientId=` | the checks an agreement selects, for the activation preview |
-| `POST /api/core/check-catalogue/checks` | add a catalogue entry (code, spoke, SLA profile, required flag) |
-| `POST /api/cases/{caseId}/checks` | add a check to a running case from the catalogue (today: impossible) |
-
-Until then the panel is always the same three spokes; do not build a "choose the checks" step.
+What the panel can and cannot do in this build: it lists **whatever the case was dispatched with** — as many
+rows as the package holds. There is no "add a check to a running case" route, and nothing edits a check's
+schema under a running case (a change is a new catalogue version plus an explicit migration). A case created
+by the legacy `POST /api/cases/` with no client still runs `PlatformCheckCatalog.Defaults` — the same three
+checks as before — which is why an unpinned case produces the familiar three columns.
 
 ## Error cases
 
 | HTTP | Code | When |
 |---|---|---|
 | 400 | `validation_failed` | `mlr-gap` with an empty `reason` (field `reason`), or `complete` with `None` (field `result`) |
-| 404 | `not_found` | The case has no check for that `{spoke}` (case not activated yet) |
+| 404 | `not_found` | The case has no check for that `{checkCode}` (case not activated, or it does not run that check) |
 | 409 | `result_immutable` | The check is already complete, or the action does not apply to its stage |
 | 403 | *(no body)* | A non-agent token calling an agent route, or a browser calling an `internal` route |
-| 422 | `validation_failed` | A `{spoke}` value that is not an enum member |
+| 400 | — | A legacy `{spoke}` value that is not `Education`, `Employment` or `Certification` (route binding: the request never reaches the handler) |
 
 ## React notes
 
-1. **Render three columns, not a list.** The contract always holds one row per spoke once checks have
-   started (`Education`, `Employment`, `Certification`); map by `spoke`, do not index into the array.
+1. **Render one card per check, keyed by `checkCode`.** The array holds one row per check the case runs, which
+   is as many as the client's package names — two of them may share a `family`. Map by `checkCode`, group by
+   `family` only as a visual nicety, and never index into the array.
 2. **The agent's next action is a function of `stage`:**
+   - `DataValidation` → "Record MRL gap" (with reason) or "MRL met"
+   - `Insufficiency` → "Corrections received" (after the applicant's upload)
+   - `Verification` → read-only, show a spinner and `attempt`
+   - `Completed` → read-only, show the `result` chip and `completedAt`
+3. **Do not invent a result in the browser.** `result` is written by the provider path, never by an agent
+   endpoint, so an agent UI only ever displays it.
+4. **`mlrGapReason` is the applicant's message.** Show it verbatim in the applicant portal and in the
+   agent's tooltip; it is what the notification copies.
+
    - `DataValidation` → "Record MRL gap" (with reason) or "MRL met"
    - `Insufficiency` → "Corrections received" (after the applicant's upload)
    - `Verification` → read-only, show a spinner and `attempt`

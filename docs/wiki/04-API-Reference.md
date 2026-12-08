@@ -1315,8 +1315,12 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `PUT` | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
 | `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
 | `POST` | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
-| `POST` | `/api/v1/core/clients/{clientId}/packages` | `checks.write` |
-| `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/packages/quote` · `/packages` | `clients.read` · `checks.write` |
+| `GET` | `/api/v1/core/clients/{clientId}/packages` | `clients.read` |
+| `POST` | `/api/v1/core/clients/{clientId}/packages` | `packages.write` (authors a client-owned package) |
+| `POST` | `/api/v1/core/clients/{clientId}/packages/adopt` | `packages.write` (copies a catalogue package + its checks) |
+| `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/packages/{packageId}` | `packages.write` |
+| `POST` | `/api/v1/core/clients/{clientId}/packages/quote` | `clients.read` |
+| `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/packages/{packageId}/prices/{currencyCode}` | `prices.write` |
 | `GET` · `POST` | `/api/v1/core/clients/{clientId}/check-keywords` | `clients.read` · `checks.write` |
 | `DELETE` | `/api/v1/core/clients/{clientId}/check-keywords/{keyword}` | `checks.write` |
 | `GET` · `POST` | `/api/v1/core/workflow-definitions` | `workflows.read` · `workflows.write` |
@@ -1331,6 +1335,17 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `POST` | `/api/v1/core/workflow-definitions/{definitionId}/retire` | `workflows.write` |
 | `POST` | `/api/v1/core/check-definitions/{id}/retire` | `checks.write` |
 | `POST` | `/api/v1/core/check-packages/{id}/retire` | `checks.write` |
+| `GET` | `/api/v1/core/clients/{clientId}/onboarding` · `…/history` · `…/publication` | `clients.read` |
+| `POST` | `/api/v1/core/clients/{clientId}/onboarding/submit` | `clients.onboarding.submit` |
+| `POST` | `/api/v1/core/clients/{clientId}/onboarding/approve` · `/reject` | `clients.review` |
+| `GET` | `/api/v1/core/clients/{clientId}/onboarding/review` | `clients.review` |
+| `POST` | `/api/v1/core/clients/{clientId}/onboarding/publish` | `clients.publish` |
+| `GET` | `/api/v1/core/clients/{clientId}/audit?action=&entityType=&pageNumber=&pageSize=` | `clientaudit.read` |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/personal-data` | `clients.read` · `personaldata.write` |
+| `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/personal-data/{fieldId}` | `personaldata.write` |
+| `GET` · `POST` | `/api/v1/core/lookups/countries` · `/lookups/currencies` | `lookups.read` · `lookups.write` |
+| `PUT` · `PATCH …/active` | `/api/v1/core/lookups/{countries\|currencies}/{code}` | `lookups.write` |
+| `GET` | `/api/v1/core/reports/onboarding` | `clients.reports.read` |
 
 All three catalogues are **append-only**: a version is published, never edited, and a client's copy of it is
 frozen at adoption. `updateAvailable` is derived on every read, not stored.
@@ -1358,9 +1373,23 @@ Publishing it answers its own gates: **400 `package_has_no_checks`**, **400 `dup
 **400 `optional_check_needs_price`** (an optional member must carry its own cost, D4), and **400
 `check_package_invalid`** when the body names a check the catalogue does not have. A member with no published
 version — or a retired one — is **409 `check_not_published`**. Retiring a package answers **409
-`check_package_in_use`** while an in-flight case still runs one of its checks. Adopting a package
-(`POST /clients/{id}/packages`) copies the package **and adopts every member check**, so one call configures a
-client end to end; the quote (`POST /clients/{id}/packages/quote`) is `price + Σ(selected optional unitCost)`.
+`check_package_in_use`** while an in-flight case still runs one of its checks. **Authoring** and **adopting**
+are separate routes on purpose: `POST /clients/{id}/packages` writes a new client-owned package (its members
+must be checks the client already adopted), while `POST /clients/{id}/packages/adopt` copies a catalogue
+package **and adopts every member check**, so one call configures a client end to end. The quote
+(`POST /clients/{id}/packages/quote { selectedOptionalChecks }`) is `price + Σ(selected optional unitCost)`,
+and prices are one row per currency (`PUT …/packages/{packageId}/prices/{currencyCode}`) — nothing converts.
+
+**Onboarding is a ladder, not a flag.** `onboardingStatus` runs `Draft → Submitted → Approved|Rejected →
+Published`; every decision records the `configurationVersion` it was taken on, and any configuration write
+bumps that version and drops the record back to `Draft`. `GET …/onboarding/review` returns what a publication
+would release **and** the `blockingIssues[]` that stop it (`client-inactive`, `country`, `caseflow`,
+`checks`, `packages`, `package-price`, `personal-data`), using the same validation as `publish` — which refuses
+with **409 `client_publish_blocked`** while any blocker stands and **409 `client_onboarding_state_invalid`**
+when the record is not `Approved`. Publishing writes an immutable `CoreClientPublications` row
+(`snapshotJson`, SHA-256 `fingerprint`, per-client `publicationNumber`); a client that was never published
+answers **409 `client_not_published`** on the publication read. The full contract is
+[11 · Client Onboarding](14-Implementation-Guide/11-Client-Onboarding).
 
 **Keywords are client-scoped** (D5): `POST /clients/{id}/check-keywords { checkCode, keyword, language }` is
 **409 `check_not_configured_for_client`** when the client has not adopted that check and **409

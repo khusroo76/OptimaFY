@@ -133,7 +133,7 @@ Bare `PagedResponse` (no envelope), newest activity first:
 
 Then, for the row the agent opens, `GET /api/cases/{caseId}` (full `CaseResponse`), then
 `GET /api/sla/{caseId}` for the rings and `GET /api/notifications/case/{caseId}` for the message history.
-Those three are the only calls the detail pane needs — the spoke panel comes from `case.spokeChecks` or
+Those three are the only calls the detail pane needs — the check panel comes from `case.checks` or
 `GET /api/spokes/case/{caseId}`.
 
 ## Recipe 2 — the badge counts: insufficiencies in one call
@@ -248,9 +248,12 @@ by `openCaseload` instead.
 | Role catalogue drift | `GET /api/core/roles/` |
 | Organisation tree health | `GET /api/core/org-units?includeInactive=true&pageSize=50` |
 | SLA pressure | `GET /api/insufficiencies?open=true&pageSize=20` → `totals.byBand` |
+| Onboarding pipeline (`clients.reports.read`) | `GET /api/v1/core/reports/onboarding` → `draft`, `awaitingReview`, `liveWithUnpublishedChanges` |
 
-All four are permission-gated (`audit.read`, `roles.read`, `org.read`, plus any staff token for the
-insufficiency worklist), so the tiles must be built from the `permission` claims, not from `roles`.
+All of them are permission-gated (`audit.read`, `roles.read`, `org.read`, any staff token for the
+insufficiency worklist, `clients.reports.read` for the onboarding tile), so the tiles must be built from the
+`permission` claims, not from `roles`. The onboarding counters are described endpoint by endpoint in
+[11 · Client Onboarding](11-Client-Onboarding).
 
 ## Recipe 6 — applicant: "my application"
 

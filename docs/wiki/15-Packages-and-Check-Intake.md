@@ -205,6 +205,9 @@ A resolve that fails closed is a refusal to start the case — never a case that
 
 ## See also
 
+* [10 · Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) — the front-end
+  contract for the catalogue, the client packages, the prices, the keywords and the pinned intake, endpoint
+  by endpoint with its request and response strings.
 * [Case lifecycle](03-Case-Lifecycle) — the stage machine each check still walks.
 * [API reference](04-API-Reference) — the new package, keyword, resolve and intake routes and payloads.
 * [Messaging and outbox](05-Messaging-and-Outbox) — the frozen event type names, the inbox/outbox pattern and

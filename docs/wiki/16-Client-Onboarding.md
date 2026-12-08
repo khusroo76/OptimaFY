@@ -162,3 +162,21 @@ added without a description.
   "price timeline" screen.
 - **No notification on a decision.** The history row is written; who is told about it is the notification
   engine's job and is not wired yet.
+- **A client's country cannot be set through the API.** `Client.CountryCode` exists, `Client.SetCountry`
+  exists, and `country` is one of the publish blockers — but no route writes it: `POST`/`PUT
+  /api/v1/core/clients` neither accept nor return it. A client created through the SPA therefore cannot clear
+  the `country` blocker, so `publish` refuses it until the row is seeded out of band. The fix is one route
+  (`PUT /api/v1/core/clients/{id}/country { countryCode }`) over the method that already exists.
+- **Publication does not gate the intake.** `publish` is the last rung and `client_not_published` exists, but
+  `ClientReadiness` (`client-inactive` / `caseflow` / `checks`) never consults the release, so a case can start
+  for an unpublished-but-ready client. Closing it means adding a `published` term to readiness once every
+  active client has been published once.
+
+## See also
+
+* [11 · Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) — the front-end contract for the
+  ladder, the review screen, the release view, personal data and the two masters, endpoint by endpoint.
+* [10 · Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) — the packages and
+  per-currency prices a release covers, and the intake a released client receives.
+* [09 · Client Management](14-Implementation-Guide/09-Client-Management-Frontend) — the client master,
+  workflow binding and check adoption the ladder reviews.

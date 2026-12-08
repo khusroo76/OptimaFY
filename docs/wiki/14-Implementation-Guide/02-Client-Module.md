@@ -13,14 +13,15 @@
 
 | Method | Path | Policy | Used by |
 |---|---|---|---|
-| `POST` | `/api/cases` | `applicant` role (or `admin`) | IMS portal — submit a case |
+| `POST` | `/api/cases` | `applicant` role (or `admin`) | IMS portal — submit a case (legacy, unpinned) |
+| `POST` | `/api/cases/intake` | `applicant` role (or `admin`) | IMS portal — the **pinned** intake: client + package + 1..N checks ([chapter 10](10-Packages-and-Check-Intake)) |
 | `GET` | `/api/cases/{caseId}` | any authenticated user (a KAM is scoped to its clients) | every case screen |
 | `GET` | `/api/cases/by-reference/{reference}` | any authenticated user (a KAM is scoped to its clients) | "find my case" by reference number |
 | `GET` | `/api/cases` | `validation_agent`, `admin` or `key_account_manager` (`policy.case-desk-read`) | agent worklist, applicant history filters, KAM dashboard |
 | `POST` | `/api/cases/{caseId}/assign` | `validation_agent` (or `admin`) | "assign to me / to an agent" |
 | `POST` | `/api/cases/{caseId}/activate` | `validation_agent` (or `admin`) | start the checks |
 | `POST` | `/api/cases/{caseId}/transitions/{trigger}` | any authenticated user (the actor rules decide) | every stage change |
-| `POST` | `/internal/cases/{caseId}/spokes/{spoke}/result` | `internal` key | **services only** — never call it from the browser |
+| `POST` | `/internal/cases/{caseId}/checks/{checkCode}/result` | `internal` key | **services only** — never call it from the browser (`/spokes/{spoke}/result` is the legacy alias) |
 
 ## Submit a case
 
@@ -55,6 +56,12 @@ Content-Type: application/json
 Submitting twice creates two cases: the endpoint is not idempotent, so disable the button after the first
 click.
 
+> **Which submit should the portal call?** `POST /api/cases/intake`
+> ([chapter 10](10-Packages-and-Check-Intake)): it names the client and the package, carries one document per
+> check, validates every value against that check's frozen schema and pins the versions the case started
+> under. `POST /api/cases/` above stays for callers that predate packages — a case it creates is **unpinned**
+> and runs the platform's default checks.
+
 ```json
 {
   "success": true,
@@ -79,14 +86,15 @@ click.
     "closedAt": null,
     "insufficiencyReason": null,
     "customerId": "CUST-9",
-    "spokeChecks": [],
+    "checks": [],
     "applicantPhone": "+966500000000"
   }
 }
 ```
 
 With `Assignment:AutoAssign=true` (the default) the same call already returns `stage: "InProgress"`,
-`status: "ParallelChecksRunning"`, an `ownerAgentId` and three `spokeChecks` — do not assume `Submitted`.
+`status: "ParallelChecksRunning"`, an `ownerAgentId` and one `checks[]` row per check — do not assume
+`Submitted`.
 
 | Outcome | Meaning |
 |---|---|
@@ -133,9 +141,10 @@ Authorization: Bearer eyJ...
     "closedAt": null,
     "insufficiencyReason": null,
     "customerId": "CUST-9",
-    "spokeChecks": [
+    "checks": [
       {
-        "spoke": "Education",
+        "checkCode": "DEGREE_ATTESTATION",
+        "family": "Education",
         "stage": "DataValidation",
         "status": "MlrMet",
         "result": "None",
@@ -144,7 +153,8 @@ Authorization: Bearer eyJ...
         "completedAt": null
       },
       {
-        "spoke": "Employment",
+        "checkCode": "EMPLOYMENT_LETTER",
+        "family": "Employment",
         "stage": "DataValidation",
         "status": "MlrMet",
         "result": "None",
@@ -153,7 +163,8 @@ Authorization: Bearer eyJ...
         "completedAt": null
       },
       {
-        "spoke": "Certification",
+        "checkCode": "SALARY",
+        "family": "Employment",
         "stage": "DataValidation",
         "status": "MlrMet",
         "result": "None",
@@ -166,9 +177,21 @@ Authorization: Bearer eyJ...
 }
 ```
 
-`spokeChecks` is a **projection**: the case carries the last event it saw from each spoke, so the case
-screen can render the three chips without calling SpokeEngine. The authoritative spoke detail (attempts,
-MRL notes, verification references) is on the [Check Creation](03-Check-Creation) page.
+`checks` is a **projection**: the case carries the last event it saw for each check, so the case screen can
+render the chips without calling SpokeEngine. It holds one row per check the case was dispatched with — as
+many as the client's package names, so never assume three and never map by `family`. The authoritative check
+detail (attempts, MRL notes, verification references) is on the [Check Creation](03-Check-Creation) page.
+
+### The pinning fields
+
+A case also reports what it started under, so a screen can explain a case after the client's configuration
+moved on:
+
+| Field | Meaning |
+|---|---|
+| `configurationDefinitionId`, `configurationVersion`, `configurationFingerprint` | the workflow the case runs, and the exact bytes it was pinned to |
+| `configurationCheckCodes` | the check codes it was dispatched with |
+| `packageCode`, `packageVersion`, `packagePrice`, `packageCurrency`, `quoteTotal` | the package that priced it — `null` on a case created by the legacy `POST /api/cases/` |
 
 404 is `not_found` ("Case … does not exist") for both read shapes.
 
@@ -245,7 +268,7 @@ Bare `PagedResponse`, no envelope:
 }
 ```
 
-List rows carry **no** `spokeChecks` and no `insufficiencyReason` — fetch the case for the detail pane.
+List rows carry **no** `checks` and no `insufficiencyReason` — fetch the case for the detail pane.
 `totalPages` and `hasNext` are computed: build the pager from them instead of dividing `totalCount`.
 
 ## Assign and activate
@@ -275,7 +298,7 @@ Assignment does **not** change the stage. If the case is `Submitted`, activate i
 
 ### `POST /api/cases/{caseId}/activate` (`validation_agent`)
 
-No body. Starts the three parallel checks and moves `Submitted` → `InProgress`
+No body. Starts the case's checks (1..N, as the client's package names) and moves `Submitted` → `InProgress`
 (`status: "ParallelChecksRunning"`).
 
 ```http
@@ -284,7 +307,7 @@ Authorization: Bearer eyJ...
 ```
 
 Response — 200 with the full `CaseResponse` (shape as in [Read a case](#read-a-case)): `stage: "InProgress"`,
-`status: "ParallelChecksRunning"`, `activatedAt`/`checksStartedAt` set and three `spokeChecks` entries at
+`status: "ParallelChecksRunning"`, `activatedAt`/`checksStartedAt` set and one `checks[]` entry per check at
 `stage: "DataValidation"`. That response is exactly what [Check Creation](03-Check-Creation) renders.
 
 | Outcome | `status.description` |
@@ -326,8 +349,9 @@ no-op.
 Rules the UI must respect (the server enforces all of them):
 
 - `admin` may perform any of the eight; everyone else only the rows listed.
-- `MarkSufficient`/`Finalise` need every spoke check terminal, otherwise `checks_not_started` /
-  `checks_not_terminal` (422). Check `spokeChecks.every(c => c.completedAt)` before enabling the button.
+- `MarkSufficient`/`Finalise` need every check terminal, otherwise `checks_not_started` /
+  `checks_not_terminal` (422). Check `checks.every(c => c.completedAt)` before enabling the button — whatever
+  the number of checks.
 - A terminal case (`Finalised`, `HandedToQa`) answers `invalid_case_transition` for everything, and
   `case_read_only` on edits. Render it read-only.
 
@@ -349,8 +373,9 @@ Rules the UI must respect (the server enforces all of them):
 
 ## Not for the browser
 
-`POST /internal/cases/{caseId}/spokes/{spoke}/result` exists so a spoke can report a terminal result. It
-requires the `internal` scheme (`X-Internal-Api-Key` **and** the `internal` role claim), so a browser
+`POST /internal/cases/{caseId}/checks/{checkCode}/result` exists so a check can report a terminal result
+(`/internal/cases/{caseId}/spokes/{spoke}/result` is the legacy alias and maps the spoke onto a check code).
+It requires the `internal` scheme (`X-Internal-Api-Key` **and** the `internal` role claim), so a browser
 cannot call it and must not try. Agents mark results through the [Check Creation](03-Check-Creation) page;
 the case projection follows.
 

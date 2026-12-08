@@ -11,7 +11,7 @@
 > **Source of truth.** Each host publishes OpenAPI at `/swagger` (and `/swagger/v1/swagger.json`). When
 > this guide and Swagger disagree, Swagger wins — and the page needs fixing, so raise it.
 
-## The nine chapters
+## The eleven chapters
 
 | # | Business step | Engines | Chapter |
 |---|---|---|---|
@@ -24,13 +24,20 @@
 | 07 | The two clocks and their bands | CaseSlaEngine | [Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
 | 08 | What the applicant is told (messages and templates) | NotificationEngine | [Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
 | 09 | Client master, workflow binding, check adoption, design catalogues | OptimumCore | [Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
+| 10 | Packages, per-currency prices, keywords, and the pinned intake | OptimumCore + CaseEngine | [Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
+| 11 | The onboarding ladder that releases a client's configuration | OptimumCore | [Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
 
-Chapter [03](14-Implementation-Guide/03-Check-Creation) still starts with a **Planned — not implemented**
-block for the *configurable* check catalogue. That gap is now narrow: the catalogue itself
-(`/api/v1/core/check-definitions`) and per-client adoption ship, and what remains is the spoke-side
-consumption of an adopted check. The registry's planned block in
-[02](14-Implementation-Guide/02-Client-Module) has been retired — the client master is live under
-`/api/v1/core/clients`, and [09](14-Implementation-Guide/09-Client-Management-Frontend) is its manual.
+Chapter [03](14-Implementation-Guide/03-Check-Creation) documents the stage machine, now keyed by **check
+code** rather than by a fixed three-spoke enum: the *configurable* catalogue it used to call planned has
+shipped. The definitions and per-client adoption live in
+[09](14-Implementation-Guide/09-Client-Management-Frontend); the packages built from them, the per-currency
+prices and the pinned intake that creates N checks are [10](14-Implementation-Guide/10-Packages-and-Check-Intake).
+
+Chapters [10](14-Implementation-Guide/10-Packages-and-Check-Intake) and
+[11](14-Implementation-Guide/11-Client-Onboarding) complete the client side: what a client *sells* and what an
+applicant *submits*, then the ladder that releases a client's configuration before cases run. Their design
+records are [15 · Packages and check intake](15-Packages-and-Check-Intake) and
+[16 · Client onboarding](16-Client-Onboarding).
 
 Chapter [01](14-Implementation-Guide/01-User-Management) now works the same way: it documents the running
 identity contract **and** a per-area "Target contract v1 — Planned" block beside it (password sign-in, OTP for
@@ -41,13 +48,15 @@ external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call
 ```
 01 users & roles ─┐
                   ├─→ 02 applicant submits → case opened → assign → activate
-                  │                                   └─→ 03 three checks created & worked
+                  │                                   └─→ 03 checks created & worked (by check code)
                   ├─→ 04 sign-in → dashboard recipe per role
                   ├─→ 05 validate → insufficiency raised (worklist, follow-ups)
                   ├─→ 06 applicant returns → evidence attached → re-validation
                   ├─→ 07 clocks: Validation (hours) + Insufficiency (days), banded
                   ├─→ 08 messages: every stage change notifies, wording from templates
-                  └─→ 09 clients: master, owner, workflow binding, checks → configures 02 and 03
+                  ├─→ 09 clients: master, owner, workflow binding, checks → configures 02 and 03
+                  ├─→ 10 packages, prices, keywords → the pinned intake that creates 02's case
+                  └─→ 11 onboarding: draft → submitted → approved → published → gates 10
 ```
 
 ## One origin: the gateway
@@ -432,12 +441,15 @@ arrive, and use `windowEndsAt` only for absolute dates.
 |---|---|
 | Sign-in, user admin, org tree, audit view | [01 User Management](14-Implementation-Guide/01-User-Management) |
 | Applicant submission, case detail, assignment, transitions | [02 Client Module](14-Implementation-Guide/02-Client-Module) |
-| The three-check panel (MRL gap, corrections, results) | [03 Check Creation](14-Implementation-Guide/03-Check-Creation) |
+| The check panel (N checks, MRL gap, corrections, results) | [03 Check Creation](14-Implementation-Guide/03-Check-Creation) |
 | The landing screen for a role, badge counts | [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
 | IMT worklist, marks, follow-up log, call attempts | [05 Validation](14-Implementation-Guide/05-Validation) |
 | Evidence upload/download and the applicant loop | [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
 | SLA band chips and timers | [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
 | Template admin and message history | [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
+| Client master, workflow binding, check adoption, catalogues | [09 Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
+| Packages, prices, keywords, the applicant's pinned intake | [10 Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
+| The onboarding ladder, review screen, personal data, lookups | [11 Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
 | Raw contract, every error code and message | [API reference](04-API-Reference) |
 | Which state may follow which | [Case lifecycle](03-Case-Lifecycle) |
 

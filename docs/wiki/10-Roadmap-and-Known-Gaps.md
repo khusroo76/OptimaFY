@@ -229,6 +229,24 @@ with what closes it:
 does not have, clients configured before packages, and a legacy submit route with consumers). Shipping the
 pipeline first means the follow-ups can be measured rather than guessed at.
 
+## 14. Client onboarding owes two follow-ups
+
+**Now:** the Stage 1 ladder is built — `Draft → Submitted → Approved|Rejected → Published`, the reviewer's
+screen, per-currency prices, personal-data fields, the client audit trail and the country/currency masters —
+and it is documented end to end in [Client onboarding](16-Client-Onboarding) and, for the SPA, in
+[11 · Client Onboarding](14-Implementation-Guide/11-Client-Onboarding). Two follow-ups matter more than the
+rest, because each one blocks a flow a user can walk into:
+
+| Follow-up | Now | Closes when |
+|---|---|---|
+| A client's **country** cannot be set through the API | `Client.CountryCode` / `Client.SetCountry` exist and `country` is a publish blocker, but `POST`/`PUT /api/v1/core/clients` neither accept nor return it, so a client created through the SPA can never clear the blocker and `publish` refuses it | `PUT /api/v1/core/clients/{id}/country { countryCode }` ships over the existing domain method (`client.country-changed` is already in the client audit vocabulary) |
+| Publication does not gate the intake | `publish` is the last rung and `client_not_published` exists, but `ClientReadiness` (`client-inactive` / `caseflow` / `checks`) never consults the release, so a case can start for an unpublished-but-ready client | every active client has been published once, then readiness gains a `published` term |
+
+Also outstanding, and smaller: **a decision notifies nobody** (the history row is written, the message is
+not), and a KAM cannot adopt a check or maintain keywords (`POST /clients/{id}/checks` and the keyword routes
+are gated on `checks.write`, which the KAM role does not hold) — so a KAM can only build a package from checks
+an administrator or team leader adopted first.
+
 ## Priority order
 
 The order that matters is the phased roadmap in

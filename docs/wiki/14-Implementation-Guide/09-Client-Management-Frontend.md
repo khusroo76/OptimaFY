@@ -10,28 +10,44 @@
 > The design rationale — the authoring/materialisation split, why a client gets a copy rather than a
 > pointer, the versioning lifecycle — is in [13 · OptimumCore](../13-OptimumCore#client-master-and-configuration).
 > This page is the contract the SPA is built against.
+>
+> **Scope.** This chapter is the client master, the workflow binding, check adoption and the design
+> catalogues. The packages and per-currency prices a client sells on are
+> [10 · Packages & Check Intake](10-Packages-and-Check-Intake); the onboarding ladder that releases the
+> configuration is [11 · Client Onboarding](11-Client-Onboarding). A client screen needs all three.
 
 ## Permission matrix — build the nav from these
 
 Every route below is `RequirePermission`, so **the token's `permission` claims are the source of truth**
 for which buttons and which menu entries exist. Do not infer rights from the role name.
 
-| Capability | Permission | `admin` | `key_account_manager` |
-|---|---|---|---|
-| List and read clients | `clients.read` | yes | **yes** |
-| Register / edit a client | `clients.write` | yes | no |
-| Activate / deactivate a client | `clients.deactivate` | yes | no |
-| Move a client to another KAM · read the KAM picker | `clients.kam` | yes | no |
-| Bind/migrate a client's workflow | `clients.caseflow` | yes | no |
-| Adopt/retire a check · validate check data | `checks.write` | yes | no |
-| Read the workflow catalogue | `workflows.read` | yes | **yes** |
-| Author/publish a workflow version | `workflows.write` | yes | no |
-| Read the check catalogue | `checks.read` | yes | **yes** |
-| Author/publish a check version | `checks.write` | yes | no |
+| Capability | Permission | `admin` | `key_account_manager` | `team_leader` |
+|---|---|---|---|---|
+| List and read clients | `clients.read` | yes | **yes** | yes |
+| Register / edit a client | `clients.write` | yes | **yes** | no |
+| Activate / deactivate a client | `clients.deactivate` | yes | no | no |
+| Move a client to another KAM · read the KAM picker | `clients.kam` | yes | no | no |
+| Bind/migrate a client's workflow | `clients.caseflow` | yes | **yes** | no |
+| Adopt/retire a check · validate check data | `checks.write` | yes | **no** | yes |
+| Read the workflow catalogue | `workflows.read` | yes | **yes** | yes |
+| Author/publish a workflow version | `workflows.write` | yes | no | yes |
+| Read the check catalogue | `checks.read` | yes | **yes** | yes |
+| Author/publish a check version | `checks.write` | yes | no | yes |
+| Packages and prices ([10](10-Packages-and-Check-Intake)) | `packages.write` / `prices.write` | yes | **yes** | no |
+| Onboarding submit / review / publish ([11](11-Client-Onboarding)) | `clients.onboarding.submit` / `clients.review` / `clients.publish` | yes | **yes** | review only |
+| Personal-data fields ([11](11-Client-Onboarding)) | `personaldata.write` | yes | **yes** | no |
+| Country and currency masters ([11](11-Client-Onboarding)) | `lookups.read` / `lookups.write` | yes | read only | read only |
+| Client audit trail · onboarding dashboard ([11](11-Client-Onboarding)) | `clientaudit.read` / `clients.reports.read` | yes | **yes** | yes |
 
-`team_leader`, `validation_agent` and `imt_agent` hold **none** of these: their client screens are empty,
-so hide the section rather than letting them reach a 403. The key account manager is a **read-only
-client owner** — it sees its own clients and the catalogue, and nothing it can click changes state.
+`validation_agent` and `imt_agent` hold only `users.read`, `org.read`, `lookups.read` and `clients.read`:
+their client screens are read-only, so hide every write control rather than letting them reach a 403.
+
+The key account manager is the **author of its clients' configuration**: it registers and edits the client,
+binds the workflow, offers packages and prices them, keeps the personal-data fields, submits the record for
+review and publishes it. Two things it may **not** do — move a client between owners or deactivate it
+(`clients.kam`, `clients.deactivate`), and adopt a check or author a catalogue definition (`checks.write`),
+which stays with the team leader and the administrator. The practical consequence: **a KAM can build a
+package only from checks somebody else has already adopted.**
 
 ## Screen map
 
@@ -42,6 +58,10 @@ client owner** — it sees its own clients and the catalogue, and nothing it can
 | **Client configuration** | `GET /api/v1/core/clients/{clientId}/configuration?includeHistory=true`, `PUT …/caseflow`, `POST` · `DELETE …/checks`, `POST …/checks/{checkCode}/validate` |
 | **Workflow catalogue** | `GET` · `POST /api/v1/core/workflow-definitions`, `GET` · `POST …/{definitionId}/versions` |
 | **Check catalogue / builder** | `GET` · `POST /api/v1/core/check-definitions`, `GET` · `POST …/{checkDefinitionId}/versions` |
+| **Client packages + price list** ([10](10-Packages-and-Check-Intake)) | `GET` · `POST` · `PUT` · `DELETE /api/v1/core/clients/{clientId}/packages`, `POST …/packages/adopt`, `PUT` · `DELETE …/packages/{packageId}/prices/{currencyCode}`, `POST …/packages/quote` |
+| **Package catalogue** ([10](10-Packages-and-Check-Intake)) | `GET` · `POST /api/v1/core/check-packages`, `GET …/{packageId}`, `POST …/{packageId}/versions` |
+| **Onboarding record + review** ([11](11-Client-Onboarding)) | `GET /api/v1/core/clients/{clientId}/onboarding`, `POST …/submit`, `GET …/review`, `POST …/approve`, `POST …/reject`, `POST …/publish` |
+| **Client history · personal data · lookups** ([11](11-Client-Onboarding)) | `GET /api/v1/core/clients/{clientId}/audit`, `GET` · `POST` · `PUT` · `DELETE …/personal-data`, `GET /api/v1/core/lookups/countries`, `…/currencies` |
 
 ## The envelope
 
@@ -424,13 +444,19 @@ Rules the form must respect:
 
 ## The key account manager experience
 
-A KAM token carries `clients.read`, `workflows.read`, `checks.read` — and nothing else.
+A KAM token carries `clients.read`, `clients.write`, `clients.caseflow`, `clients.onboarding.submit`,
+`clients.review`, `clients.publish`, `workflows.read`, `checks.read`, `packages.write`, `prices.write`,
+`personaldata.write`, `lookups.read`, `clients.reports.read` and `clientaudit.read`. It does **not** carry
+`clients.kam`, `clients.deactivate`, `checks.write` or `lookups.write` — those are the four controls to hide.
 
 | Screen | What a KAM sees |
 |---|---|
 | Clients | only the clients where `kamAgentId` is itself; the list is filtered by the server |
-| Client detail | read-only. **Hide** Activate/Deactivate, the KAM picker, and every save button |
-| Client configuration | the workflow and checks it runs, read-only. Hide Adopt/Migrate/Retire |
+| Client detail | editable (`clients.write`), but **hide** Activate/Deactivate and the KAM picker |
+| Client configuration | the workflow and checks it runs; `PUT …/caseflow` works, **Adopt/Retire check does not** (`checks.write`) — show the catalogue read-only and leave adoption to a team leader |
+| Packages and prices | fully editable, including author, adopt, revise, retire and every currency |
+| Onboarding | the author's and the reviewer's side: submit, review, approve/reject, publish, personal data, client audit |
+| Lookups | read-only pickers; the country and currency masters are an administrator's screen |
 | Case worklist (`/api/cases`) | only cases whose `customerId` is one of its client codes |
 | Case detail | **404** for any case outside its clients — render "not found", never "forbidden" |
 | Catalogues | readable; no publish buttons |
@@ -475,6 +501,10 @@ Branch on `errors[0].code`. Every one of these is stable; the message text is no
 Everything else a form can get wrong — a bad field type, a regex that needs backtracking, a range that
 runs backwards — comes back as **`validation_failed`** keyed `fields[{index}]`, not as a distinct code.
 That is deliberate: one shape for the form to handle, and the message names the reason.
+
+The codes for packages, prices and the intake are in [10](10-Packages-and-Check-Intake#the-package-codes--what-the-screen-does);
+the ones for the onboarding ladder, personal data and the lookups are in
+[11](11-Client-Onboarding#error-codes--what-the-screen-does). Nothing on this page is duplicated there.
 
 
 ## Form rules the client side should mirror
