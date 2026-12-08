@@ -42,11 +42,49 @@ public static class Permissions
     public const string ChecksRead = "checks.read";
     public const string ChecksWrite = "checks.write";
 
+    // Client onboarding (Stage 1). The lifecycle is split into three grants on purpose: the key account
+    // manager who authors a client (`clients.onboarding.submit`) is not automatically allowed to drive
+    // the review decision (`clients.review`) or the publication (`clients.publish`), even though the
+    // seeded KAM bundle holds all three today - widening or narrowing that is a migration, not a code
+    // change in an endpoint.
+    /// <summary>Moves a client's onboarding record from draft to submitted, and again after a rejection.</summary>
+    public const string ClientsOnboardingSubmit = "clients.onboarding.submit";
+
+    /// <summary>Approves or rejects a submitted client configuration, and reads the review screen.</summary>
+    public const string ClientsReview = "clients.review";
+
+    /// <summary>Publishes an approved configuration: the step that makes a client eligible for cases.</summary>
+    public const string ClientsPublish = "clients.publish";
+
+    /// <summary>Authors, revises and prices a client-owned package (the offer the client sells on).</summary>
+    public const string PackagesWrite = "packages.write";
+
+    /// <summary>Reads and maintains a client package's prices, in any currency it is offered in.</summary>
+    public const string PricesWrite = "prices.write";
+
+    /// <summary>Maintains the personal-data fields pinned to a case and their per-client versions.</summary>
+    public const string PersonalDataWrite = "personaldata.write";
+
+    /// <summary>The admin-maintained reference data: countries and currencies (with their precision).</summary>
+    public const string LookupsRead = "lookups.read";
+
+    /// <summary>Maintains the country and currency masters: add a market, adjust a currency's precision.</summary>
+    public const string LookupsWrite = "lookups.write";
+
+    /// <summary>Dashboard counters and the publication overview.</summary>
+    public const string ClientsReportsRead = "clients.reports.read";
+
+    /// <summary>The client onboarding audit trail (distinct from the platform user audit).</summary>
+    public const string ClientAuditRead = "clientaudit.read";
+
     public static readonly string[] All =
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
         ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow,
         WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
+        ClientsOnboardingSubmit, ClientsReview, ClientsPublish,
+        PackagesWrite, PricesWrite, PersonalDataWrite,
+        LookupsRead, LookupsWrite, ClientsReportsRead, ClientAuditRead,
     ];
 
     /// <summary>Policy name registered for a permission by <see cref="PermissionPolicies"/>.</summary>

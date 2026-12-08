@@ -161,9 +161,14 @@ public sealed class CoreCheckPackageVersion
 }
 
 /// <summary>
-/// A package a client has adopted: a frozen copy of one published global package version, keyed per
-/// client by <see cref="PackageCode"/>. The price is frozen with it, so a re-priced catalogue version
-/// cannot change what an agreed package costs.
+/// A package a client offers: a frozen copy of one published global package version, or a package the
+/// client's own team authored. Keyed per client by <see cref="PackageCode"/>; the price is frozen with it,
+/// so a re-priced catalogue version cannot change what an agreed package costs.
+/// <para>
+/// A client may offer several packages (decision 4): each code has one active version and a case picks
+/// exactly one of them when it starts. <see cref="Version"/> is the client-side revision counter, not the
+/// catalogue's - an authored package has no catalogue version to point at.
+/// </para>
 /// </summary>
 public sealed class ClientCheckPackage
 {
@@ -171,6 +176,7 @@ public sealed class ClientCheckPackage
 
     public Guid ClientId { get; private set; }
 
+    /// <summary>The catalogue package this was copied from, or <see cref="Guid.Empty"/> when authored.</summary>
     public Guid SourcePackageDefinitionId { get; private set; }
 
     public int SourceVersion { get; private set; }
@@ -181,6 +187,10 @@ public sealed class ClientCheckPackage
 
     public string? PackageNameAr { get; private set; }
 
+    public string? DescriptionEn { get; private set; }
+
+    public string? DescriptionAr { get; private set; }
+
     /// <summary>The frozen package body (members, price, currency). Never re-read from the catalogue.</summary>
     public string DefinitionJson { get; private set; } = string.Empty;
 
@@ -188,9 +198,24 @@ public sealed class ClientCheckPackage
 
     public string Currency { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// When true the headline <see cref="Price"/> already includes tax, so a quote does not add any and an
+    /// invoice prints it as-is (decision 8: a flag, never a tax rule engine).
+    /// </summary>
+    public bool IsPriceInclusiveWithTax { get; private set; }
+
+    public ClientPackageOrigin Origin { get; private set; } = ClientPackageOrigin.Catalog;
+
+    /// <summary>The client-side revision: 1 for the first offer, incremented on every revision.</summary>
+    public int Version { get; private set; } = 1;
+
     public ConfigurationStatus Status { get; private set; } = ConfigurationStatus.Active;
 
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? UpdatedAt { get; private set; }
+
+    public DateTimeOffset? RetiredAt { get; private set; }
 
     public string CreatedBy { get; private set; } = string.Empty;
 
@@ -207,21 +232,42 @@ public sealed class ClientCheckPackage
         string currency,
         string createdBy,
         DateTimeOffset now,
-        string? packageNameAr = null) => new()
+        string? packageNameAr = null,
+        ClientPackageOrigin origin = ClientPackageOrigin.Catalog,
+        int version = 1,
+        bool isPriceInclusiveWithTax = false,
+        string? descriptionEn = null,
+        string? descriptionAr = null) => new()
     {
         ClientId = clientId,
         SourcePackageDefinitionId = sourcePackageDefinitionId,
         SourceVersion = sourceVersion,
-        PackageCode = (packageCode ?? string.Empty).Trim(),
+        PackageCode = (packageCode ?? string.Empty).Trim().ToUpperInvariant(),
         PackageNameEn = (packageNameEn ?? string.Empty).Trim(),
-        PackageNameAr = string.IsNullOrWhiteSpace(packageNameAr) ? null : packageNameAr.Trim(),
+        PackageNameAr = Blank(packageNameAr),
+        DescriptionEn = Blank(descriptionEn),
+        DescriptionAr = Blank(descriptionAr),
         DefinitionJson = definitionJson,
         Price = price,
         Currency = (currency ?? string.Empty).Trim().ToUpperInvariant(),
+        IsPriceInclusiveWithTax = isPriceInclusiveWithTax,
+        Origin = origin,
+        Version = version,
         Status = ConfigurationStatus.Active,
         CreatedAt = now,
         CreatedBy = string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy,
     };
 
-    public void Retire() => Status = ConfigurationStatus.Retired;
+    /// <summary>The row is replaced by a fresh copy; this one keeps its body and is only marked retired.</summary>
+    public void Retire() => Retire(DateTimeOffset.UtcNow);
+
+    public void Retire(DateTimeOffset now)
+    {
+        Status = ConfigurationStatus.Retired;
+        RetiredAt = now;
+        UpdatedAt = now;
+    }
+
+    private static string? Blank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

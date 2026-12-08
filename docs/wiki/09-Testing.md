@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 413 tests, all green
+dotnet test tests/OptimaFY.Tests          # 425 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 

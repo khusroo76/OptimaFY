@@ -42,6 +42,12 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPackageAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReports>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.LookupAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
@@ -58,6 +64,10 @@ builder.Services.AddHttpClient<
     client.Timeout = TimeSpan.FromSeconds(5));
 
 builder.Services.AddHostedService<AccessBootstrap>();
+
+// The country and currency masters ship with the platform: seeded idempotently so a fresh database can
+// create a client on day one, and never overwritten, so an operator's edit survives a restart.
+builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Lookups.LookupSeeder>();
 
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);
 

@@ -28,9 +28,23 @@ public sealed class ClientCheckDefinition
     /// <summary>The frozen schema copy the validator reads. Never re-read from the global table.</summary>
     public string DefinitionJson { get; private set; } = string.Empty;
 
+    public string? DescriptionEn { get; private set; }
+
+    public string? DescriptionAr { get; private set; }
+
+    /// <summary>Whether this check was adopted from the catalogue or authored for this client.</summary>
+    public ClientCheckOrigin Origin { get; private set; } = ClientCheckOrigin.Catalog;
+
+    /// <summary>The client-side revision of this check. An authored check is revised in place by a new row.</summary>
+    public int Version { get; private set; } = 1;
+
     public ConfigurationStatus Status { get; private set; } = ConfigurationStatus.Active;
 
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? UpdatedAt { get; private set; }
+
+    public DateTimeOffset? RetiredAt { get; private set; }
 
     public string CreatedBy { get; private set; } = string.Empty;
 
@@ -46,22 +60,110 @@ public sealed class ClientCheckDefinition
         string createdBy,
         DateTimeOffset now,
         string? checkNameAr = null,
-        string? family = null) => new()
+        string? family = null,
+        ClientCheckOrigin origin = ClientCheckOrigin.Catalog,
+        int version = 1,
+        string? descriptionEn = null,
+        string? descriptionAr = null) => new()
     {
         ClientId = clientId,
         SourceCheckDefinitionId = sourceCheckDefinitionId,
         SourceVersion = sourceVersion,
         CheckCode = (checkCode ?? string.Empty).Trim(),
         CheckNameEn = (checkNameEn ?? string.Empty).Trim(),
-        CheckNameAr = string.IsNullOrWhiteSpace(checkNameAr) ? null : checkNameAr.Trim(),
+        CheckNameAr = Blank(checkNameAr),
         Family = (family ?? string.Empty).Trim(),
         DefinitionJson = definitionJson,
+        DescriptionEn = Blank(descriptionEn),
+        DescriptionAr = Blank(descriptionAr),
+        Origin = origin,
+        Version = version,
         Status = ConfigurationStatus.Active,
         CreatedAt = now,
-        CreatedBy = string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy,
+        CreatedBy = Blank(createdBy) ?? "system",
     };
 
-    public void Retire() => Status = ConfigurationStatus.Retired;
+    /// <summary>
+    /// Edits the copy in place. Only an authored check may be revised (a catalogue copy is re-adopted at a
+    /// new version instead), and the caller replaces the row when it revises, so the previous body stays
+    /// on disk as a retired row and in <see cref="ClientCheckDefinitionVersion"/>.
+    /// </summary>
+    public void Revise(
+        string checkNameEn,
+        string definitionJson,
+        DateTimeOffset now,
+        string? checkNameAr = null,
+        string? family = null,
+        string? descriptionEn = null,
+        string? descriptionAr = null)
+    {
+        CheckNameEn = (checkNameEn ?? string.Empty).Trim();
+        CheckNameAr = Blank(checkNameAr);
+        Family = string.IsNullOrWhiteSpace(family) ? Family : family.Trim();
+        DefinitionJson = definitionJson;
+        DescriptionEn = Blank(descriptionEn);
+        DescriptionAr = Blank(descriptionAr);
+        Version++;
+        UpdatedAt = now;
+    }
+
+    public void Retire() => Retire(DateTimeOffset.UtcNow);
+
+    public void Retire(DateTimeOffset now)
+    {
+        Status = ConfigurationStatus.Retired;
+        RetiredAt = now;
+        UpdatedAt = now;
+    }
+
+    private static string? Blank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+/// <summary>Where a client check came from: the global catalogue, or the client's own authoring.</summary>
+public enum ClientCheckOrigin
+{
+    Catalog = 1,
+    Authored = 2,
+}
+
+/// <summary>
+/// The frozen body of one revision of a client check. Kept for every revision, whether it was adopted from
+/// the catalogue or authored in place, so a case that pinned v1 can always be explained.
+/// </summary>
+public sealed class ClientCheckDefinitionVersion
+{
+    public Guid ClientCheckDefinitionId { get; private set; }
+
+    public int Version { get; private set; }
+
+    public string SnapshotJson { get; private set; } = string.Empty;
+
+    public string Fingerprint { get; private set; } = string.Empty;
+
+    public ClientCheckOrigin Origin { get; private set; }
+
+    public DateTimeOffset RecordedAt { get; private set; }
+
+    public string RecordedBy { get; private set; } = string.Empty;
+
+    public static ClientCheckDefinitionVersion Capture(
+        Guid checkId,
+        int version,
+        string snapshotJson,
+        string fingerprint,
+        ClientCheckOrigin origin,
+        DateTimeOffset now,
+        string recordedBy) => new()
+    {
+        ClientCheckDefinitionId = checkId,
+        Version = version,
+        SnapshotJson = snapshotJson,
+        Fingerprint = fingerprint,
+        Origin = origin,
+        RecordedAt = now,
+        RecordedBy = string.IsNullOrWhiteSpace(recordedBy) ? "system" : recordedBy,
+    };
 }
 
 /// <summary>
@@ -129,4 +231,6 @@ public static class ConfigurationTypes
     public const string Check = "check";
     public const string Client = "client";
     public const string Package = "package";
+    public const string Price = "price";
+    public const string PersonalData = "personal-data";
 }

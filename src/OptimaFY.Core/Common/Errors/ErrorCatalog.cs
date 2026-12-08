@@ -153,6 +153,37 @@ public static class ErrorCatalog
         new(ErrorCodes.CheckKeywordExists, "Keyword exists", "The client already maps that keyword to a check."),
         new(ErrorCodes.CheckKeywordNotFound, "Keyword not found", "The client has no such keyword."),
 
+        // Client onboarding (Stage 1)
+        new(ErrorCodes.ClientOnboardingStateInvalid, "Onboarding state invalid", "The action does not apply to the client's current onboarding status."),
+        new(ErrorCodes.ClientPublishBlocked, "Publication blocked", "The record is approved but not runnable: the blockers name what is missing."),
+        new(ErrorCodes.ClientRejectionReasonRequired, "Rejection reason required", "A rejection must say why, because it is the instruction the author works from."),
+        new(ErrorCodes.ClientNotPublished, "Client not published", "The client has no released configuration yet."),
+
+        // Client-owned packages and their prices
+        new(ErrorCodes.ClientPackageNotFound, "Client package not found", "The client offers no active package with that id."),
+        new(ErrorCodes.ClientPackageCodeExists, "Client package code exists", "The client already offers a package with that code."),
+        new(ErrorCodes.ClientPackageInvalid, "Client package invalid", "The package names no checks the client has adopted."),
+        new(ErrorCodes.ClientPackageVersionUnknown, "Client package version unknown", "The client package has no such revision."),
+        new(ErrorCodes.ClientPackagePriceMissing, "Package price missing", "A package needs at least one amount, in one currency."),
+        new(ErrorCodes.ClientPackageCurrencyNotPriced, "Currency not priced", "The package carries no amount in that currency."),
+        new(ErrorCodes.ClientCheckNotFound, "Client check not found", "The client has not adopted a check with that code."),
+        new(ErrorCodes.ClientCheckCodeExists, "Client check code exists", "The client already has a check with that code."),
+        new(ErrorCodes.ClientCheckInvalid, "Client check invalid", "The client check body cannot be read or does not belong to the client."),
+
+        // Personal-data fields pinned to a case
+        new(ErrorCodes.PersonalDataFieldNotFound, "Personal-data field not found", "The client has no personal-data field with that id."),
+        new(ErrorCodes.PersonalDataFieldExists, "Personal-data field exists", "The client already uses that field code."),
+        new(ErrorCodes.PersonalDataFieldInvalid, "Personal-data field invalid", "The field code or type is not one the platform supports."),
+
+        // Reference data (countries and currencies)
+        new(ErrorCodes.CountryNotFound, "Country not found", "No country exists with that ISO 3166-1 alpha-2 code."),
+        new(ErrorCodes.CountryCodeExists, "Country code exists", "The country master already holds that code."),
+        new(ErrorCodes.CountryInactive, "Country inactive", "The country is deactivated, so a client cannot be published in it."),
+        new(ErrorCodes.CurrencyNotFound, "Currency not found", "No currency exists with that ISO 4217 code."),
+        new(ErrorCodes.CurrencyCodeExists, "Currency code exists", "The currency master already holds that code."),
+        new(ErrorCodes.CurrencyInactive, "Currency inactive", "The currency is deactivated, so a package cannot be priced in it."),
+        new(ErrorCodes.CurrencyPrecisionInvalid, "Currency precision invalid", "A currency allows 0-4 decimal places."),
+
         // Intake
         new(ErrorCodes.IntakeDuplicateCheck, "Duplicate check in intake", "The intake names the same check twice."),
         new(ErrorCodes.IntakeCheckUnresolved, "Intake check unresolved", "A requested check is neither in the package nor adopted by the client."),

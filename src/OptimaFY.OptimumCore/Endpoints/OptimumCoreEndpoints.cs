@@ -24,6 +24,10 @@ public static class OptimumCoreEndpoints
         endpoints.MapV1RoleEndpoints();
         endpoints.MapV1AuditEndpoints();
         endpoints.MapV1ClientEndpoints();
+        endpoints.MapV1ClientPackageEndpoints();
+        endpoints.MapV1ClientPersonalDataEndpoints();
+        endpoints.MapV1OnboardingEndpoints();
+        endpoints.MapV1LookupEndpoints();
         endpoints.MapV1DefinitionEndpoints();
 
         return endpoints;

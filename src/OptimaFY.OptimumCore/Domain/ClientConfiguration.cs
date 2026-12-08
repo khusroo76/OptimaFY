@@ -33,6 +33,9 @@ public enum ConfigurationChangeType
 
     /// <summary>The client master row itself changed (name, address, owner).</summary>
     ClientUpdated = 4,
+
+    /// <summary>An amount of a client package moved, or a currency joined or left its price list.</summary>
+    Repriced = 5,
 }
 
 /// <summary>
@@ -76,6 +79,41 @@ public sealed class Client
     /// <summary>Set when the platform started assigning cases to the client; exposed as <c>activated</c>.</summary>
     public DateTimeOffset? ActivatedAt { get; private set; }
 
+    /// <summary>ISO 3166-1 alpha-2, from the country master. Optional at registration, required to publish.</summary>
+    public string? CountryCode { get; private set; }
+
+    /// <summary>
+    /// Where the client sits in onboarding - a second axis next to <see cref="Status"/>. It is what
+    /// publication keys on; <see cref="Status"/> stays the load-bearing "may we do business with it" flag.
+    /// </summary>
+    public ClientOnboardingStatus OnboardingStatus { get; private set; } = ClientOnboardingStatus.Draft;
+
+    /// <summary>
+    /// Bumped by every configuration change (workflow, checks, packages, prices, personal-data fields).
+    /// A review decision and a publication both name the version they were taken on, which is how
+    /// "approve what I saw" stays true after the record moves on.
+    /// </summary>
+    public int ConfigurationVersion { get; private set; }
+
+    /// <summary>The configuration version that was released. Differs from the live one after a later edit.</summary>
+    public int PublishedVersion { get; private set; }
+
+    public DateTimeOffset? SubmittedAt { get; private set; }
+
+    public DateTimeOffset? ApprovedAt { get; private set; }
+
+    public DateTimeOffset? RejectedAt { get; private set; }
+
+    /// <summary>The reviewer's reason for the last rejection. Cleared when the client is resubmitted.</summary>
+    public string? RejectionReason { get; private set; }
+
+    public DateTimeOffset? PublishedAt { get; private set; }
+
+    public bool IsPublished => OnboardingStatus == ClientOnboardingStatus.Published;
+
+    /// <summary>True when the record was edited after it was released, so the release no longer describes it.</summary>
+    public bool HasUnpublishedChanges => ConfigurationVersion != PublishedVersion;
+
     public byte[] RowVersion { get; set; } = [];
 
     public bool IsActive => Status == ClientStatus.Active;
@@ -87,7 +125,8 @@ public sealed class Client
         Guid? kamAgentId,
         DateTimeOffset now,
         string? nameAr = null,
-        string? addressAr = null)
+        string? addressAr = null,
+        string? countryCode = null)
     {
         var conformed = ConformCode(code);
 
@@ -101,6 +140,10 @@ public sealed class Client
             ClientAddressAr = OptionalText(addressAr, 400),
             KamAgentId = kamAgentId,
             Status = ClientStatus.Active,
+            CountryCode = string.IsNullOrWhiteSpace(countryCode) ? null : Country.Normalize(countryCode),
+            OnboardingStatus = ClientOnboardingStatus.Draft,
+            ConfigurationVersion = 0,
+            PublishedVersion = 0,
             CreatedAt = now,
             ActivatedAt = now,
         };
@@ -155,6 +198,94 @@ public sealed class Client
         Status = ClientStatus.Active;
         DeactivatedAt = null;
         ActivatedAt ??= now;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Moves the client to another country. The code is conformed; the master validates it.</summary>
+    public void SetCountry(string? countryCode, DateTimeOffset now)
+    {
+        CountryCode = string.IsNullOrWhiteSpace(countryCode) ? null : Country.Normalize(countryCode);
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Records that the client's configuration moved on. Every change to what a client runs bumps this,
+    /// and a released record that is edited falls back to <see cref="ClientOnboardingStatus.Draft"/>: the
+    /// approval covered the version that was reviewed, not the one that replaced it. The previous
+    /// release is remembered in <see cref="PublishedVersion"/> so live cases stay explainable.
+    /// </summary>
+    public int BumpConfiguration(DateTimeOffset now)
+    {
+        ConfigurationVersion++;
+        UpdatedAt = now;
+
+        if (OnboardingStatus is ClientOnboardingStatus.Submitted
+            or ClientOnboardingStatus.Approved
+            or ClientOnboardingStatus.Published)
+        {
+            OnboardingStatus = ClientOnboardingStatus.Draft;
+            SubmittedAt = null;
+            ApprovedAt = null;
+        }
+
+        return ConfigurationVersion;
+    }
+
+    /// <summary>Hands the record to review, or hands it back after a rejection.</summary>
+    public void Submit(DateTimeOffset now)
+    {
+        if (OnboardingStatus is not (ClientOnboardingStatus.Draft or ClientOnboardingStatus.Rejected))
+        {
+            throw new InvalidOperationException(
+                $"A client in status '{OnboardingStatus}' cannot be submitted.");
+        }
+
+        OnboardingStatus = ClientOnboardingStatus.Submitted;
+        SubmittedAt = now;
+        RejectedAt = null;
+        RejectionReason = null;
+        UpdatedAt = now;
+    }
+
+    public void Approve(DateTimeOffset now)
+    {
+        if (OnboardingStatus != ClientOnboardingStatus.Submitted)
+        {
+            throw new InvalidOperationException(
+                $"A client in status '{OnboardingStatus}' cannot be approved.");
+        }
+
+        OnboardingStatus = ClientOnboardingStatus.Approved;
+        ApprovedAt = now;
+        UpdatedAt = now;
+    }
+
+    /// <summary>A rejection carries a reason and nothing else; it is what the author has to answer.</summary>
+    public void Reject(string reason, DateTimeOffset now)
+    {
+        if (OnboardingStatus != ClientOnboardingStatus.Submitted)
+        {
+            throw new InvalidOperationException(
+                $"A client in status '{OnboardingStatus}' cannot be rejected.");
+        }
+
+        OnboardingStatus = ClientOnboardingStatus.Rejected;
+        RejectedAt = now;
+        RejectionReason = RequireText(reason, 1000, "A rejection reason is required.");
+        UpdatedAt = now;
+    }
+
+    public void Publish(DateTimeOffset now)
+    {
+        if (OnboardingStatus != ClientOnboardingStatus.Approved)
+        {
+            throw new InvalidOperationException(
+                $"A client in status '{OnboardingStatus}' cannot be published.");
+        }
+
+        OnboardingStatus = ClientOnboardingStatus.Published;
+        PublishedVersion = ConfigurationVersion;
+        PublishedAt = now;
         UpdatedAt = now;
     }
 

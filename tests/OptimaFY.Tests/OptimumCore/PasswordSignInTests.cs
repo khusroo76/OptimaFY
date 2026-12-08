@@ -68,8 +68,11 @@ public sealed class PasswordSignInTests
         Assert.Equal("Internal", result.Value.User.UserType);
         Assert.False(result.Value.User.IsSuperAdmin);
         Assert.Equal([Roles.ValidationAgent], result.Value.User.RoleCodes);
-        Assert.Equal([Permissions.OrgRead, Permissions.UsersRead], result.Value.User.Permissions);
-        Assert.Equal([Permissions.OrgRead, Permissions.UsersRead],
+        Assert.Equal(
+            [Permissions.ClientsRead, Permissions.LookupsRead, Permissions.OrgRead, Permissions.UsersRead],
+            result.Value.User.Permissions);
+        Assert.Equal(
+            [Permissions.ClientsRead, Permissions.LookupsRead, Permissions.OrgRead, Permissions.UsersRead],
             ClaimValues(result.Value.AccessToken, OptimaFyClaims.Permission));
         Assert.Equal([agent.Id.ToString()], ClaimValues(result.Value.AccessToken, OptimaFyClaims.Subject));
     }

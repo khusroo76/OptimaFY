@@ -157,6 +157,38 @@ public static class ErrorCodes
     public const string CheckKeywordExists = "check_keyword_exists";
     public const string CheckKeywordNotFound = "check_keyword_not_found";
 
+    // Client onboarding (Stage 1): draft -> submitted -> approved/rejected -> published
+    /// <summary>The action does not apply to the client's current onboarding status.</summary>
+    public const string ClientOnboardingStateInvalid = "client_onboarding_state_invalid";
+    public const string ClientPublishBlocked = "client_publish_blocked";
+    public const string ClientRejectionReasonRequired = "client_rejection_reason_required";
+    public const string ClientNotPublished = "client_not_published";
+
+    // Client-owned packages, their member checks and their prices
+    public const string ClientPackageNotFound = "client_package_not_found";
+    public const string ClientPackageCodeExists = "client_package_code_exists";
+    public const string ClientPackageInvalid = "client_package_invalid";
+    public const string ClientPackageVersionUnknown = "client_package_version_unknown";
+    public const string ClientPackagePriceMissing = "client_package_price_missing";
+    public const string ClientPackageCurrencyNotPriced = "client_package_currency_not_priced";
+    public const string ClientCheckNotFound = "client_check_not_found";
+    public const string ClientCheckCodeExists = "client_check_code_exists";
+    public const string ClientCheckInvalid = "client_check_invalid";
+
+    // Personal-data fields pinned to a case
+    public const string PersonalDataFieldNotFound = "personal_data_field_not_found";
+    public const string PersonalDataFieldExists = "personal_data_field_exists";
+    public const string PersonalDataFieldInvalid = "personal_data_field_invalid";
+
+    // Admin-maintained reference data (countries, currencies)
+    public const string CountryNotFound = "country_not_found";
+    public const string CountryCodeExists = "country_code_exists";
+    public const string CountryInactive = "country_inactive";
+    public const string CurrencyNotFound = "currency_not_found";
+    public const string CurrencyCodeExists = "currency_code_exists";
+    public const string CurrencyInactive = "currency_inactive";
+    public const string CurrencyPrecisionInvalid = "currency_precision_invalid";
+
     // Intake (`POST /internal/intake/resolve` and `/api/cases/intake`)
     public const string IntakeDuplicateCheck = "intake_duplicate_check";
     public const string IntakeCheckUnresolved = "intake_check_unresolved";
@@ -174,6 +206,9 @@ public static class ErrorCodes
             or CheckFamilyMissing or PackageInvalid or PackageHasNoChecks
             or DuplicateCheckInPackage or OptionalCheckNeedsPrice
             or PackageVersionUnknown
+            or ClientPackageInvalid or ClientRejectionReasonRequired
+            or CountryInactive or CurrencyInactive or CurrencyPrecisionInvalid
+            or PersonalDataFieldInvalid or ClientCheckInvalid
             or IntakeDuplicateCheck or IntakeCheckUnresolved or IntakeDocumentMissing => 400,
         Unauthorized or InvalidCredentials => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
@@ -183,7 +218,9 @@ public static class ErrorCodes
             or UserNotFound or RoleNotFound or OrgUnitNotFound
             or ClientNotFound or KamNotFound or CaseflowNotFound
             or WorkflowDefinitionNotFound or CheckDefinitionNotFound
-            or PackageDefinitionNotFound or CheckKeywordNotFound => 404,
+            or PackageDefinitionNotFound or CheckKeywordNotFound
+            or ClientPackageNotFound or ClientCheckNotFound
+            or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -198,6 +235,11 @@ public static class ErrorCodes
             or CheckCodeExists
             or CheckNotConfigured or CheckNotPublished
             or PackageCodeExists or PackageInUse or PackageNotConfigured
+            or ClientPackageCodeExists or ClientCheckCodeExists
+            or ClientPackageVersionUnknown or ClientPackagePriceMissing
+            or ClientPackageCurrencyNotPriced
+            or ClientOnboardingStateInvalid or ClientPublishBlocked or ClientNotPublished
+            or PersonalDataFieldExists or CountryCodeExists or CurrencyCodeExists
             or CheckKeywordExists => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,

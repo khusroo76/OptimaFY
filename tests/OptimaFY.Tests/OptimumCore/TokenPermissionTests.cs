@@ -50,7 +50,9 @@ public sealed class TokenPermissionTests
         });
 
         Assert.True(token.IsSuccess, token.Error?.Message);
-        Assert.Equal([Permissions.OrgRead, Permissions.UsersRead], PermissionClaims(token.Value.AccessToken));
+        Assert.Equal(
+            [Permissions.ClientsRead, Permissions.LookupsRead, Permissions.OrgRead, Permissions.UsersRead],
+            PermissionClaims(token.Value.AccessToken));
         Assert.Equal([Roles.ValidationAgent], token.Value.Roles);
     }
 

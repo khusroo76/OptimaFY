@@ -169,6 +169,12 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPackageAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReports>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.LookupAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
@@ -288,6 +294,26 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             .GetRequiredService<OptimumCoreDbContext>()
             .Clients.SingleAsync(client => client.Id == created.Value.Id));
     }
+
+    /// <summary>
+    /// Lays down the country and currency masters the same way start-up does: through the seeder, so the
+    /// tests exercise the real idempotent path rather than a hand-built fixture.
+    /// </summary>
+    public Task<(int Countries, int Currencies)> SeedLookupsAsync() => WriteAsync(services =>
+        OptimaFY.OptimumCore.Application.Lookups.LookupSeeder.SeedAsync(
+            services.GetRequiredService<OptimumCoreDbContext>(), Now, CancellationToken.None));
+
+    /// <summary>Puts the client in a country. Registration leaves it empty; publication requires it.</summary>
+    public Task<Client> SetClientCountryAsync(Guid clientId, string countryCode) => WriteAsync(async services =>
+    {
+        var db = services.GetRequiredService<OptimumCoreDbContext>();
+        var client = await db.Clients.SingleAsync(entity => entity.Id == clientId);
+
+        client.SetCountry(countryCode, Now);
+        await db.SaveChangesAsync();
+
+        return client;
+    });
 
     public ValueTask DisposeAsync() => _provider.DisposeAsync();
 }

@@ -62,6 +62,25 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<CoreCheckPackageVersion> CheckPackageVersions => Set<CoreCheckPackageVersion>();
 
+    // Reference data (admin-maintained) and the client onboarding record
+    public DbSet<Country> Countries => Set<Country>();
+
+    public DbSet<Currency> Currencies => Set<Currency>();
+
+    public DbSet<ClientApproval> ClientApprovals => Set<ClientApproval>();
+
+    public DbSet<ClientPublication> ClientPublications => Set<ClientPublication>();
+
+    public DbSet<ClientAuditEntry> ClientAudit => Set<ClientAuditEntry>();
+
+    public DbSet<ClientPackagePrice> ClientPackagePrices => Set<ClientPackagePrice>();
+
+    public DbSet<ClientPersonalDataField> ClientPersonalDataFields => Set<ClientPersonalDataField>();
+
+    public DbSet<ClientPersonalDataFieldVersion> ClientPersonalDataFieldVersions => Set<ClientPersonalDataFieldVersion>();
+
+    public DbSet<ClientCheckDefinitionVersion> ClientCheckDefinitionVersions => Set<ClientCheckDefinitionVersion>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -106,6 +125,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureOtpChallenges(modelBuilder);
         ConfigureClients(modelBuilder);
         ConfigureDefinitions(modelBuilder);
+        ConfigureLookups(modelBuilder);
+        ConfigureOnboarding(modelBuilder);
     }
 
     /// <summary>
@@ -283,9 +304,14 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(client => client.ClientNameAr).HasMaxLength(200);
             entity.Property(client => client.ClientAddressEn).HasMaxLength(400).IsRequired();
             entity.Property(client => client.ClientAddressAr).HasMaxLength(400);
+            entity.Property(client => client.CountryCode).HasMaxLength(2);
             entity.Property(client => client.Status).HasConversion<int>();
+            entity.Property(client => client.OnboardingStatus).HasConversion<int>();
+            entity.Property(client => client.RejectionReason).HasMaxLength(1000);
             entity.Property(client => client.RowVersion).IsRowVersion();
             entity.Ignore(client => client.IsActive);
+            entity.Ignore(client => client.IsPublished);
+            entity.Ignore(client => client.HasUnpublishedChanges);
 
             entity.HasOne<Agent>()
                 .WithMany()
@@ -295,6 +321,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.HasIndex(client => client.ClientCodeNormalized).IsUnique();
             entity.HasIndex(client => new { client.KamAgentId, client.Status });
             entity.HasIndex(client => client.Status);
+            entity.HasIndex(client => client.OnboardingStatus);
+            entity.HasIndex(client => client.CountryCode);
         });
 
         modelBuilder.Entity<ClientCaseflow>(entity =>
@@ -324,7 +352,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(row => row.CheckCode).HasMaxLength(50).IsRequired();
             entity.Property(row => row.CheckNameEn).HasMaxLength(200).IsRequired();
             entity.Property(row => row.CheckNameAr).HasMaxLength(200);
+            entity.Property(row => row.DescriptionEn).HasMaxLength(1000);
+            entity.Property(row => row.DescriptionAr).HasMaxLength(1000);
             entity.Property(row => row.Family).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.Origin).HasConversion<int>();
             entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
             entity.Property(row => row.Status).HasConversion<int>();
             entity.Property(row => row.RowVersion).IsRowVersion();
@@ -345,8 +376,11 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(row => row.PackageCode).HasMaxLength(50).IsRequired();
             entity.Property(row => row.PackageNameEn).HasMaxLength(200).IsRequired();
             entity.Property(row => row.PackageNameAr).HasMaxLength(200);
-            entity.Property(row => row.Price).HasPrecision(18, 2);
+            entity.Property(row => row.DescriptionEn).HasMaxLength(1000);
+            entity.Property(row => row.DescriptionAr).HasMaxLength(1000);
+            entity.Property(row => row.Price).HasPrecision(19, 4);
             entity.Property(row => row.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(row => row.Origin).HasConversion<int>();
             entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
             entity.Property(row => row.Status).HasConversion<int>();
             entity.Property(row => row.RowVersion).IsRowVersion();
@@ -354,13 +388,15 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // One active package per client (D6): a client subscribes to one package, and extras are checks.
-            entity.HasIndex(row => row.ClientId)
+            // Decision 4: a client offers as many packages as it sells, and a case picks exactly one of
+            // them. What must stay unique is the *pair*: one active version per package code per client.
+            // The old "one active package per client" filter is dropped by the accompanying migration.
+            entity.HasIndex(row => new { row.ClientId, row.PackageCode })
                 .IsUnique()
                 .HasFilter("[Status] = 2")
-                .HasDatabaseName("IX_CoreClientCheckPackages_OneActivePerClient");
+                .HasDatabaseName("IX_CoreClientCheckPackages_OneActivePerCode");
 
-            entity.HasIndex(row => new { row.ClientId, row.PackageCode });
+            entity.HasIndex(row => new { row.ClientId, row.Status });
         });
 
         modelBuilder.Entity<ClientCheckKeyword>(entity =>
@@ -501,6 +537,180 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(version => version.Fingerprint);
+        });
+    }
+
+    /// <summary>
+    /// The reference data an administrator maintains (decision 11): countries and currencies live in their
+    /// own tables with their own routes, because they are platform vocabulary - a client points at a
+    /// country, a price points at a currency, and neither may be created by the client's author.
+    /// </summary>
+    private static void ConfigureLookups(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Country>(entity =>
+        {
+            entity.ToTable("CoreCountries");
+            entity.HasKey(country => country.Code);
+            entity.Property(country => country.Code).HasMaxLength(2);
+            entity.Property(country => country.CodeNormalized).HasMaxLength(2).IsRequired();
+            entity.Property(country => country.NameEn).HasMaxLength(120).IsRequired();
+            entity.Property(country => country.NameAr).HasMaxLength(120);
+            entity.Property(country => country.PhoneCode).HasMaxLength(8);
+            entity.Property(country => country.RowVersion).IsRowVersion();
+
+            entity.HasIndex(country => country.CodeNormalized).IsUnique();
+            entity.HasIndex(country => new { country.IsActive, country.NameEn });
+        });
+
+        modelBuilder.Entity<Currency>(entity =>
+        {
+            entity.ToTable("CoreCurrencies");
+            entity.HasKey(currency => currency.Code);
+            entity.Property(currency => currency.Code).HasMaxLength(3);
+            entity.Property(currency => currency.CodeNormalized).HasMaxLength(3).IsRequired();
+            entity.Property(currency => currency.NameEn).HasMaxLength(120).IsRequired();
+            entity.Property(currency => currency.NameAr).HasMaxLength(120);
+            entity.Property(currency => currency.Symbol).HasMaxLength(12);
+            entity.Property(currency => currency.RowVersion).IsRowVersion();
+
+            entity.HasIndex(currency => currency.CodeNormalized).IsUnique();
+            entity.HasIndex(currency => new { currency.IsActive, currency.NameEn });
+        });
+    }
+
+    /// <summary>
+    /// The onboarding record: decisions, releases and the client's own audit log. These tables are
+    /// append-mostly by design - a decision is a row, a release is a row - so "what did this client look
+    /// like when it was approved?" is answered by reading, never by reconstructing.
+    /// </summary>
+    private static void ConfigureOnboarding(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ClientApproval>(entity =>
+        {
+            entity.ToTable("CoreClientApprovals");
+            entity.HasKey(approval => approval.Id);
+            entity.Property(approval => approval.Action).HasConversion<int>();
+            entity.Property(approval => approval.Reason).HasMaxLength(1000);
+            entity.Property(approval => approval.ActorName).HasMaxLength(200).IsRequired();
+            entity.Property(approval => approval.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(approval => approval.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(approval => new { approval.ClientId, approval.OccurredAt });
+            entity.HasIndex(approval => approval.Action);
+        });
+
+        modelBuilder.Entity<ClientPublication>(entity =>
+        {
+            entity.ToTable("CoreClientPublications");
+            entity.HasKey(publication => publication.Id);
+            entity.Property(publication => publication.SnapshotJson).IsRequired();
+            entity.Property(publication => publication.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(publication => publication.PublishedBy).HasMaxLength(200).IsRequired();
+            entity.Property(publication => publication.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(publication => publication.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(publication => new { publication.ClientId, publication.PublicationNumber })
+                .IsUnique();
+            entity.HasIndex(publication => publication.Fingerprint);
+        });
+
+        modelBuilder.Entity<ClientAuditEntry>(entity =>
+        {
+            entity.ToTable("CoreClientAudit");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Action).HasMaxLength(100).IsRequired();
+            entity.Property(entry => entry.EntityType).HasMaxLength(50).IsRequired();
+            entity.Property(entry => entry.EntityId).HasMaxLength(100);
+            entity.Property(entry => entry.EntityLabel).HasMaxLength(200);
+            entity.Property(entry => entry.Summary).HasMaxLength(1000).IsRequired();
+            entity.Property(entry => entry.ActorName).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(entry => entry.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(entry => new { entry.ClientId, entry.OccurredAt });
+            entity.HasIndex(entry => new { entry.EntityType, entry.EntityId });
+            entity.HasIndex(entry => entry.Action);
+        });
+
+        ConfigureClientConfigurationTables(modelBuilder);
+    }
+
+    /// <summary>Prices, personal-data fields and the frozen per-client check versions.</summary>
+    private static void ConfigureClientConfigurationTables(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ClientPackagePrice>(entity =>
+        {
+            entity.ToTable("CoreClientPackagePrices");
+            entity.HasKey(price => price.Id);
+            entity.Property(price => price.CurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(price => price.Amount).HasPrecision(19, 4);
+            entity.Property(price => price.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(price => price.RowVersion).IsRowVersion();
+
+            entity.HasOne<ClientCheckPackage>().WithMany().HasForeignKey(price => price.ClientPackageId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One amount per currency per package version: re-pricing updates the row and adding a
+            // currency adds one, so a quote for KWD can never accidentally answer with the SAR amount.
+            entity.HasIndex(price => new { price.ClientPackageId, price.CurrencyCode }).IsUnique();
+        });
+
+        modelBuilder.Entity<ClientPersonalDataField>(entity =>
+        {
+            entity.ToTable("CoreClientPersonalDataFields");
+            entity.HasKey(field => field.Id);
+            entity.Property(field => field.FieldCode).HasMaxLength(50).IsRequired();
+            entity.Property(field => field.FieldCodeNormalized).HasMaxLength(50).IsRequired();
+            entity.Property(field => field.LabelEn).HasMaxLength(200).IsRequired();
+            entity.Property(field => field.LabelAr).HasMaxLength(200);
+            entity.Property(field => field.FieldType).HasConversion<int>();
+            entity.Property(field => field.Status).HasConversion<int>();
+            entity.Property(field => field.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(field => field.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(field => field.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // A code is unique inside its client, never across the platform.
+            entity.HasIndex(field => new { field.ClientId, field.FieldCodeNormalized })
+                .IsUnique()
+                .HasDatabaseName("IX_CoreClientPersonalDataFields_CodePerClient");
+
+            entity.HasIndex(field => new { field.ClientId, field.Status });
+        });
+
+        modelBuilder.Entity<ClientPersonalDataFieldVersion>(entity =>
+        {
+            entity.ToTable("CoreClientPersonalDataFieldVersions");
+            entity.HasKey(version => new { version.ClientPersonalDataFieldId, version.Version });
+            entity.Property(version => version.SnapshotJson).IsRequired();
+            entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.RecordedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<ClientPersonalDataField>()
+                .WithMany()
+                .HasForeignKey(version => version.ClientPersonalDataFieldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClientCheckDefinitionVersion>(entity =>
+        {
+            entity.ToTable("CoreClientCheckDefinitionVersions");
+            entity.HasKey(version => new { version.ClientCheckDefinitionId, version.Version });
+            entity.Property(version => version.SnapshotJson).IsRequired();
+            entity.Property(version => version.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.Origin).HasConversion<int>();
+            entity.Property(version => version.RecordedBy).HasMaxLength(200).IsRequired();
+
+            entity.HasOne<ClientCheckDefinition>()
+                .WithMany()
+                .HasForeignKey(version => version.ClientCheckDefinitionId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

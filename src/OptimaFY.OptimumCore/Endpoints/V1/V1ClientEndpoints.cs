@@ -31,7 +31,6 @@ public static class V1ClientEndpoints
         MapClients(endpoints);
         MapKeyAccountManagers(endpoints);
         MapConfiguration(endpoints);
-        MapPackages(endpoints);
         MapKeywords(endpoints);
 
         return endpoints;
@@ -227,59 +226,6 @@ public static class V1ClientEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.ChecksWrite)
             .WithName("V1ValidateClientCheckData");
-    }
-
-    /// <summary>
-    /// The package a client subscribes to (D6) and the quote that prices it (D4). Adopting a package also
-    /// adopts its member checks - it is the one call that configures a client end to end.
-    /// </summary>
-    private static void MapPackages(IEndpointRouteBuilder endpoints)
-    {
-        var packages = endpoints.MapGroup("/api/v1/core/clients/{clientId:guid}/packages")
-            .WithTags("Client packages (v1)");
-
-        packages.MapPost("/", async (
-                Guid clientId,
-                AdoptPackageRequest request,
-                ClientConfigurationAdmin admin,
-                CancellationToken cancellationToken) =>
-                (await admin.AdoptPackageAsync(clientId, request, cancellationToken)).Match(
-                    value => V1Response.Created(
-                        value,
-                        value.UpdateAvailable
-                            ? $"Package {value.PackageCode} bound at v{value.Version}; " +
-                              $"v{value.LatestVersion} is available."
-                            : $"Package {value.PackageCode} bound at v{value.Version} " +
-                              $"({value.Price} {value.Currency}, {value.Checks.Count} checks)."),
-                    error => V1Response.Fail(error)))
-            .RequirePermission(Permissions.ChecksWrite)
-            .WithName("V1AdoptClientPackage");
-
-        packages.MapPost("/quote", async (
-                Guid clientId,
-                QuotePackageRequest? request,
-                ClientConfigurationAdmin admin,
-                CancellationToken cancellationToken) =>
-                (await admin.QuoteAsync(
-                    clientId, request ?? new QuotePackageRequest(), cancellationToken)).Match(
-                    value => V1Response.Ok(value, $"Quote total {value.Total} {value.Currency}."),
-                    error => V1Response.Fail(error)))
-            .RequirePermission(Permissions.ClientsRead)
-            .WithName("V1QuoteClientPackage");
-
-        packages.MapDelete("/", async (
-                Guid clientId,
-                ClientConfigurationAdmin admin,
-                CancellationToken cancellationToken) =>
-            {
-                var retired = await admin.RetirePackageAsync(clientId, cancellationToken);
-
-                return retired.IsSuccess
-                    ? V1Response.Ok(new { clientId, status = "Retired" }, "Package retired.")
-                    : V1Response.Fail(retired.Error!);
-            })
-            .RequirePermission(Permissions.ChecksWrite)
-            .WithName("V1RetireClientPackage");
     }
 
     /// <summary>

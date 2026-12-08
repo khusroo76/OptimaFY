@@ -6,7 +6,7 @@ two of them may belong to the same family. This page is the design that removes 
 the data and the wire — and it is the record of what has already been done, so the migration does not have
 to be reconstructed from memory.
 
-> **Status.** Phases **P0–P7 are implemented and tested** (413 tests green); **P8** is this documentation pass.
+> **Status.** Phases **P0–P7 are implemented and tested** (425 tests green); **P8** is this documentation pass.
 > The one deliberate gap is on the record below: intake documents are validated, counted and hashed, but the
 > bytes are not persisted yet - an object store is a later phase, not a silent omission.
 

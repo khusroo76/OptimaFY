@@ -39,7 +39,7 @@ public sealed class RoleCatalogTests
     }
 
     [Fact]
-    public async Task Validation_agent_holds_only_roster_and_org_reads()
+    public async Task Validation_agent_holds_read_only_grants()
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
@@ -48,7 +48,9 @@ public sealed class RoleCatalogTests
 
         var agent = Assert.Single(roles, role => role.Code == Roles.ValidationAgent);
 
-        Assert.Equal([Permissions.OrgRead, Permissions.UsersRead], agent.Permissions);
+        Assert.Equal(
+            [Permissions.ClientsRead, Permissions.LookupsRead, Permissions.OrgRead, Permissions.UsersRead],
+            agent.Permissions);
     }
 
     [Fact]

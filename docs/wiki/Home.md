@@ -73,13 +73,14 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | [Implementation guide](14-Implementation-Guide) | **Front-end (React) API manual**: the gateway, the envelope, a typed client — then one chapter per business-flow step, each endpoint with its request and response strings |
 | ↳ [01 User Management](14-Implementation-Guide/01-User-Management) · [02 Client Module](14-Implementation-Guide/02-Client-Module) · [03 Check Creation](14-Implementation-Guide/03-Check-Creation) · [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) · [05 Validation](14-Implementation-Guide/05-Validation) · [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) · [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) · [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) | The eight chapters of that manual, in business-flow order |
 | [Packages and check intake](15-Packages-and-Check-Intake) | Why a case now runs 1..N checks: the check code as identity, families as open metadata, client packages, client-scoped keywords, the intake flow and the P0→P8 plan with what is already built |
+| [Client onboarding (Stage 1)](16-Client-Onboarding) | The draft → submitted → approved/rejected → published ladder, what blocks a release, the immutable publication snapshot, per-currency prices, personal-data fields, the client audit trail and the country/currency masters |
 
 ## Status at a glance
 
 | Area | State |
 |---|---|
 | Build | `dotnet build OptimaFY.slnx` — clean |
-| Tests | 413 xUnit tests, all passing |
+| Tests | 425 xUnit tests, all passing |
 | Hosts | 7 services + gateway, all start and expose Swagger and health probes |
 | Broker | Kafka optional — `Kafka:Enabled=false` falls back to an in-process bus |
 | BPM | Elsa optional — `Workflows:Enabled=false` registers a no-op orchestrator |

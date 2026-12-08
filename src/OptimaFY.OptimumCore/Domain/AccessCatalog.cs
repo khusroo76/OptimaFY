@@ -98,6 +98,16 @@ public static class AccessCatalog
         (Permissions.WorkflowsWrite, "workflows", "Author and publish global workflow definition versions."),
         (Permissions.ChecksRead, "checks", "Read the global check definition catalogue and client check copies."),
         (Permissions.ChecksWrite, "checks", "Author and publish global check definition versions, and validate check data."),
+        (Permissions.ClientsOnboardingSubmit, "clients", "Submit a client configuration for review, and resubmit after a rejection."),
+        (Permissions.ClientsReview, "clients", "Approve or reject a submitted client configuration and read the review screen."),
+        (Permissions.ClientsPublish, "clients", "Publish an approved client configuration, making it eligible for cases."),
+        (Permissions.PackagesWrite, "packages", "Author, revise and retire the packages a client offers, and their member checks."),
+        (Permissions.PricesWrite, "packages", "Maintain a package's prices, one per currency it is offered in."),
+        (Permissions.PersonalDataWrite, "personaldata", "Maintain the personal-data fields pinned to a case, per client version."),
+        (Permissions.LookupsRead, "lookups", "Read the country and currency masters and the workflow/check pickers."),
+        (Permissions.LookupsWrite, "lookups", "Maintain the country and currency masters, including a currency's precision."),
+        (Permissions.ClientsReportsRead, "clients", "Read the onboarding dashboard counters and the publication overview."),
+        (Permissions.ClientAuditRead, "clients", "Read the client onboarding audit trail."),
     ];
 
     public static readonly (string Code, string Name, string Description)[] RoleDefinitions =
@@ -118,13 +128,32 @@ public static class AccessCatalog
     [
         (Roles.Admin, Permissions.All),
         (Roles.TeamLeader, [Permissions.UsersRead, Permissions.UsersWrite, Permissions.RolesRead,
-            Permissions.OrgRead, Permissions.OrgWrite, Permissions.AuditRead]),
-        (Roles.ValidationAgent, [Permissions.UsersRead, Permissions.OrgRead]),
-        (Roles.ImtAgent, [Permissions.UsersRead, Permissions.OrgRead]),
+            Permissions.OrgRead, Permissions.OrgWrite, Permissions.AuditRead,
+            // A team leader supervises onboarding: it can read the client master and the dashboards and
+            // open a review without becoming the author of the record.
+            Permissions.ClientsRead, Permissions.ClientsReview, Permissions.ClientsReportsRead,
+            Permissions.ClientAuditRead, Permissions.LookupsRead, Permissions.WorkflowsRead,
+            Permissions.ChecksRead]),
+        (Roles.ValidationAgent, [Permissions.UsersRead, Permissions.OrgRead, Permissions.LookupsRead,
+            Permissions.ClientsRead]),
+        (Roles.ImtAgent, [Permissions.UsersRead, Permissions.OrgRead, Permissions.LookupsRead,
+            Permissions.ClientsRead]),
 
-        // The KAM is read-only by design. `workflows.read`/`checks.read` let the dashboard describe
-        // what a client is configured with; no write grant and no case transition is given.
-        (Roles.KeyAccountManager, [Permissions.ClientsRead, Permissions.WorkflowsRead, Permissions.ChecksRead]),
+        // D-KAM: the key account manager is the author of its clients' onboarding record. It creates
+        // and edits the client, binds the workflow, adopts or authors checks, offers packages and
+        // prices them, submits the record for review, decides the review and publishes it. What it may
+        // *not* do is move a client between owners (`clients.kam`) or deactivate it (`clients.deactivate`),
+        // and it never reaches the global design catalogues (`workflows.write`/`checks.write` stay with
+        // the team leader and the administrator): authoring executable logic is a different job from
+        // describing a client.
+        (Roles.KeyAccountManager,
+        [
+            Permissions.ClientsRead, Permissions.ClientsWrite, Permissions.ClientsCaseflow,
+            Permissions.ClientsOnboardingSubmit, Permissions.ClientsReview, Permissions.ClientsPublish,
+            Permissions.WorkflowsRead, Permissions.ChecksRead,
+            Permissions.PackagesWrite, Permissions.PricesWrite, Permissions.PersonalDataWrite,
+            Permissions.LookupsRead, Permissions.ClientsReportsRead, Permissions.ClientAuditRead,
+        ]),
         (Roles.Applicant, []),
         (Roles.Integration, []),
         (Roles.Internal, []),

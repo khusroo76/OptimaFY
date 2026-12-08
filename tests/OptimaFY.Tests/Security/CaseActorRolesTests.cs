@@ -65,17 +65,28 @@ public sealed class CaseActorRolesTests
     }
 
     [Fact]
-    public void The_key_account_manager_holds_read_permissions_only()
+    public void The_key_account_manager_authors_and_releases_but_never_administers()
     {
         var grants = AccessCatalog.PermissionsFor(Roles.KeyAccountManager);
 
-        Assert.Equal(3, grants.Length);
+        // The author of the record: configuration, prices and the three lifecycle steps.
         Assert.Contains(Permissions.ClientsRead, grants);
-        Assert.Contains(Permissions.WorkflowsRead, grants);
-        Assert.Contains(Permissions.ChecksRead, grants);
-        Assert.DoesNotContain(Permissions.ClientsWrite, grants);
+        Assert.Contains(Permissions.ClientsWrite, grants);
+        Assert.Contains(Permissions.ClientsCaseflow, grants);
+        Assert.Contains(Permissions.ClientsOnboardingSubmit, grants);
+        Assert.Contains(Permissions.ClientsReview, grants);
+        Assert.Contains(Permissions.ClientsPublish, grants);
+        Assert.Contains(Permissions.PackagesWrite, grants);
+        Assert.Contains(Permissions.PricesWrite, grants);
+        Assert.Contains(Permissions.PersonalDataWrite, grants);
+        Assert.Contains(Permissions.ClientAuditRead, grants);
+
+        // Never ownership, deactivation or the global catalogues: those are other jobs.
         Assert.DoesNotContain(Permissions.ClientsKam, grants);
+        Assert.DoesNotContain(Permissions.ClientsDeactivate, grants);
+        Assert.DoesNotContain(Permissions.WorkflowsWrite, grants);
         Assert.DoesNotContain(Permissions.ChecksWrite, grants);
+        Assert.DoesNotContain(Permissions.LookupsWrite, grants);
     }
 
     [Fact]
