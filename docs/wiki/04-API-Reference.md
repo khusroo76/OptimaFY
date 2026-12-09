@@ -420,11 +420,17 @@ serialized as names):
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
 | GET | `/api/sla/{caseId}` | BusinessUser | All clocks for a case |
-| POST | `/api/sla/{caseId}` | InternalService | Start the clocks for a case |
+| POST | `/api/sla/{caseId}` | InternalService | Start the clocks for a case (`{ referenceNumber, kind, customerId? }`) |
+| POST | `/api/sla/{caseId}/stage/{stage}` | InternalService | Apply the customer's pause rules for a case stage (idempotent) |
 | POST | `/api/sla/{caseId}/pause/{kind}` | InternalService | Pause a clock (waiting on the applicant) |
-| POST | `/api/sla/{caseId}/resume/{kind}` | InternalService | Resume a clock |
+| POST | `/api/sla/{caseId}/resume/{kind}` | InternalService | Resume a clock from its remainder |
+| POST | `/api/sla/{caseId}/reopen/{kind}` | InternalService | Restart a closed clock with what it had left |
 | POST | `/api/sla/{caseId}/evaluate/{kind}` | BusinessUser | Evaluate now, raise a breach event if due |
+| POST | `/api/sla/{caseId}/close/{kind}` | InternalService | Close one clock |
 | POST | `/api/sla/{caseId}/close` | InternalService | Close all clocks |
+
+Each clock carries its own snapshot of the client's TAT agreement (`unit`, `target`, `thresholds`,
+working week, `pauseStages`) — see [07 · Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA).
 
 A background sweeper (`Sla:SweepInterval`, default 5 minutes) evaluates every open clock, so a
 breach is raised even when nobody calls the service.
@@ -535,10 +541,10 @@ so there is no introspection round trip on the hot path.
 |---|---|---|---|
 | GET | `/gateway/routes` | Anonymous | Runtime route table (`name → path → cluster`) |
 
-Only eight path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
-`/api/insufficiencies/**` → `insuff-engine`, `/api/sla/**` → `sla-engine`, `/api/notifications/**` →
-`notification-engine`, `/api/auth/**`, `/api/agents/**` and `/api/core/**` → `optimum-core`.
-`/api/notification-templates/**`, `/api/insufficiency-sla-profiles/**` and `/internal/cases/**` have **no**
+Only nine path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
+`/api/insufficiencies/**` and `/api/insufficiency-sla-profiles/**` → `insuff-engine`, `/api/sla/**` →
+`sla-engine`, `/api/notifications/**` → `notification-engine`, `/api/auth/**`, `/api/agents/**` and
+`/api/core/**` → `optimum-core`. `/api/notification-templates/**` and `/internal/cases/**` have **no**
 route, so they only work on the owning service's port (see the *Gateway* section of the contract detail below).
 The gateway forwards headers untouched — including `Authorization` and `X-Internal-Api-Key` — and enforces
 no policy of its own, so authorisation stays with the owning service. `GET /gateway/routes` is generated
@@ -674,7 +680,7 @@ Those return the bare payload on success (failures still use the envelope):
 | `sla_expired` | 422 | — | reserved, no handler returns it today |
 | `insufficiency_status_not_allowed` | 422 | `Insufficiency cannot move from '{from}' to '{to}'.` · `A follow-up cannot be issued while the insufficiency is '{status}'.` | the insufficiency state machine |
 | `sla_profile_not_found` | 404 | `No service level agreement exists for customer '{key}'.` | a clock read or a raise for a customer with no profile |
-| `sla_profile_invalid` | 400 | the first rule `InsufficiencySlaPolicy.Validate()` breaks — `Response window must be between 1 and 60 working days.` · `A service level agreement needs a name.` · `The green threshold must be greater than zero.` · `Band thresholds must ascend: green <= amber <= red <= purple.` · `The purple threshold cannot exceed the response window.` · `The follow-up plan must name 7 channels, e.g. 'email,email,call,call,call,sms,whatsapp'.` | `PUT /api/insufficiency-sla-profiles/{customerId}` |
+| `sla_profile_invalid` | 400 | the first rule `InsufficiencySlaPolicy.Validate()` breaks — `Response window must be between 1 and 60 working days.` · `A service level agreement needs a name.` · `The green threshold must be greater than zero.` · `Band thresholds must ascend: green <= amber <= red <= purple.` · `The purple threshold cannot exceed the response window.` · `The follow-up plan must name {n} channels, one per attempt, e.g. 'email,email,call,call,call,sms,whatsapp'.` · `The follow-up plan needs 15 days but the response window is 10; shorten the plan or widen the window.` | `PUT /api/insufficiency-sla-profiles/{customerId}` |
 | `spoke_already_started` | 404 | — | reserved (note its mapping is 404, not 409) |
 | `spoke_not_terminal` | 409 | — | reserved, no handler returns it today |
 | `spoke_result_immutable` | 409 | `The '{spoke}' check is already complete; its result cannot change.` · `The '{type}' check is already terminal; its result cannot change.` · `The '{type}' check is terminal and cannot report an MRL gap.` · `The check is completed; its result can no longer change.` | a late command on a completed check |
@@ -836,14 +842,19 @@ appear once set.
 | Interface | Request | Success | Failures |
 |---|---|---|---|
 | `GET /api/sla/{caseId}` · BusinessUser | — | 200 bare `SlaTimerResponse[]` ordered by `kind` (empty for an unknown case) | none |
-| `POST /api/sla/{caseId}` · InternalService | `{ "referenceNumber": "FY-260302-00001", "kind": "Validation" }` | **201** `SlaTimerResponse` | `400 validation_failed` (unknown `kind`) |
+| `POST /api/sla/{caseId}` · InternalService | `{ "referenceNumber": "FY-260302-00001", "kind": "Validation", "customerId": "ACME" }` | **201** `SlaTimerResponse` | `400 validation_failed` (unknown `kind`) |
+| `POST /api/sla/{caseId}/stage/{stage}` · InternalService | — | 200 bare `SlaTimerResponse[]` after the pause rules were applied | none (idempotent) |
 | `POST /api/sla/{caseId}/pause/{kind}` · InternalService | — | 200 `SlaTimerResponse` | `404` · `409 conflict` |
-| `POST /api/sla/{caseId}/resume/{kind}` · InternalService | — | 200 `SlaTimerResponse` | `404` · `409 conflict` |
+| `POST /api/sla/{caseId}/resume/{kind}` · InternalService | — | 200 `SlaTimerResponse` — resumed from the remainder | `404` · `409 conflict` |
+| `POST /api/sla/{caseId}/reopen/{kind}` · InternalService | — | 200 `SlaTimerResponse` — a closed clock restarted with what it had left | `404` · `409 conflict` (not closed) |
 | `POST /api/sla/{caseId}/evaluate/{kind}` · BusinessUser | — | 200 `SlaTimerResponse` with a fresh band | `404` |
-| `POST /api/sla/{caseId}/close` · InternalService | — | 200 `SlaTimerResponse` — the first timer, or a detached `Running` stub when the case had none | none |
+| `POST /api/sla/{caseId}/close/{kind}` · InternalService | — | 200 `SlaTimerResponse` | `404` |
+| `POST /api/sla/{caseId}/close` · InternalService | — | 200 `SlaTimerResponse` — the first timer; `404` when the case never had one | `404` |
 
 `POST /api/sla/{caseId}` is **idempotent**: a clock that already exists for that `kind` comes back
-unchanged with **201** instead of an error, and `referenceNumber` is ignored in that case.
+unchanged with **201** — unless it was `Closed`, in which case it is **reopened with its remainder** and a
+`sla.resumed` event is published. `customerId` pins the client's TAT agreement onto the clock; without it
+the house baseline is used.
 
 | Situation | Code · HTTP | Message |
 |---|---|---|
@@ -1313,6 +1324,9 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `GET` | `/api/v1/core/key-account-managers` | `clients.kam` |
 | `GET` | `/api/v1/core/clients/{clientId}/configuration?includeHistory=` | `clients.read` |
 | `PUT` | `/api/v1/core/clients/{clientId}/caseflow` | `clients.caseflow` |
+| `GET` | `/api/v1/core/clients/{clientId}/tat` | `clients.read` (the client's TAT agreement, or the house baseline with `isDefault: true`) |
+| `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/tat` | `clients.tat` (author / withdraw the agreement the clocks run on) |
+| `GET` | `/api/v1/core/tat-agreements/{clientCode}` | `internal` key (what CaseSlaEngine and InsuffEngine read) |
 | `POST` · `DELETE` | `/api/v1/core/clients/{clientId}/checks` · `/checks/{checkCode}` | `checks.write` |
 | `POST` | `/api/v1/core/clients/{clientId}/checks/{checkCode}/validate` | `checks.write` |
 | `GET` | `/api/v1/core/clients/{clientId}/packages` | `clients.read` |
@@ -1539,10 +1553,9 @@ knowing when you integrate through `:5080`:
 | Path | Reaches the gateway as | Where it actually lives |
 |---|---|---|
 | `/api/notification-templates/**` | proxy 404 (no route match) | :5085 |
-| `/api/insufficiency-sla-profiles/**` | proxy 404 (no route match) | :5083 |
 | `/internal/cases/{caseId}/spokes/{spoke}/result` | proxy 404 (no route match) | :5081 |
 
-Call those three on the owning service's port (or add a route and destination to
+Call those two on the owning service's port (or add a route and destination to
 `ReverseProxy:Routes`/`Clusters` — the shapes are already there). Everything else is transparent: the gateway
 forwards `Authorization`, `X-Internal-Api-Key`, `X-Correlation-Id` and the body unchanged and re-emits the
 response verbatim, so the status code, error code and message are **exactly** the ones documented above. A

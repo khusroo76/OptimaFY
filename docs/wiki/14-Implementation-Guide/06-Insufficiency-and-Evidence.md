@@ -269,8 +269,20 @@ formatted `sizeBytes`.
 | Max size per file | 10 MB | `Insufficiency:MaxEvidenceBytes` |
 | Max files per attempt | 10 | `Insufficiency:MaxEvidenceFilesPerAttempt` |
 | Allowed content types | `image/jpeg`, `image/png`, `image/webp`, `application/pdf` | `Insufficiency:AllowedEvidenceContentTypes` |
-| Response window | 21 working days | profile (`/api/insufficiency-sla-profiles`) |
-| Follow-up plan | Email, Email, Call, Call, Call, Sms, WhatsApp | code (`InsufficiencyPlan`) |
+| Response window | 21 working days | TAT agreement (`PUT /api/v1/core/clients/{id}/tat`) → `insufficiencyClock.target` + `unit` |
+| Working week | the deployment's (`WorkingDay:WorkingDays`) | TAT agreement → `insufficiencyClock.week` |
+| Follow-up plan | Email, Email, Call, Call, Call, Sms, WhatsApp (7 attempts) | TAT agreement → `insufficiencyAttempts` + `followUpChannels` + `attemptDelaysDays` |
+| Local override | — | `/api/insufficiency-sla-profiles` (used only when the client has no TAT agreement) |
+
+The **attempt count and the offsets are configuration**, not the constants they used to be: `attemptCount` is
+1–20 and `attemptDelaysDays` carries one offset per attempt, relative to the previous one. Both are
+snapshotted onto the insufficiency when it is raised, so a contract change never reshuffles a plan that is
+already chasing the applicant. `Validate()` also reconciles the plan with the window — a 7-attempt plan needs
+15 working days, so a 10-day window is refused with the arithmetic in the message instead of silently never
+reaching attempts 5–7.
+
+A client with no TAT agreement (and no local profile) runs the house baseline above. The full document, its
+units and its pause rules are in [07 · Timers & SLA](07-Timers-and-SLA).
 
 Enforce the same limits client-side (size + type) so the operator sees a rejection before a 10 MB upload
 finishes — but never trust the client: the server re-checks and answers 422.

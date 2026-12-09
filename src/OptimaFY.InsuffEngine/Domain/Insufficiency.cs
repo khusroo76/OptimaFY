@@ -229,6 +229,18 @@ public sealed class Insufficiency
 
     public bool PauseWindowWhileReviewing { get; private set; } = true;
 
+    /// <summary>Dimension and calendar the window is measured in (snapshotted with the window itself).</summary>
+    public TatUnit Unit { get; private set; } = TatUnit.WorkingDays;
+
+    /// <summary>The working week the window is measured on, as CSV.</summary>
+    public string WeekCsv { get; private set; } = string.Empty;
+
+    /// <summary>How many follow-up attempts this insufficiency makes (the plan length, snapshotted).</summary>
+    public int AttemptLimit { get; private set; } = InsufficiencyPlan.MaxAttempts;
+
+    /// <summary>The offsets between attempts, relative to the previous one, as CSV.</summary>
+    public string AttemptDelaysCsv { get; private set; } = string.Empty;
+
     // --- The clock ---------------------------------------------------------------------------
 
     public SlaBand Band { get; private set; } = SlaBand.Green;
@@ -261,15 +273,34 @@ public sealed class Insufficiency
 
     public bool IsDefaultProfile => SlaProfileName == InsufficiencySlaPolicy.DefaultName;
 
-    public int? NextAttemptNumber => AttemptCount >= InsufficiencyPlan.MaxAttempts ? null : AttemptCount + 1;
+    public int? NextAttemptNumber => AttemptCount >= AttemptLimit ? null : AttemptCount + 1;
 
-    public int AttemptsRemaining => Math.Max(0, InsufficiencyPlan.MaxAttempts - AttemptCount);
+    public int AttemptsRemaining => Math.Max(0, AttemptLimit - AttemptCount);
 
     /// <summary>The plan this insufficiency runs on (its own snapshot, never the current profile).</summary>
-    public IReadOnlyList<AttemptChannel> FollowUpChannels => InsufficiencyPlan.Parse(FollowUpChannelPlan);
+    public IReadOnlyList<AttemptChannel> FollowUpChannels => InsufficiencyPlan.Parse(FollowUpChannelPlan, AttemptLimit);
+
+    /// <summary>The offsets this insufficiency runs on (its own snapshot).</summary>
+    public IReadOnlyList<int> AttemptDelays => InsufficiencyPlan.ParseDelays(AttemptDelaysCsv, AttemptLimit);
 
     public AttemptPlan? NextAttemptPlan =>
-        NextAttemptNumber is { } number ? InsufficiencyPlan.For(number, FollowUpChannels) : null;
+        NextAttemptNumber is { } number
+            ? InsufficiencyPlan.For(number, FollowUpChannels, AttemptDelays)
+            : null;
+
+    /// <summary>
+    /// The calendar this clock walks: the customer's own working week for a working-time unit, 24/7 for a
+    /// calendar unit. Everything that reads or moves the window goes through it, so "three calendar days" and
+    /// "three working days" are one code path with two calendars.
+    /// </summary>
+    public IWorkingDayCalendar EffectiveCalendar(IWorkingDayCalendar calendar) =>
+        Unit.UsesWorkingCalendar()
+            ? (string.IsNullOrWhiteSpace(WeekCsv) ? calendar : calendar.WithWeek(WorkingWeek.Parse(WeekCsv)))
+            : CalendarDayCalendar.InZoneOf(calendar);
+
+    /// <summary>The minutes one unit of this clock represents on <paramref name="effective"/>.</summary>
+    public static double MinutesPerUnit(TatUnit unit, IWorkingDayCalendar effective) =>
+        unit.IsHours() ? 60d : effective.WorkingMinutesPerDay;
 
     public int EvidenceCount => Attempts.Sum(attempt => attempt.Evidence.Count);
 
@@ -319,14 +350,25 @@ public sealed class Insufficiency
             RedMaxDays = policy.Thresholds.RedMax,
             PurpleMaxDays = policy.Thresholds.PurpleMax,
             PauseWindowWhileReviewing = policy.PauseWindowWhileReviewing,
+            Unit = policy.Unit,
+            WeekCsv = policy.WorkingWeek.Trim(),
+            AttemptLimit = policy.AttemptCount,
+            AttemptDelaysCsv = TatAgreement.FormatDelays(policy.ResolvedAttemptDelays),
             Band = SlaBand.Green,
             ClockState = SlaClockState.Running,
             ConsumedMinutes = 0,
             LastEvaluatedAt = now,
         };
 
-        insufficiency.WindowEndsAt = calendar.AddWorkingDays(
-            insufficiency.WindowStartedAt, policy.ResponseWindowWorkingDays);
+        // The window opens at the first working moment and closes after the promised number of units, both
+        // measured on the customer's own calendar: raising a gap on a weekend does not burn the applicant's
+        // response time, and a "three calendar days" contract is not stretched by a working week.
+        var effective = insufficiency.EffectiveCalendar(calendar);
+
+        insufficiency.WindowStartedAt = effective.NextWorkingMoment(now);
+        insufficiency.WindowEndsAt = policy.Unit.IsHours()
+            ? effective.AddWorkingHours(insufficiency.WindowStartedAt, policy.ResponseWindowWorkingDays)
+            : effective.AddWorkingDays(insufficiency.WindowStartedAt, policy.ResponseWindowWorkingDays);
 
         insufficiency.RunningSince = insufficiency.WindowStartedAt;
 
@@ -818,7 +860,17 @@ public sealed class Insufficiency
         }
 
         var nextNumber = AttemptCount + 1;
-        var plan = InsufficiencyPlan.For(nextNumber, FollowUpChannels);
+
+        if (nextNumber > AttemptLimit)
+        {
+            NextAttemptDueAt = null;
+
+            return;
+        }
+
+        var plan = InsufficiencyPlan.For(nextNumber, FollowUpChannels, AttemptDelays);
+
+        var effective = EffectiveCalendar(calendar);
 
         var anchor = Attempts
             .Where(item => item.IsPerformed && item.PerformedAt is not null)
@@ -826,7 +878,7 @@ public sealed class Insufficiency
             .Select(item => item.PerformedAt)
             .FirstOrDefault() ?? WindowStartedAt;
 
-        NextAttemptDueAt = calendar.AddWorkingDays(anchor, plan.DelayWorkingDays);
+        NextAttemptDueAt = effective.AddWorkingDays(anchor, plan.DelayWorkingDays);
 
         var scheduled = Attempts.FirstOrDefault(item => item.AttemptNumber == nextNumber);
 
@@ -875,9 +927,10 @@ public sealed class Insufficiency
     /// <summary>Current remaining time, band and attempt information. Never mutates the aggregate.</summary>
     public InsufficiencyClock ReadClock(DateTimeOffset now, IWorkingDayCalendar calendar)
     {
-        var perDay = calendar.WorkingMinutesPerDay;
+        var effective = EffectiveCalendar(calendar);
+        var perDay = MinutesPerUnit(Unit, effective);
         var clock = WorkingTimeClock.Restore(WindowStartedAt, ConsumedMinutes, RunningSince);
-        var consumed = clock.ElapsedMinutesAt(now, calendar);
+        var consumed = clock.ElapsedMinutesAt(now, effective);
         var windowMinutes = ResponseWindowWorkingDays * perDay;
         var elapsedDays = perDay <= 0 ? 0 : consumed / perDay;
         var remainingMinutes = Math.Max(0, windowMinutes - consumed);

@@ -30,7 +30,7 @@ public sealed partial class CaseFile
         MoveTo(CaseStage.InProgress, CaseStatusId.ParallelChecksRunning, now);
 
         Raise(Topics.CaseEvents, EventTypes.CaseActivated,
-            new CaseActivatedPayload(Id, OwnerAgentId, now));
+            new CaseActivatedPayload(Id, OwnerAgentId, now, CustomerId));
 
         StartChecks(now);
 

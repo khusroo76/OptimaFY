@@ -71,7 +71,9 @@ public sealed record InsufficiencyClockResponse(
     DateTimeOffset EvaluatedAt,
     AttemptChannel? NextAttemptChannel = null,
     IReadOnlyList<AttemptChannel>? FollowUpPlan = null,
-    int EvidenceCount = 0)
+    int EvidenceCount = 0,
+    TatUnit Unit = TatUnit.WorkingDays,
+    int AttemptLimit = InsufficiencyPlan.MaxAttempts)
 {
     public static InsufficiencyClockResponse From(Insufficiency insufficiency, InsufficiencyClock clock) => new(
         insufficiency.Id,
@@ -101,7 +103,9 @@ public sealed record InsufficiencyClockResponse(
         insufficiency.LastEvaluatedAt,
         clock.NextAttemptChannel,
         clock.FollowUpPlan,
-        clock.EvidenceCount);
+        clock.EvidenceCount,
+        insufficiency.Unit,
+        insufficiency.AttemptLimit);
 }
 
 /// <summary>One piece of evidence kept against a follow-up attempt.</summary>
@@ -301,7 +305,11 @@ public sealed record InsufficiencySlaProfileInput(
     double RedMaxWorkingDays,
     double PurpleMaxWorkingDays,
     bool PauseWindowWhileReviewing = true,
-    string? FollowUpChannels = null)
+    string? FollowUpChannels = null,
+    int? AttemptCount = null,
+    IReadOnlyList<int>? AttemptDelays = null,
+    string? Unit = null,
+    string? WorkingWeek = null)
 {
     public InsufficiencySlaPolicy ToPolicy(string customerId) => new()
     {
@@ -312,6 +320,12 @@ public sealed record InsufficiencySlaProfileInput(
             GreenMaxWorkingDays, AmberMaxWorkingDays, RedMaxWorkingDays, PurpleMaxWorkingDays),
         PauseWindowWhileReviewing = PauseWindowWhileReviewing,
         FollowUpChannels = FollowUpChannels?.Trim() ?? string.Empty,
+        AttemptCount = AttemptCount ?? InsufficiencyPlan.MaxAttempts,
+        AttemptDelays = AttemptDelays is { Count: > 0 }
+            ? string.Join(',', AttemptDelays.Select(delay => Math.Max(0, delay)))
+            : string.Empty,
+        Unit = TatUnits.Parse(Unit, TatUnit.WorkingDays),
+        WorkingWeek = WorkingWeek?.Trim() ?? string.Empty,
     };
 }
 
@@ -325,7 +339,11 @@ public sealed record InsufficiencySlaProfileResponse(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<AttemptChannel>? FollowUpPlan = null)
+    IReadOnlyList<AttemptChannel>? FollowUpPlan = null,
+    int AttemptCount = InsufficiencyPlan.MaxAttempts,
+    IReadOnlyList<int>? AttemptDelays = null,
+    TatUnit Unit = TatUnit.WorkingDays,
+    string WorkingWeek = "")
 {
     public static InsufficiencySlaProfileResponse From(InsufficiencySlaProfile profile) => new(
         profile.Id,
@@ -337,7 +355,11 @@ public sealed record InsufficiencySlaProfileResponse(
         profile.IsActive,
         profile.CreatedAt,
         profile.UpdatedAt,
-        InsufficiencyPlan.Parse(profile.FollowUpChannelPlan));
+        InsufficiencyPlan.Parse(profile.FollowUpChannelPlan, profile.AttemptCount),
+        profile.AttemptCount,
+        InsufficiencyPlan.ParseDelays(profile.AttemptDelays, profile.AttemptCount),
+        profile.Unit,
+        profile.WorkingWeek);
 }
 
 /// <summary>What one sweep pass did; surfaced by the manual trigger and logged by the scheduler.</summary>

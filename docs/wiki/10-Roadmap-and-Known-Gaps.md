@@ -165,21 +165,41 @@ stage change with a delivery row to prove it, the Reporting Engine ETLs the shar
 `OptimaFY_Analytics` on a schedule, and the Package Engine assembles the document bundle a finalised case hands over —
 all without a second write path.
 
-## 10. Per-customer service levels reach the insufficiency clock only
+## 10. Closed: the client TAT is configuration, and every clock reads it
 
-**Now:** `InsufficiencySlaProfiles` drive the insufficiency window, the bands and the pause rule, and
-the sweeper keeps that clock live. The case-level `SlaKind.Insufficiency` clock in CaseSlaEngine still
-classifies with `SlaThresholds.Insufficiency`, and the Elsa escalation workflow still derives its
-delays from the BRD plan (`WorkflowTimeline`), so a customer on a 10-day contract still gets
-21-day-shaped reminders from those two places.
+**Was:** the two case clocks classified with compile-time bands (`SlaThresholds.For(kind)`), the case clock
+closed on sufficiency instead of resuming, `MaxAttempts = 7` and the offsets `1,3,3,3,3,1,1` were constants,
+the attempt plan was never reconciled with the window (a 10-day window silently stranded attempts 5–7), the
+insufficiency TAT was computed twice from two different rule sets (static bands in CaseSlaEngine, the customer
+profile in InsuffEngine), and the whole subject sat outside the client configuration lifecycle — no version
+bump, no audit line, no publication snapshot, no permission, and no route through the gateway for the profile
+surface.
 
-**Why it was left:** the case-level clock is a mirror for the case screen and the workflow delays are
-static, code-first activities; moving both means publishing the agreement (or the band) on
-`fy.sla.events` and re-tuning live workflow instances.
+**Now:**
 
-**Done when:** CaseSlaEngine consumes `insuff.sla-band-changed` (or resolves the same profile) and the
-escalation workflow takes its delay from the insufficiency's `NextAttemptDueAt` instead of the fixed
-plan.
+| Gap | Fix |
+|---|---|
+| The KAM could not define a TAT | `PUT /api/v1/core/clients/{id}/tat` under the new `clients.tat` grant (held by the KAM bundle); stored in `CoreClientTatAgreements` |
+| Only one clock was configurable | one document (`TatAgreement`) carries **both** clocks and is snapshotted onto each timer / insufficiency as it starts |
+| Working hours/days were hard-coded per kind | `TatUnit` — working or calendar, hours or days — travels with the agreement |
+| The working week was a deployment setting | `WorkingWeek` is per agreement (CSV; `sun-thu`/`mon-fri`/`all` accepted) |
+| Pausing was wired to event names | `TatClockRule.PauseStages` — `POST /api/sla/{caseId}/stage/{stage}` applies the clock's own rule; any pair of stages is a config change |
+| Sufficiency **closed** the case clock | `case.corrections-accepted` closes the insufficiency clock only; the case clock keeps running |
+| A second round found a closed row | `SlaTimer.Reopen` / `POST /api/sla/{caseId}/reopen/{kind}` resume with the consumed remainder |
+| Attempt count was the constant 7 | `InsufficiencyAttempts` (1–20) + `AttemptDelaysDays`, snapshotted per insufficiency |
+| Plan vs window was never reconciled | `Validate()` refuses a plan that outlives the window, with the arithmetic in the message |
+| The same insufficiency had two colours | both engines resolve the same document (`GET /api/v1/core/tat-agreements/{clientCode}`, cached, house-baseline fallback) |
+| TAT was outside the lifecycle | writing it bumps `ConfigurationVersion` (a submitted/published client returns to `Draft`), writes `tat.updated` to the client audit, and the publication snapshot carries the document + fingerprint |
+| The profile surface was unreachable through the gateway | `ReverseProxy:Routes.insufficiency-sla-profiles` → `insuff-engine` |
+
+**Still open (10a):** the Elsa escalation workflow still derives its delays from the BRD plan
+(`WorkflowTimeline`) rather than from the insufficiency's `NextAttemptDueAt`, so a customer on a 4-attempt
+plan still gets 7-shaped workflow reminders. Done when the workflow reads `NextAttemptDueAt`/`AttemptLimit`
+from the payload it already receives.
+
+**Still open (10b):** a client with **no** TAT is not blocked from publication. It runs the house baseline
+(12 working hours / 21 working days) by design, so "publishable but unbudgeted" is a reporting question
+(`ClientReports`), not a blocker — the BRD's own default is a valid contract.
 
 ## 11. Sign-in has no session step
 
@@ -266,5 +286,5 @@ this list only maps today's items onto it:
 | 2 (5b). Materialise a client's workflow JSON | **after R7** — the importer and fingerprint reconciliation are gated on item 2 passing |
 | 9. Read model, reporting and packaging | **R8**, **R9**, **R10** |
 | 13. Check-package pipeline follow-ups | **R12** for the document object store; the other two are small and standalone |
-| 10. Per-customer service levels | after **R5**, when the profile can be published as an event |
+| 10a. Elsa escalation delays from `NextAttemptDueAt` | after **R7** — the runtime has to be live before the delays matter |
 | 5. Container images | not on the critical path — **ADR-006** prefers VMs until replica counts demand otherwise |

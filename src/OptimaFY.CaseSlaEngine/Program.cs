@@ -22,6 +22,10 @@ builder.Services.AddOptimaFyDatabase<SlaDbContext>(
 builder.Services.AddScoped<SlaService>();
 builder.Services.AddHostedService<SlaSweeper>();
 
+// The customer's TAT agreement is authored in OptimumCore and read here; an unreachable OptimumCore falls
+// back to the house baseline rather than stopping every clock in the platform.
+builder.Services.AddOptimaFyTatAgreements(builder.Configuration);
+
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);
 
 var app = builder.Build();

@@ -104,11 +104,25 @@ public sealed partial class ClientOnboardingAdmin
             .ThenBy(field => field.FieldCode)
             .ToArrayAsync(cancellationToken);
 
+        // The TAT agreement is part of what was approved: the release records the exact document (and its
+        // fingerprint) that the clocks will read, so "which turn-around time did this client go live under?"
+        // is answered by the publication and not by a later read of a mutable row.
+        var tat = await _db.ClientTatAgreements.AsNoTracking()
+            .FirstOrDefaultAsync(row => row.ClientId == client.Id, cancellationToken);
+
         var snapshot = JsonSerializer.Serialize(new
         {
             clientCode = client.ClientCode,
             countryCode = client.CountryCode,
             configurationVersion = client.ConfigurationVersion,
+            tat = tat is null
+                ? null
+                : new
+                {
+                    fingerprint = tat.Fingerprint,
+                    configurationVersion = tat.ConfigurationVersion,
+                    agreement = JsonSerializer.Deserialize<JsonElement>(tat.AgreementJson),
+                },
             caseflow = caseflow is null
                 ? null
                 : new

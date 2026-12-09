@@ -94,6 +94,7 @@ public static class AccessCatalog
         (Permissions.ClientsDeactivate, "clients", "Deactivate a client."),
         (Permissions.ClientsKam, "clients", "Change a client's key account manager and read the KAM lookup."),
         (Permissions.ClientsCaseflow, "clients", "Bind a client to a published workflow and migrate it to another version."),
+        (Permissions.ClientsTat, "clients", "Maintain a client's TAT agreement: targets, units, working week, bands, pause stages and the follow-up plan."),
         (Permissions.WorkflowsRead, "workflows", "Read the global workflow design catalogue."),
         (Permissions.WorkflowsWrite, "workflows", "Author and publish global workflow definition versions."),
         (Permissions.ChecksRead, "checks", "Read the global check definition catalogue and client check copies."),
@@ -149,6 +150,7 @@ public static class AccessCatalog
         (Roles.KeyAccountManager,
         [
             Permissions.ClientsRead, Permissions.ClientsWrite, Permissions.ClientsCaseflow,
+            Permissions.ClientsTat,
             Permissions.ClientsOnboardingSubmit, Permissions.ClientsReview, Permissions.ClientsPublish,
             Permissions.WorkflowsRead, Permissions.ChecksRead,
             Permissions.PackagesWrite, Permissions.PricesWrite, Permissions.PersonalDataWrite,

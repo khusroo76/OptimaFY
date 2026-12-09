@@ -44,7 +44,12 @@ public sealed record UpsertSlaProfileRequest(
     double AmberMaxWorkingDays,
     double RedMaxWorkingDays,
     double PurpleMaxWorkingDays,
-    bool PauseWindowWhileReviewing = true)
+    bool PauseWindowWhileReviewing = true,
+    string? FollowUpChannels = null,
+    int? AttemptCount = null,
+    IReadOnlyList<int>? AttemptDelays = null,
+    string? Unit = null,
+    string? WorkingWeek = null)
 {
     public InsufficiencySlaProfileInput ToInput() => new(
         Name,
@@ -53,7 +58,12 @@ public sealed record UpsertSlaProfileRequest(
         AmberMaxWorkingDays,
         RedMaxWorkingDays,
         PurpleMaxWorkingDays,
-        PauseWindowWhileReviewing);
+        PauseWindowWhileReviewing,
+        FollowUpChannels,
+        AttemptCount,
+        AttemptDelays,
+        Unit,
+        WorkingWeek);
 }
 
 public static class InsuffEndpoints

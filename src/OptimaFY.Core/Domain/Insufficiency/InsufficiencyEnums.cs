@@ -107,31 +107,62 @@ public static class InsufficiencyPlan
     /// <summary>The house plan as steps (kept for the workflow definitions, which iterate it).</summary>
     public static IReadOnlyList<AttemptPlan> Attempts => Steps();
 
-    public static IReadOnlyList<AttemptPlan> Steps(IEnumerable<AttemptChannel>? channels = null)
+    /// <summary>The house offsets for a plan of <paramref name="count"/> attempts.</summary>
+    public static int[] DefaultDelaysFor(int count) =>
+        count == Delays.Length
+            ? Delays
+            : Enumerable.Range(1, Math.Max(0, count)).Select(number => number == 1 ? 1 : 3).ToArray();
+
+    public static IReadOnlyList<AttemptPlan> Steps(IEnumerable<AttemptChannel>? channels = null) =>
+        Steps(channels, null);
+
+    /// <summary>
+    /// The plan as steps, with the attempt count and the offsets the customer agreed. Both are data now: the
+    /// seven-attempt BRD plan is the default, not the rule (a customer may contract four attempts or twelve).
+    /// </summary>
+    public static IReadOnlyList<AttemptPlan> Steps(
+        IEnumerable<AttemptChannel>? channels,
+        IReadOnlyList<int>? delays)
     {
-        var resolved = channels is null ? DefaultChannels.ToArray() : Resolve(channels);
+        var resolved = channels is null ? DefaultChannels : Resolve(channels);
+        var offsets = delays is { Count: > 0 } ? delays.ToArray() : DefaultDelaysFor(resolved.Count);
 
         return resolved
-            .Select((channel, index) => new AttemptPlan(index + 1, channel, Delays[index]))
+            .Select((channel, index) => new AttemptPlan(
+                index + 1,
+                channel,
+                index < offsets.Length ? Math.Max(0, offsets[index]) : 1))
             .ToArray();
     }
 
-    public static AttemptPlan For(int attemptNumber, IEnumerable<AttemptChannel>? channels = null)
+    public static AttemptPlan For(int attemptNumber, IEnumerable<AttemptChannel>? channels = null) =>
+        For(attemptNumber, channels, null);
+
+    public static AttemptPlan For(
+        int attemptNumber,
+        IEnumerable<AttemptChannel>? channels,
+        IReadOnlyList<int>? delays)
     {
-        if (attemptNumber is < 1 or > MaxAttempts)
+        var steps = Steps(channels, delays);
+
+        if (attemptNumber < 1 || attemptNumber > steps.Count)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(attemptNumber), attemptNumber, "Attempt must be between 1 and 7.");
+                nameof(attemptNumber),
+                attemptNumber,
+                $"Attempt must be between 1 and {steps.Count}.");
         }
 
-        return Steps(channels)[attemptNumber - 1];
+        return steps[attemptNumber - 1];
     }
 
     /// <summary>
     /// Reads a comma separated channel plan ("email,call,sms"). Unknown or empty entries are ignored, and a
     /// plan that is not seven attempts long degrades to the house default instead of stopping the follow-ups.
     /// </summary>
-    public static IReadOnlyList<AttemptChannel> Parse(string? plan)
+    public static IReadOnlyList<AttemptChannel> Parse(string? plan) => Parse(plan, MaxAttempts);
+
+    public static IReadOnlyList<AttemptChannel> Parse(string? plan, int attempts)
     {
         if (string.IsNullOrWhiteSpace(plan))
         {
@@ -147,17 +178,19 @@ public static class InsufficiencyPlan
             .Select(channel => channel!.Value)
             .ToArray();
 
-        return parsed.Length == MaxAttempts ? parsed : DefaultChannels;
+        return parsed.Length == attempts ? parsed : DefaultChannels;
     }
 
     public static string Format(IEnumerable<AttemptChannel> channels) =>
         string.Join(',', channels.Select(channel => channel.ToString().ToLowerInvariant()));
 
     /// <summary>
-    /// True when the string is empty (use the house plan) or names exactly seven known channels. Guards the
-    /// operator input, while <see cref="Parse"/> stays forgiving for data already persisted.
+    /// True when the string is empty (use the house plan) or names exactly as many known channels as the plan
+    /// has attempts. Guards the operator input, while <see cref="Parse"/> stays forgiving for stored data.
     /// </summary>
-    public static bool IsValidChannelPlan(string? plan)
+    public static bool IsValidChannelPlan(string? plan) => IsValidChannelPlan(plan, MaxAttempts);
+
+    public static bool IsValidChannelPlan(string? plan, int attempts)
     {
         if (string.IsNullOrWhiteSpace(plan))
         {
@@ -167,13 +200,15 @@ public static class InsufficiencyPlan
         var tokens = plan.Split(
             [',', ';', ' ', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        return tokens.Length == MaxAttempts
+        return tokens.Length == attempts
             && tokens.All(token =>
                 Enum.TryParse<AttemptChannel>(token, ignoreCase: true, out var channel) && Enum.IsDefined(channel));
     }
 
     /// <summary>Validates an operator supplied plan; <c>null</c> means the plan is usable.</summary>
-    public static string? Validate(IEnumerable<AttemptChannel>? channels)
+    public static string? Validate(IEnumerable<AttemptChannel>? channels) => Validate(channels, MaxAttempts);
+
+    public static string? Validate(IEnumerable<AttemptChannel>? channels, int attempts)
     {
         if (channels is null)
         {
@@ -182,9 +217,9 @@ public static class InsufficiencyPlan
 
         var list = channels.ToArray();
 
-        if (list.Length != MaxAttempts)
+        if (list.Length != attempts)
         {
-            return $"A follow-up plan has exactly {MaxAttempts} attempts; {list.Length} were supplied.";
+            return $"A follow-up plan has exactly {attempts} attempts; {list.Length} were supplied.";
         }
 
         return list.Any(AttemptChannels.IsMessage)
@@ -192,18 +227,29 @@ public static class InsufficiencyPlan
             : "A follow-up plan needs at least one email, SMS or WhatsApp attempt.";
     }
 
-    private static AttemptChannel[] Resolve(IEnumerable<AttemptChannel> channels)
+    /// <summary>Reads the offsets of a stored plan; empty or unusable input falls back to the house offsets.</summary>
+    public static IReadOnlyList<int> ParseDelays(string? value, int attempts)
     {
-        var list = channels.ToArray();
-
-        if (list.Length != MaxAttempts)
+        if (string.IsNullOrWhiteSpace(value))
         {
-            throw new ArgumentException(
-                $"A follow-up plan has exactly {MaxAttempts} attempts.", nameof(channels));
+            return DefaultDelaysFor(attempts);
         }
 
-        return list;
+        var offsets = value
+            .Split([',', ';', ' ', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => int.TryParse(token, out var delay) ? (int?)delay : null)
+            .Where(delay => delay is not null)
+            .Select(delay => Math.Max(0, delay!.Value))
+            .ToArray();
+
+        return offsets.Length == attempts ? offsets : DefaultDelaysFor(attempts);
     }
+
+    /// <summary>
+    /// Kept lenient on purpose: a stored plan whose length no longer matches the attempt count must not stop
+    /// the follow-ups, so the caller's count wins and the plan is truncated or padded by the caller.
+    /// </summary>
+    private static AttemptChannel[] Resolve(IEnumerable<AttemptChannel> channels) => channels.ToArray();
 
     public static bool IsTerminal(InsufficiencyStatusId status) =>
         status is InsufficiencyStatusId.Resolved

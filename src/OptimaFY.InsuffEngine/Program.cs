@@ -23,6 +23,10 @@ builder.Services.AddOptimaFyDatabase<InsuffDbContext>(
 builder.Services.AddOptions<InsufficiencyOptions>()
     .Bind(builder.Configuration.GetSection(InsufficiencyOptions.SectionName));
 
+// The customer's TAT agreement lives in OptimumCore; reading it here keeps this clock and the case clocks on
+// the same numbers, which is the fix for "the same insufficiency is two different colours".
+builder.Services.AddOptimaFyTatAgreements(builder.Configuration);
+
 builder.Services.AddScoped<InsufficiencySlaProfileService>();
 builder.Services.AddScoped<FollowUpNotificationDispatcher>();
 builder.Services.AddSingleton<IFollowUpEvidenceStore, FollowUpEvidenceStore>();

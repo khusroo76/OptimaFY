@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OptimaFY.Core.Domain.Sla;
 
 namespace OptimaFY.Core.Messaging;
 
@@ -78,7 +79,7 @@ public static class EventSerializer
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter(), new WorkingWeekJsonConverter() },
     };
 
     public static string Serialize(EventEnvelope envelope) => JsonSerializer.Serialize(envelope, Options);

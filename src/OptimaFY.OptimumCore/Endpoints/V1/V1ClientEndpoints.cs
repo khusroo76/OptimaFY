@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Domain.Sla;
 using OptimaFY.Core.Security;
 using OptimaFY.OptimumCore.Application;
 using OptimaFY.OptimumCore.Application.Clients;
@@ -32,6 +33,7 @@ public static class V1ClientEndpoints
         MapKeyAccountManagers(endpoints);
         MapConfiguration(endpoints);
         MapKeywords(endpoints);
+        MapTatAgreements(endpoints);
 
         return endpoints;
     }
@@ -226,6 +228,58 @@ public static class V1ClientEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.ChecksWrite)
             .WithName("V1ValidateClientCheckData");
+
+        // The TAT agreement: what the key account manager promises this client. Reading it is part of
+        // reading the client; writing it is `clients.tat`, because promising a turn-around time is a
+        // commercial decision of its own.
+        configuration.MapGet("/tat", async (
+                Guid clientId,
+                ClientTatAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.GetAsync(clientId, cancellationToken)).Match(
+                    value => V1Response.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsRead)
+            .WithName("V1GetClientTat");
+
+        configuration.MapPut("/tat", async (
+                Guid clientId,
+                TatAgreement request,
+                ClientTatAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.UpsertAsync(clientId, request, cancellationToken)).Match(
+                    value => V1Response.Ok(value, $"TAT agreement set at configuration v{value.ConfigurationVersion}."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsTat)
+            .WithName("V1SetClientTat");
+
+        configuration.MapDelete("/tat", async (
+                Guid clientId,
+                ClientTatAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.ResetAsync(clientId, cancellationToken)).Match(
+                    value => V1Response.Ok(value, "TAT agreement withdrawn; the house baseline applies."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsTat)
+            .WithName("V1ResetClientTat");
+    }
+
+    /// <summary>
+    /// The read the clocks make: one client code in, the agreement that measures its cases out. Machine to
+    /// machine only - it carries the commercial terms of another company.
+    /// </summary>
+    private static void MapTatAgreements(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/v1/core/tat-agreements/{clientCode}", async (
+                string clientCode,
+                ClientTatAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.ResolveAsync(clientCode, cancellationToken)).Match(
+                    value => Results.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Client TAT (internal)")
+            .WithName("ResolveClientTatAgreement");
     }
 
     /// <summary>

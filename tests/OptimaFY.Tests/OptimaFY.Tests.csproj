@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OptimaFY.Core\OptimaFY.Core.csproj" />
     <ProjectReference Include="..\..\src\OptimaFY.CaseEngine\OptimaFY.CaseEngine.csproj" />
+    <ProjectReference Include="..\..\src\OptimaFY.CaseSlaEngine\OptimaFY.CaseSlaEngine.csproj" />
     <ProjectReference Include="..\..\src\OptimaFY.OptimumCore\OptimaFY.OptimumCore.csproj" />
     <ProjectReference Include="..\..\src\OptimaFY.InsuffEngine\OptimaFY.InsuffEngine.csproj" />
     <ProjectReference Include="..\..\src\OptimaFY.NotificationEngine\OptimaFY.NotificationEngine.csproj" />

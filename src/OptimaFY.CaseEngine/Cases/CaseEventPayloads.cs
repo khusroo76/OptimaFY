@@ -8,7 +8,11 @@ namespace OptimaFY.CaseEngine.Cases;
 public sealed record CaseSubmittedPayload(
     Guid CaseId, string ReferenceNumber, string ApplicantId, string ApplicantName, DateTimeOffset SubmittedAt);
 
-public sealed record CaseActivatedPayload(Guid CaseId, string? OwnerAgentId, DateTimeOffset ActivatedAt);
+public sealed record CaseActivatedPayload(
+    Guid CaseId,
+    string? OwnerAgentId,
+    DateTimeOffset ActivatedAt,
+    string? CustomerId = null);
 
 public sealed record CaseAssignedPayload(
     Guid CaseId, string? PreviousAgentId, string AgentId, DateTimeOffset AssignedAt);

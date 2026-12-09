@@ -30,6 +30,18 @@ public sealed class InsufficiencyOptions
 
     public bool PauseWindowWhileReviewing { get; set; } = true;
 
+    /// <summary>How many follow-up attempts the house plan makes (BRD: seven).</summary>
+    public int AttemptCount { get; set; } = InsufficiencyPlan.MaxAttempts;
+
+    /// <summary>The house offsets between attempts; empty means the BRD rhythm (1,3,3,3,3,1,1).</summary>
+    public string AttemptDelays { get; set; } = string.Empty;
+
+    /// <summary>The house unit for the window and the bands: <c>working-days</c>, <c>calendar-days</c>, hours.</summary>
+    public string Unit { get; set; } = "working-days";
+
+    /// <summary>The house working week; empty means <c>WorkingDay:WorkingDays</c>.</summary>
+    public string WorkingWeek { get; set; } = string.Empty;
+
     /// <summary>
     /// The house follow-up plan, used for customers without an agreement: seven channels in order
     /// (BRD §6.3). All three messaging channels of the NotificationEngine are used by default.
@@ -82,5 +94,9 @@ public sealed class InsufficiencyOptions
             GreenMaxWorkingDays, AmberMaxWorkingDays, RedMaxWorkingDays, PurpleMaxWorkingDays),
         PauseWindowWhileReviewing = PauseWindowWhileReviewing,
         FollowUpChannels = FollowUpChannels,
+        AttemptCount = AttemptCount,
+        AttemptDelays = AttemptDelays,
+        Unit = TatUnits.Parse(Unit, TatUnit.WorkingDays),
+        WorkingWeek = WorkingWeek,
     };
 }

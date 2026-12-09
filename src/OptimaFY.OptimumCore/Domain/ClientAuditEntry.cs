@@ -100,6 +100,12 @@ public static class ClientAuditActions
     public const string PersonalDataAdded = "personaldata.added";
     public const string PersonalDataUpdated = "personaldata.updated";
     public const string PersonalDataRetired = "personaldata.retired";
+
+    /// <summary>The client's TAT agreement was set or replaced (a commercial promise, versioned with the rest).</summary>
+    public const string TatUpdated = "tat.updated";
+
+    /// <summary>The client's TAT agreement was withdrawn; the house baseline applies again.</summary>
+    public const string TatReset = "tat.reset";
 }
 
 /// <summary>The entity types <see cref="ClientAuditEntry.EntityType"/> carries.</summary>
@@ -112,4 +118,5 @@ public static class ClientAuditEntityTypes
     public const string Package = "package";
     public const string Price = "price";
     public const string PersonalData = "personal-data";
+    public const string Tat = "tat";
 }

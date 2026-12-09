@@ -170,6 +170,15 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientTatAdmin>();
+        services.AddSingleton<IWorkingDayCalendar>(new WorkingDayCalendar(new WorkingDayOptions
+        {
+            TimeZoneId = "UTC",
+            WorkingDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"],
+            StartTime = "08:00",
+            EndTime = "16:00",
+            Holidays = [],
+        }));
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPackageAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();

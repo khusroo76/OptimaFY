@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Domain.Insufficiency;
+using OptimaFY.Core.Domain.Sla;
 using OptimaFY.Core.Time;
 using OptimaFY.InsuffEngine.Domain;
 using OptimaFY.InsuffEngine.Persistence;
@@ -21,22 +22,31 @@ public sealed class InsufficiencySlaProfileService
     private readonly InsuffDbContext _db;
     private readonly ISystemClock _clock;
     private readonly InsufficiencyOptions _options;
+    private readonly ITatAgreementSource _agreements;
 
     public InsufficiencySlaProfileService(
         InsuffDbContext db,
         ISystemClock clock,
-        IOptions<InsufficiencyOptions> options)
+        IOptions<InsufficiencyOptions> options,
+        ITatAgreementSource agreements)
     {
         _db = db;
         _clock = clock;
         _options = options.Value;
+        _agreements = agreements;
     }
 
     public InsufficiencySlaPolicy DefaultPolicy => _options.DefaultPolicy;
 
     /// <summary>
-    /// Resolves the agreement for a customer. The returned policy carries the customer key even when
-    /// it falls back to the default, so the snapshot on the insufficiency stays self-describing.
+    /// Resolves the agreement for a customer. Order matters and is deliberate:
+    /// <list type="number">
+    /// <item>the TAT agreement the key account manager authored in OptimumCore - the system of record;</item>
+    /// <item>the local operator profile, for a customer whose contract is maintained here;</item>
+    /// <item>the house default, so nothing ever fails for a missing row.</item>
+    /// </list>
+    /// Reading the same document the case clocks read is what stops one insufficiency from being red here and
+    /// purple in the SLA screen.
     /// </summary>
     public async Task<InsufficiencySlaPolicy> ResolveAsync(
         string? customerId,
@@ -47,6 +57,13 @@ public sealed class InsufficiencySlaProfileService
         if (key.Length == 0)
         {
             return _options.DefaultPolicy;
+        }
+
+        var tat = await _agreements.TryResolveAsync(key, cancellationToken);
+
+        if (tat is not null)
+        {
+            return InsufficiencySlaPolicy.FromTat(tat, key);
         }
 
         var profile = await _db.SlaProfiles

@@ -79,6 +79,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<ClientPersonalDataFieldVersion> ClientPersonalDataFieldVersions => Set<ClientPersonalDataFieldVersion>();
 
+    public DbSet<ClientTatAgreement> ClientTatAgreements => Set<ClientTatAgreement>();
+
     public DbSet<ClientCheckDefinitionVersion> ClientCheckDefinitionVersions => Set<ClientCheckDefinitionVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -638,6 +640,31 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         });
 
         ConfigureClientConfigurationTables(modelBuilder);
+        ConfigureTatTables(modelBuilder);
+    }
+
+    /// <summary>
+    /// The TAT agreement: one document per client. It is a document rather than twenty columns because the
+    /// clocks read it whole and the publication snapshot stores it whole; the fingerprint makes two versions
+    /// comparable by value.
+    /// </summary>
+    private static void ConfigureTatTables(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ClientTatAgreement>(entity =>
+        {
+            entity.ToTable("CoreClientTatAgreements");
+            entity.HasKey(agreement => agreement.Id);
+            entity.Property(agreement => agreement.AgreementJson).IsRequired();
+            entity.Property(agreement => agreement.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(agreement => agreement.UpdatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(agreement => agreement.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(agreement => agreement.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // One live agreement per client: a second PUT replaces it, it never forks.
+            entity.HasIndex(agreement => agreement.ClientId).IsUnique();
+        });
     }
 
     /// <summary>Prices, personal-data fields and the frozen per-client check versions.</summary>

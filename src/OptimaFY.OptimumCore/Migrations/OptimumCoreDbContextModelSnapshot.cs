@@ -1001,6 +1001,52 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.ToTable("CoreClientPublications", (string)null);
                 });
 
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientTatAgreement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AgreementJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ConfigurationVersion")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId")
+                        .IsUnique();
+
+                    b.ToTable("CoreClientTatAgreements", (string)null);
+                });
+
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.CoreCheckDefinition", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1685,6 +1731,12 @@ namespace OptimaFY.OptimumCore.Migrations
                         },
                         new
                         {
+                            Code = "clients.tat",
+                            Area = "clients",
+                            Description = "Maintain a client's TAT agreement: targets, units, working week, bands, pause stages and the follow-up plan."
+                        },
+                        new
+                        {
                             Code = "workflows.read",
                             Area = "workflows",
                             Description = "Read the global workflow design catalogue."
@@ -1936,6 +1988,11 @@ namespace OptimaFY.OptimumCore.Migrations
                         new
                         {
                             RoleCode = "admin",
+                            PermissionCode = "clients.tat"
+                        },
+                        new
+                        {
+                            RoleCode = "admin",
                             PermissionCode = "workflows.read"
                         },
                         new
@@ -2122,6 +2179,11 @@ namespace OptimaFY.OptimumCore.Migrations
                         {
                             RoleCode = "key_account_manager",
                             PermissionCode = "clients.caseflow"
+                        },
+                        new
+                        {
+                            RoleCode = "key_account_manager",
+                            PermissionCode = "clients.tat"
                         },
                         new
                         {
@@ -2356,6 +2418,15 @@ namespace OptimaFY.OptimumCore.Migrations
                 });
 
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientPublication", b =>
+                {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientTatAgreement", b =>
                 {
                     b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
                         .WithMany()

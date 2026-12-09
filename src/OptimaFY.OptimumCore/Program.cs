@@ -43,6 +43,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfig
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientTatAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPackageAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();

@@ -196,7 +196,19 @@ CoreClients (Id)
         +-- CoreClientCheckPackages      PackageCode (one Active), Price (frozen), DefinitionJson (frozen)
         +-- CoreClientCheckKeywords      Keyword (unique per client), CheckCode, Language
         +-- CoreClientConfigurationHistory  FromVersion -> ToVersion, ChangeType, SnapshotJson
+        +-- CoreClientTatAgreements (one per client)  AgreementJson (TatAgreement), Fingerprint, ConfigurationVersion, UpdatedBy
 ```
+
+`CoreClientTatAgreements` is the client's **TAT agreement** — the case clock and the insufficiency clock,
+their units (working or calendar hours/days), the working week, the traffic-light bands, the stages each clock
+pauses on and the follow-up plan (attempt count, offsets, channels). It is authored here, by the key account
+manager (`clients.tat`), because it is a commercial promise about the client and not a property of the engine
+that measures it. Because it is part of the configuration it takes part in the lifecycle: a write bumps
+`ConfigurationVersion`, writes `tat.updated` to the client audit, and the publication snapshot captures the
+document and its fingerprint. The clocks read it over
+`GET /api/v1/core/tat-agreements/{clientCode}` and snapshot it onto the row they start, so editing the
+agreement never rewrites a deadline an applicant has already been told about. The mechanics are in
+[07 · Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA).
 
 Uniqueness, enforced where the platform can enforce it:
 
@@ -410,6 +422,7 @@ KAM scoping answer.
 | GET | `/internal/clients/by-code/{clientCode}/caseflow` | the same, keyed by `CaseFile.CustomerId` |
 | GET | `/internal/clients/by-code/{clientCode}/configuration` | readiness + the workflow/package/checks a case must pin |
 | GET | `/internal/clients/kam/{agentId}/codes` | the client codes this KAM owns (empty = see nothing) |
+| GET | `/api/v1/core/tat-agreements/{clientCode}` | the client's TAT agreement the clocks measure against (house baseline when none is authored) |
 | GET | `/internal/workflow-definitions/{definitionId}/{version}` | a published body + fingerprint |
 | GET | `/internal/workflow-manifest` | `[{ definitionId, version, fingerprint }]`, no bodies |
 | GET | `/internal/check-manifest` | `[{ checkCode, version, fingerprint }]`, no bodies |

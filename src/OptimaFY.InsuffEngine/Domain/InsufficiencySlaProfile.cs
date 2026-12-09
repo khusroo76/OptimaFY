@@ -30,7 +30,19 @@ public sealed class InsufficiencySlaProfile
 
     public bool PauseWindowWhileReviewing { get; private set; }
 
-    /// <summary>Channel mix of the seven follow-up attempts ("email,email,call,call,call,sms,whatsapp").</summary>
+    /// <summary>Dimension and calendar of the window and the bands (working or calendar hours/days).</summary>
+    public TatUnit Unit { get; private set; } = TatUnit.WorkingDays;
+
+    /// <summary>The customer's working week as CSV; empty means the deployment's own week.</summary>
+    public string WorkingWeek { get; private set; } = string.Empty;
+
+    /// <summary>How many follow-up attempts this customer's plan makes (the BRD baseline is seven).</summary>
+    public int AttemptCount { get; private set; } = InsufficiencyPlan.MaxAttempts;
+
+    /// <summary>The offsets between attempts, relative to the previous one ("1,3,3,3,3,1,1").</summary>
+    public string AttemptDelays { get; private set; } = string.Empty;
+
+    /// <summary>Channel mix of the follow-up attempts ("email,email,call,call,call,sms,whatsapp").</summary>
     public string FollowUpChannelPlan { get; private set; } = InsufficiencyPlan.DefaultChannelPlan;
 
     public bool IsActive { get; private set; } = true;
@@ -51,6 +63,10 @@ public sealed class InsufficiencySlaProfile
         Thresholds = Thresholds,
         PauseWindowWhileReviewing = PauseWindowWhileReviewing,
         FollowUpChannels = FollowUpChannelPlan,
+        AttemptCount = AttemptCount,
+        AttemptDelays = AttemptDelays,
+        Unit = Unit,
+        WorkingWeek = WorkingWeek,
     };
 
     public static InsufficiencySlaProfile Create(
@@ -66,6 +82,10 @@ public sealed class InsufficiencySlaProfile
             RedMaxDays = policy.Thresholds.RedMax,
             PurpleMaxDays = policy.Thresholds.PurpleMax,
             PauseWindowWhileReviewing = policy.PauseWindowWhileReviewing,
+            Unit = policy.Unit,
+            WorkingWeek = policy.WorkingWeek.Trim(),
+            AttemptCount = policy.AttemptCount,
+            AttemptDelays = TatAgreement.FormatDelays(policy.ResolvedAttemptDelays),
             FollowUpChannelPlan = InsufficiencyPlan.Format(policy.ResolvedFollowUpChannels),
             IsActive = true,
             CreatedAt = now,
@@ -81,6 +101,10 @@ public sealed class InsufficiencySlaProfile
         RedMaxDays = policy.Thresholds.RedMax;
         PurpleMaxDays = policy.Thresholds.PurpleMax;
         PauseWindowWhileReviewing = policy.PauseWindowWhileReviewing;
+        Unit = policy.Unit;
+        WorkingWeek = policy.WorkingWeek.Trim();
+        AttemptCount = policy.AttemptCount;
+        AttemptDelays = TatAgreement.FormatDelays(policy.ResolvedAttemptDelays);
         FollowUpChannelPlan = InsufficiencyPlan.Format(policy.ResolvedFollowUpChannels);
         IsActive = true;
         UpdatedAt = now;

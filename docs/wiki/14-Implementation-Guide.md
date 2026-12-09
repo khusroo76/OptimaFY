@@ -21,7 +21,7 @@
 | 04 | Landing screen per role, composed of read calls | all of the above | [Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
 | 05 | Validation decisions and the insufficiency worklist | InsuffEngine | [Validation](14-Implementation-Guide/05-Validation) |
 | 06 | The applicant correction loop and evidence | InsuffEngine | [Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
-| 07 | The two clocks and their bands | CaseSlaEngine | [Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
+| 07 | Two stopwatch clocks, configured per client (unit, week, bands, pause stages) | CaseSlaEngine | [Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
 | 08 | What the applicant is told (messages and templates) | NotificationEngine | [Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
 | 09 | Client master, workflow binding, check adoption, design catalogues | OptimumCore | [Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
 | 10 | Packages, per-currency prices, keywords, and the pinned intake | OptimumCore + CaseEngine | [Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
@@ -52,7 +52,7 @@ external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call
                   ├─→ 04 sign-in → dashboard recipe per role
                   ├─→ 05 validate → insufficiency raised (worklist, follow-ups)
                   ├─→ 06 applicant returns → evidence attached → re-validation
-                  ├─→ 07 clocks: Validation (hours) + Insufficiency (days), banded
+                  ├─→ 07 clocks: the case clock + the applicant's clock, stopwatches on the client's TAT
                   ├─→ 08 messages: every stage change notifies, wording from templates
                   ├─→ 09 clients: master, owner, workflow binding, checks → configures 02 and 03
                   ├─→ 10 packages, prices, keywords → the pinned intake that creates 02's case

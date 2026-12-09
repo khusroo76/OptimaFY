@@ -34,6 +34,15 @@ public static class Permissions
     /// <summary>Binds a client to a workflow definition and migrates it to a newer global version.</summary>
     public const string ClientsCaseflow = "clients.caseflow";
 
+    /// <summary>
+    /// Maintains a client's TAT agreement: the case and insufficiency targets, their unit (working or
+    /// calendar hours/days), the working week they are measured on, the traffic-light bands, the stages each
+    /// clock pauses on and the follow-up plan (attempt count, delays, channels). This is the key account
+    /// manager's commercial decision, so it is a grant of its own - reading a client does not let you promise
+    /// a turn-around time on its behalf.
+    /// </summary>
+    public const string ClientsTat = "clients.tat";
+
     // Global design catalogues. Authoring a workflow is authoring executable logic, so it is kept
     // separate from `clients.caseflow` on purpose: an operator may bind a published definition
     // without being able to publish a new one.
@@ -80,7 +89,7 @@ public static class Permissions
     public static readonly string[] All =
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
-        ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow,
+        ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow, ClientsTat,
         WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
         ClientsOnboardingSubmit, ClientsReview, ClientsPublish,
         PackagesWrite, PricesWrite, PersonalDataWrite,

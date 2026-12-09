@@ -71,7 +71,7 @@ public sealed class InsufficiencyServiceTests
         });
 
         var configured = Options.Create(options ?? new InsufficiencyOptions());
-        var profiles = new InsufficiencySlaProfileService(db, clock, configured);
+        var profiles = new InsufficiencySlaProfileService(db, clock, configured, NullTatAgreementSource.Instance);
         var root = Path.Combine(Path.GetTempPath(), "optimafy-tests", Guid.NewGuid().ToString("N"));
         var evidence = new FollowUpEvidenceStore(new TestEnvironment(root), configured);
 
@@ -93,8 +93,21 @@ public sealed class InsufficiencyServiceTests
         int window = 10,
         double green = 3,
         double amber = 5,
-        double red = 7) =>
-        new(name, window, green, amber, red, window);
+        double red = 7,
+        int attempts = 4) =>
+        new(
+            name,
+            window,
+            green,
+            amber,
+            red,
+            window,
+            PauseWindowWhileReviewing: true,
+            FollowUpChannels: string.Join(',', Enumerable.Repeat("call", attempts - 1).Prepend("email")),
+            AttemptCount: attempts,
+            AttemptDelays: Enumerable.Repeat(1, attempts).ToArray(),
+            Unit: "working-days",
+            WorkingWeek: "sunday,monday,tuesday,wednesday,thursday");
 
     private static Task<string[]> EventsAsync(InsuffDbContext db) =>
         db.OutboxMessages.Select(message => message.EventType).ToArrayAsync();
@@ -126,7 +139,7 @@ public sealed class InsufficiencyServiceTests
         Assert.Equal(SlaClockState.Running, clock.State);
 
         // A contract renegotiation must not move a deadline the applicant already knows about.
-        await harness.Profiles.UpsertAsync("acme", Input(name: "acme-retail-v2", window: 5));
+        await harness.Profiles.UpsertAsync("acme", Input(name: "acme-retail-v2", window: 5, green: 1, amber: 2, red: 3));
 
         var reread = await harness.Service.GetClockAsync(raised.Value.Id);
 
@@ -287,6 +300,30 @@ public sealed class InsufficiencyServiceTests
             "acme", new InsufficiencySlaProfileInput("acme-retail", 10, 3, 5, 7, 11));
 
         Assert.Equal(ErrorCodes.SlaProfileInvalid, tooLong.Error?.Code);
+
+        // A seven-attempt plan needs fifteen days; a ten day window would strand attempts 5 to 7, so the
+        // agreement is refused instead of silently dropping contacts the customer believes are promised.
+        var stranded = await harness.Profiles.UpsertAsync(
+            "acme", new InsufficiencySlaProfileInput("acme-retail", 10, 3, 5, 7, 10));
+
+        Assert.Equal(ErrorCodes.SlaProfileInvalid, stranded.Error?.Code);
+        Assert.Contains("follow-up plan", stranded.Error!.Message);
+
+        // The same window with a plan that fits is accepted: the rule pushes the author to shorten the plan
+        // instead of silently dropping the last contacts.
+        var shorterPlan = await harness.Profiles.UpsertAsync(
+            "acmeshort",
+            new InsufficiencySlaProfileInput(
+                "acme-retail", 10, 3, 5, 7, 10,
+                AttemptCount: 4,
+                AttemptDelays: [1, 2, 2, 2],
+                FollowUpChannels: "email,call,call,sms"));
+
+        Assert.True(shorterPlan.IsSuccess, shorterPlan.Error?.Message);
+        Assert.Equal(4, shorterPlan.Value.AttemptCount);
+        Assert.Equal(4, shorterPlan.Value.FollowUpPlan!.Count);
+
+        await harness.Profiles.DeactivateAsync("acmeshort");
 
         var created = await harness.Profiles.UpsertAsync("ACMEX", Input());
 
