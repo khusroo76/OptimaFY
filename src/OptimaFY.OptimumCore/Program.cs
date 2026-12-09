@@ -40,6 +40,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientDirect
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCheckAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
@@ -49,6 +50,16 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPackag
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReports>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.LookupAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataUsageLog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.CurrencyRateAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSource>();
+
+// A check body borrows a dropdown's options from the reference data by set key. The interface is what the
+// publish path depends on, so the resolution can be tested with a hand-written source and the module can
+// swap the storage without touching the validator.
+builder.Services.AddScoped<OptimaFY.Core.Validation.ICheckOptionSource>(provider =>
+    provider.GetRequiredService<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSource>());
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
@@ -69,6 +80,10 @@ builder.Services.AddHostedService<AccessBootstrap>();
 // The country and currency masters ship with the platform: seeded idempotently so a fresh database can
 // create a client on day one, and never overwritten, so an operator's edit survives a restart.
 builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Lookups.LookupSeeder>();
+
+// The flat sets - document types, genders, marital statuses, languages - are seeded the same way: inserted only
+// when missing, so an administrator's edit is never undone by a restart.
+builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSeeder>();
 
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);
 

@@ -31,7 +31,9 @@ public sealed record ClientResponse(
     DateTimeOffset? UpdatedAt,
     DateTimeOffset? DeactivatedAt,
     bool Ready = false,
-    IReadOnlyList<string>? Missing = null);
+    IReadOnlyList<string>? Missing = null,
+    string? CountryCode = null,
+    string? CountrySnapshotJson = null);
 
 /// <summary>Filters for <c>GET /api/v1/core/clients</c>. Every member is optional.</summary>
 public sealed record ClientQuery(string? Search = null, Guid? KamAgentId = null, string? Status = null);
@@ -217,7 +219,9 @@ public sealed class ClientDirectory
                 client.UpdatedAt,
                 client.DeactivatedAt,
                 Ready: missing.Count == 0,
-                Missing: missing);
+                Missing: missing,
+                CountryCode: client.CountryCode,
+                CountrySnapshotJson: client.CountrySnapshotJson);
         }).ToArray();
     }
 

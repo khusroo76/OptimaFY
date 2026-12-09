@@ -4,6 +4,7 @@ using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
+using OptimaFY.OptimumCore.Application.Lookups;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
 
@@ -26,6 +27,12 @@ public sealed record UpdateClientRequest(
 public sealed record AssignKamRequest(Guid? KamAgentId);
 
 /// <summary>
+/// Puts a client in a country, or takes it out of one. Only the code is submitted: the label the screen prints is
+/// frozen from the master at that moment, so the caller cannot invent a country the master does not hold.
+/// </summary>
+public sealed record SetClientCountryRequest(string? CountryCode);
+
+/// <summary>
 /// The client master's write path. Four rules are enforced here and nowhere else:
 /// <list type="number">
 ///   <item>the client code is unique and conformed (case-insensitively, on every provider);</item>
@@ -46,6 +53,7 @@ public sealed class ClientAdmin
     private readonly ClientDirectory _directory;
     private readonly IInFlightCaseGateway _cases;
     private readonly ICurrentUser _currentUser;
+    private readonly ReferenceDataUsageLog _usage;
 
     public ClientAdmin(
         OptimumCoreDbContext db,
@@ -54,7 +62,8 @@ public sealed class ClientAdmin
         KamDirectory kams,
         ClientDirectory directory,
         IInFlightCaseGateway cases,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        ReferenceDataUsageLog usage)
     {
         _db = db;
         _clock = clock;
@@ -63,6 +72,7 @@ public sealed class ClientAdmin
         _directory = directory;
         _cases = cases;
         _currentUser = currentUser;
+        _usage = usage;
     }
 
     public async Task<Result<ClientResponse>> CreateAsync(
@@ -140,6 +150,97 @@ public sealed class ClientAdmin
         var summary = client.ClientNameEn != before
             ? $"{client.ClientCode} renamed from '{before}' to '{client.ClientNameEn}'."
             : $"{client.ClientCode} details updated.";
+
+        _audit.Record(UserAuditActions.ClientUpdated, AuditEntityTypes.Client, client.Id, summary);
+
+        RecordTimeline(client, summary);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<ClientResponse>.Ok((await _directory.ProjectAsync([client], cancellationToken))[0]);
+    }
+
+    /// <summary>
+    /// Puts the client in a country, and freezes what the master said at that moment. The master is data an
+    /// administrator edits; the client's country is a fact about the client, so the snapshot is taken here, once,
+    /// and the usage register is told - which is what stops the country row being deleted while a client sits in it.
+    /// </summary>
+    public async Task<Result<ClientResponse>> SetCountryAsync(
+        Guid clientId,
+        string? countryCode,
+        CancellationToken cancellationToken = default)
+    {
+        var client = await _db.Clients.FirstOrDefaultAsync(entity => entity.Id == clientId, cancellationToken);
+
+        if (client is null)
+        {
+            return ClientDirectory.NotFound(clientId);
+        }
+
+        var previousCode = client.CountryCode;
+        var code = string.IsNullOrWhiteSpace(countryCode) ? null : Country.Normalize(countryCode);
+        CountrySnapshot? snapshot = null;
+
+        if (code is not null)
+        {
+            var country = await _db.Countries.AsNoTracking()
+                .FirstOrDefaultAsync(entity => entity.Code == code, cancellationToken);
+
+            if (country is null)
+            {
+                return Result<ClientResponse>.Fail(ErrorCodes.CountryNotFound,
+                    $"No country exists with the code '{code}'.");
+            }
+
+            if (!country.IsActive)
+            {
+                return Result<ClientResponse>.Fail(ErrorCodes.CountryInactive,
+                    $"Country '{code}' is deactivated; reactivate it before placing a client in it.");
+            }
+
+            snapshot = CountrySnapshot.From(country, _clock.UtcNow);
+        }
+
+        client.SetCountry(code, _clock.UtcNow, snapshot?.ToJson());
+
+        if (code is null)
+        {
+            await _usage.ReleaseAsync(
+                ReferenceDataSets.Countries, previousCode ?? string.Empty,
+                ReferenceDataUsedBy.Client, client.Id, cancellationToken);
+        }
+
+        if (snapshot is not null)
+        {
+            if (previousCode is not null &&
+                !string.Equals(previousCode, code, StringComparison.OrdinalIgnoreCase))
+            {
+                await _usage.ReleaseAsync(
+                    ReferenceDataSets.Countries, previousCode, ReferenceDataUsedBy.Client, client.Id,
+                    cancellationToken);
+            }
+
+            await _usage.RecordAsync(
+                ReferenceDataSets.Countries,
+                code!,
+                ReferenceDataUsedBy.Client,
+                client.Id,
+                client.ClientCode,
+                new LookupSnapshot(
+                    ReferenceDataSets.Countries,
+                    code!,
+                    snapshot.LabelEn,
+                    snapshot.LabelAr,
+                    Description: null,
+                    AttributesJson: snapshot.PhoneCode,
+                    snapshot.CapturedAt),
+                _currentUser.SubjectName,
+                cancellationToken);
+        }
+
+        var summary = code is null
+            ? $"{client.ClientCode} has no country."
+            : $"{client.ClientCode} is in {(snapshot is null ? code : snapshot.LabelEn)} ({code}).";
 
         _audit.Record(UserAuditActions.ClientUpdated, AuditEntityTypes.Client, client.Id, summary);
 

@@ -67,6 +67,12 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<Currency> Currencies => Set<Currency>();
 
+    public DbSet<ReferenceDataItem> ReferenceDataItems => Set<ReferenceDataItem>();
+
+    public DbSet<ReferenceDataUsage> ReferenceDataUsages => Set<ReferenceDataUsage>();
+
+    public DbSet<CurrencyRate> CurrencyRates => Set<CurrencyRate>();
+
     public DbSet<ClientApproval> ClientApprovals => Set<ClientApproval>();
 
     public DbSet<ClientPublication> ClientPublications => Set<ClientPublication>();
@@ -128,6 +134,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureClients(modelBuilder);
         ConfigureDefinitions(modelBuilder);
         ConfigureLookups(modelBuilder);
+        ConfigureReferenceData(modelBuilder);
         ConfigureOnboarding(modelBuilder);
     }
 
@@ -307,6 +314,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(client => client.ClientAddressEn).HasMaxLength(400).IsRequired();
             entity.Property(client => client.ClientAddressAr).HasMaxLength(400);
             entity.Property(client => client.CountryCode).HasMaxLength(2);
+
+            // The country as it read when the client was placed in it. A snapshot, not a foreign key: the master
+            // row may be renamed or retired, and the client's address block must not follow it.
+            entity.Property(client => client.CountrySnapshotJson).HasMaxLength(1000);
             entity.Property(client => client.Status).HasConversion<int>();
             entity.Property(client => client.OnboardingStatus).HasConversion<int>();
             entity.Property(client => client.RejectionReason).HasMaxLength(1000);
@@ -577,6 +588,61 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
             entity.HasIndex(currency => currency.CodeNormalized).IsUnique();
             entity.HasIndex(currency => new { currency.IsActive, currency.NameEn });
+        });
+    }
+
+    /// <summary>
+    /// The generic half of the reference data, the usage rows that turn delete into a decision rather than a
+    /// guess, and the currency-rate history. A document type is data an administrator maintains, so it lives
+    /// in a table - but it carries no invariants of its own, so it shares one table with the other flat sets
+    /// and is keyed by the pair (set, code) that callers actually store.
+    /// </summary>
+    private static void ConfigureReferenceData(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ReferenceDataItem>(entity =>
+        {
+            entity.ToTable("CoreReferenceDataItems");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.SetCode).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Code).HasMaxLength(ReferenceDataItem.MaxCodeLength).IsRequired();
+            entity.Property(item => item.CodeNormalized).HasMaxLength(ReferenceDataItem.MaxCodeLength).IsRequired();
+            entity.Property(item => item.LabelEn).HasMaxLength(ReferenceDataItem.MaxLabelLength).IsRequired();
+            entity.Property(item => item.LabelAr).HasMaxLength(ReferenceDataItem.MaxLabelLength);
+            entity.Property(item => item.Description).HasMaxLength(500);
+            entity.Property(item => item.CreatedBy).HasMaxLength(200);
+            entity.Property(item => item.RowVersion).IsRowVersion();
+
+            entity.HasIndex(item => new { item.SetCode, item.CodeNormalized }).IsUnique();
+            entity.HasIndex(item => new { item.SetCode, item.IsActive, item.DisplayOrder });
+        });
+
+        modelBuilder.Entity<ReferenceDataUsage>(entity =>
+        {
+            entity.ToTable("CoreReferenceDataUsages");
+            entity.HasKey(usage => usage.Id);
+            entity.Property(usage => usage.SetCode).HasMaxLength(40).IsRequired();
+            entity.Property(usage => usage.ItemCode).HasMaxLength(ReferenceDataItem.MaxCodeLength).IsRequired();
+            entity.Property(usage => usage.UsedByType).HasMaxLength(40).IsRequired();
+            entity.Property(usage => usage.UsedByLabel).HasMaxLength(200).IsRequired();
+            entity.Property(usage => usage.RecordedBy).HasMaxLength(200);
+
+            entity.HasIndex(usage => new { usage.SetCode, usage.ItemCode });
+            entity.HasIndex(usage => new { usage.SetCode, usage.ItemCode, usage.UsedByType, usage.UsedById })
+                .IsUnique();
+        });
+
+        modelBuilder.Entity<CurrencyRate>(entity =>
+        {
+            entity.ToTable("CoreCurrencyRates");
+            entity.HasKey(rate => rate.Id);
+            entity.Property(rate => rate.CurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(rate => rate.BaseCurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(rate => rate.Rate).HasPrecision(19, CurrencyRate.MaxRateDecimals);
+            entity.Property(rate => rate.RecordedBy).HasMaxLength(200);
+            entity.Property(rate => rate.RowVersion).IsRowVersion();
+
+            entity.HasIndex(rate => new { rate.CurrencyCode, rate.BaseCurrencyCode, rate.EffectiveFrom })
+                .IsUnique();
         });
     }
 

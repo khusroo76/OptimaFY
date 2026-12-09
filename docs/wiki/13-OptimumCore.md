@@ -410,6 +410,41 @@ the package. `QuoteAsync` is pure arithmetic: `price + Σ(selected optional unit
 `CheckKeywordAdmin` is the client's vocabulary (D5): adding a keyword proves the client runs that check, and
 `ResolveAsync` turns an applicant's free text into check codes — longest keyword first, one match per check.
 
+### Reference and master data
+
+`ReferenceDataAdmin` is the one door onto the six sets the platform runs on. Two storage shapes sit behind it and
+one contract in front of it:
+
+| Set | Storage | Rules of its own |
+|---|---|---|
+| `countries`, `currencies` | `CoreCountries`, `CoreCurrencies` (typed masters) | ISO shape, decimal precision, dialling code |
+| `document-types`, `genders`, `marital-statuses`, `languages` | `CoreReferenceDataItems`, keyed `(setCode, code)` | order, labels, optional `attributesJson` |
+
+`ReferenceDataUsageLog` is the register of **what holds what**: a row is written in the same unit of work as the
+thing that took the value (the caller saves, the log only stages), and the admin service reads it before it
+deletes or deactivates anything. That is what turns a delete into `lookup_in_use` with holder labels instead of a
+hole in an audit. `lookup_delete_not_supported` covers the typed masters, which are deactivated, never deleted.
+
+`CurrencyRateAdmin` keeps the exchange-rate history **append-only**, and resolves "the rate in force" as the
+newest row effective on or before a date — never the newest row typed. `SnapshotAsync` freezes a currency and its
+rate for the row that is about to quote it, and tolerates a missing rate: the price is still a price, it simply
+carries no conversion figure.
+
+`ReferenceDataSource` implements `ICheckOptionSource`: the publish path (catalogue and client-authored alike) asks
+it once per set named by a field's `optionsFrom`, and the resolved options are frozen into the stored body, with
+the set key kept as provenance. `CheckDefinitionValidator.ParseStored` therefore accepts a body that carries both
+(the frozen form), while `ParseForPublish` refuses it — readers accept every document ever written, writers
+enforce today's rules.
+
+`ClientCheckAdmin` adds the second way a check reaches a client: authored for that client alone (`Origin =
+Authored`), revised in place with every previous body kept in `CoreClientCheckDefinitionVersions`, and retired
+rather than deleted. A catalogue copy has no revision path here (`client_check_not_authored`); it moves by
+re-adopting a published version.
+
+Both seeders (`LookupSeeder`, `ReferenceDataSeeder`) insert **only what is missing**, so an administrator's
+rename, reordering or deactivation survives a restart — and neither stops the host when it fails, because these
+are data, not schema.
+
 ### Service-to-service reads
 
 These carry the DTO directly (no `ApiResponse` envelope) and require the `internal` scheme
@@ -491,6 +526,11 @@ its `isDev` gating, the v1 roster projection, the caseload ledger, the audit tra
 client master (code conformance, case-insensitive uniqueness, KAM eligibility, audited moves), the
 copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator (the
 seven types, the required bilingual labels, the bidi guard, the two option shapes) and the runtime data
-validator — 151 of the suite's 397 tests. `tests/OptimaFY.Tests/Security` adds
+validator, the reference-data module (`ReferenceDataAdminTests`: one shape for both houses, the
+delete/deactivate rules, insert-if-missing seeding, the usage register), the currency-rate history
+(`CurrencyRateTests`: as-of resolution, append-only duplicates, snapshots that tolerate a missing rate), the
+client country snapshot (`ClientCountrySnapshotTests`: a rename in the master leaves the client alone) and
+client-authored checks (`ClientCheckAdminTests`: frozen `optionsFrom` options, revision log, catalogue copies
+refused). `tests/OptimaFY.Tests/Security` adds
 `CaseActorRolesTests`, which pins the KAM → `CaseActor` mapping and the "no slug silently becomes
 `System`" invariant.

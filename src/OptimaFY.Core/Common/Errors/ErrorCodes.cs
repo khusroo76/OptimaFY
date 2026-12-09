@@ -174,6 +174,7 @@ public static class ErrorCodes
     public const string ClientCheckNotFound = "client_check_not_found";
     public const string ClientCheckCodeExists = "client_check_code_exists";
     public const string ClientCheckInvalid = "client_check_invalid";
+    public const string ClientCheckNotAuthored = "client_check_not_authored";
 
     // Personal-data fields pinned to a case
     public const string PersonalDataFieldNotFound = "personal_data_field_not_found";
@@ -188,6 +189,19 @@ public static class ErrorCodes
     public const string CurrencyCodeExists = "currency_code_exists";
     public const string CurrencyInactive = "currency_inactive";
     public const string CurrencyPrecisionInvalid = "currency_precision_invalid";
+
+    // Reference data (`/api/v1/core/reference-data`): one module, one set of answers, whatever the set holds
+    public const string LookupSetUnknown = "lookup_set_unknown";
+    public const string LookupItemNotFound = "lookup_item_not_found";
+    public const string LookupItemExists = "lookup_item_exists";
+
+    /// <summary>Something holds the value, so the row may not be removed or switched off. The holders ride along.</summary>
+    public const string LookupInUse = "lookup_in_use";
+
+    /// <summary>The rows live in a master table of their own: deactivate, never delete.</summary>
+    public const string LookupDeleteNotSupported = "lookup_delete_not_supported";
+    public const string CurrencyRateExists = "currency_rate_exists";
+    public const string CurrencyRateMissing = "currency_rate_missing";
 
     // Intake (`POST /internal/intake/resolve` and `/api/cases/intake`)
     public const string IntakeDuplicateCheck = "intake_duplicate_check";
@@ -209,7 +223,8 @@ public static class ErrorCodes
             or ClientPackageInvalid or ClientRejectionReasonRequired
             or CountryInactive or CurrencyInactive or CurrencyPrecisionInvalid
             or PersonalDataFieldInvalid or ClientCheckInvalid
-            or IntakeDuplicateCheck or IntakeCheckUnresolved or IntakeDocumentMissing => 400,
+            or IntakeDuplicateCheck or IntakeCheckUnresolved or IntakeDocumentMissing
+            or LookupSetUnknown or CurrencyRateMissing => 400,
         Unauthorized or InvalidCredentials => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled => 403,
@@ -220,7 +235,8 @@ public static class ErrorCodes
             or WorkflowDefinitionNotFound or CheckDefinitionNotFound
             or PackageDefinitionNotFound or CheckKeywordNotFound
             or ClientPackageNotFound or ClientCheckNotFound
-            or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound => 404,
+            or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
+            or LookupItemNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -235,12 +251,13 @@ public static class ErrorCodes
             or CheckCodeExists
             or CheckNotConfigured or CheckNotPublished
             or PackageCodeExists or PackageInUse or PackageNotConfigured
-            or ClientPackageCodeExists or ClientCheckCodeExists
+            or ClientPackageCodeExists or ClientCheckCodeExists or ClientCheckNotAuthored
             or ClientPackageVersionUnknown or ClientPackagePriceMissing
             or ClientPackageCurrencyNotPriced
             or ClientOnboardingStateInvalid or ClientPublishBlocked or ClientNotPublished
             or PersonalDataFieldExists or CountryCodeExists or CurrencyCodeExists
-            or CheckKeywordExists => 409,
+            or CheckKeywordExists
+            or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,

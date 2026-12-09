@@ -21,6 +21,7 @@ public static class CheckDefinitionValidator
     public const int MaxOptions = 100;
     public const int MaxOptionLength = 200;
     public const int MaxPatternLength = 200;
+    public const int MaxOptionSetLength = 50;
     public const int MaxLabelLength = 200;
     public const int MaxTextLength = 2000;
 
@@ -34,16 +35,19 @@ public static class CheckDefinitionValidator
     /// the field an inspector reads is the Arabic one, so a check authored in English only is not
     /// publishable. This is the only entry point a write path may use.
     /// </summary>
-    public static Result<CheckDefinitionSchema> ParseForPublish(string? json) => Parse(json, requireArabic: true);
+    public static Result<CheckDefinitionSchema> ParseForPublish(string? json) => Parse(json, requireArabic: true, allowFrozenOptions: false);
 
     /// <summary>
     /// Parses a body that is already stored - a published version, or a client's frozen copy of one.
     /// Arabic labels are not required, because a version published before the rule existed must keep
     /// validating forever: readers accept every document ever written, writers enforce today's rules.
     /// </summary>
-    public static Result<CheckDefinitionSchema> ParseStored(string? json) => Parse(json, requireArabic: false);
+    public static Result<CheckDefinitionSchema> ParseStored(string? json) => Parse(json, requireArabic: false, allowFrozenOptions: true);
 
-    private static Result<CheckDefinitionSchema> Parse(string? json, bool requireArabic)
+    private static Result<CheckDefinitionSchema> Parse(
+        string? json,
+        bool requireArabic,
+        bool allowFrozenOptions)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -68,10 +72,13 @@ public static class CheckDefinitionValidator
 
         return schema is null
             ? Fail("fields", "The body is not a JSON object.")
-            : Validate(schema, requireArabic);
+            : Validate(schema, requireArabic, allowFrozenOptions);
     }
 
-    private static Result<CheckDefinitionSchema> Validate(CheckDefinitionSchema schema, bool requireArabic)
+    private static Result<CheckDefinitionSchema> Validate(
+        CheckDefinitionSchema schema,
+        bool requireArabic,
+        bool allowFrozenOptions)
     {
         var errors = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
@@ -118,7 +125,7 @@ public static class CheckDefinitionValidator
         }
         else
         {
-            ValidateFields(schema.Fields, requireArabic, Add);
+            ValidateFields(schema.Fields, requireArabic, allowFrozenOptions, Add);
         }
 
         if (errors.Count > 0)
@@ -139,6 +146,7 @@ public static class CheckDefinitionValidator
     private static void ValidateFields(
         IReadOnlyList<CheckFieldSchema> fields,
         bool requireArabic,
+        bool allowFrozenOptions,
         Action<string, string> add)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -180,15 +188,48 @@ public static class CheckDefinitionValidator
                 continue;
             }
 
-            ValidateOptions(field, at, add);
+            ValidateOptions(field, at, allowFrozenOptions, add);
             ValidateBounds(field, at, add);
             ValidatePattern(field, at, add);
         }
     }
 
-    private static void ValidateOptions(CheckFieldSchema field, string at, Action<string, string> add)
+    private static void ValidateOptions(
+        CheckFieldSchema field,
+        string at,
+        bool allowFrozenOptions,
+        Action<string, string> add)
     {
         var needsOptions = field.DataType is CheckFieldTypes.Dropdown or CheckFieldTypes.MultiSelect;
+        var source = string.IsNullOrWhiteSpace(field.OptionsFrom) ? null : field.OptionsFrom.Trim();
+
+        if (source is not null && !needsOptions)
+        {
+            add(at, $"Field type {field.DataType} does not accept an options source.");
+            return;
+        }
+
+        // Both are refused in a body offered for publication, because nothing has resolved the set yet: a body
+        // that claims a set and also brings its own options would store the author's list under the set's name.
+        // A frozen body is the one exception - there the options <em>are</em> the set's, read at publish time, and
+        // the key stays beside them as provenance.
+        if (!allowFrozenOptions && source is not null && field.Options is { Count: > 0 })
+        {
+            add(at, "A field takes either an options source or its own options, not both.");
+            return;
+        }
+
+        if (source is not null)
+        {
+            if (source.Length > MaxOptionSetLength || !CodeShape.IsMatch(source))
+            {
+                add(at, "An option source is a reference-data set key: it starts with a letter and holds up to " +
+                        $"{MaxOptionSetLength} letters, digits, underscores, dashes or dots.");
+            }
+
+            // The options themselves are frozen by the publisher: the only place that can read the masters.
+            return;
+        }
 
         if (!needsOptions)
         {
@@ -389,6 +430,7 @@ public static class CheckDefinitionValidator
             .DistinctBy(option => option.Value, StringComparer.OrdinalIgnoreCase)
             .ToArray(),
         Pattern = string.IsNullOrWhiteSpace(field.Pattern) ? null : field.Pattern.Trim(),
+        OptionsFrom = string.IsNullOrWhiteSpace(field.OptionsFrom) ? null : field.OptionsFrom.Trim(),
     };
 
     private static string? Blank(string? value) =>

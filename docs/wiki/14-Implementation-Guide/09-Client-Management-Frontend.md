@@ -101,6 +101,9 @@ falls back to 25 when you send something out of range.
 | `PATCH` | `/api/v1/core/clients/{clientId}/activate` | `clients.deactivate` | — |
 | `PATCH` | `/api/v1/core/clients/{clientId}/deactivate` | `clients.deactivate` | — |
 | `PUT` | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` | `{ kamAgentId }` (null clears the owner) |
+| `PUT` | `/api/v1/core/clients/{clientId}/country` | `clients.write` | `{ countryCode }` (null clears it); freezes `countrySnapshotJson` — see [12](12-Reference-Data-and-Lookups#snapshot-on-use-a-clients-country) |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/check-definitions` | `checks.read` · `checks.write` | the client's **own** checks — [12](12-Reference-Data-and-Lookups#client-level-checks--a-check-a-client-writes-for-itself) |
+| `GET` · `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/check-definitions/{checkCode}[/revisions]` | `checks.read` · `checks.write` | read / revise / retire an authored check |
 | `GET` | `/api/v1/core/key-account-managers` | `clients.kam` | `?search=&includeInactive=&pageNumber=&pageSize=` |
 
 A client row (`data` of every client route):
@@ -553,3 +556,9 @@ lifecycle. That is the accepted 5a split, and the wiki records it in
 4. Migrate and Retire are behind a confirm dialog that names the versions.
 5. A KAM token renders the whole section read-only, and a case outside its clients shows "not found".
 6. Refetch after every mutation; never patch local state from the request, always from the response.
+7. The client's **country** is picked from `/api/v1/core/lookups/countries`, saved through
+   `PUT …/country`, and rendered from `countrySnapshotJson` — never from the master's current label, which may
+   have been renamed since the client was registered.
+8. Any dropdown in a **check body** is authored with `optionsFrom`, not with a copied list: the picker it
+   renders on the applicant side is the frozen copy in the published body
+   ([12](12-Reference-Data-and-Lookups#borrowing-a-list-in-a-check-body-optionsfrom)).

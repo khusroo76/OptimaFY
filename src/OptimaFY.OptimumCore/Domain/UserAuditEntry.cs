@@ -73,6 +73,10 @@ public static class UserAuditActions
     public const string ClientCheckMigrated = "client.check-migrated";
     public const string ClientCheckRetired = "client.check-retired";
 
+    // A check the client wrote for itself, instead of adopting one from the global catalogue
+    public const string ClientCheckAuthored = "client.check-authored";
+    public const string ClientCheckRevised = "client.check-revised";
+
     // Global design catalogues
     public const string WorkflowDefinitionCreated = "workflow-definition.created";
     public const string WorkflowDefinitionPublished = "workflow-definition.published";

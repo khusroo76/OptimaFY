@@ -259,13 +259,33 @@ rest, because each one blocks a flow a user can walk into:
 
 | Follow-up | Now | Closes when |
 |---|---|---|
-| A client's **country** cannot be set through the API | `Client.CountryCode` / `Client.SetCountry` exist and `country` is a publish blocker, but `POST`/`PUT /api/v1/core/clients` neither accept nor return it, so a client created through the SPA can never clear the blocker and `publish` refuses it | `PUT /api/v1/core/clients/{id}/country { countryCode }` ships over the existing domain method (`client.country-changed` is already in the client audit vocabulary) |
+| ~~A client's **country** cannot be set through the API~~ | **closed:** `PUT /api/v1/core/clients/{id}/country` ships, and it freezes what the master said onto the client — see [12 · Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) | — |
 | Publication does not gate the intake | `publish` is the last rung and `client_not_published` exists, but `ClientReadiness` (`client-inactive` / `caseflow` / `checks`) never consults the release, so a case can start for an unpublished-but-ready client | every active client has been published once, then readiness gains a `published` term |
 
 Also outstanding, and smaller: **a decision notifies nobody** (the history row is written, the message is
 not), and a KAM cannot adopt a check or maintain keywords (`POST /clients/{id}/checks` and the keyword routes
 are gated on `checks.write`, which the KAM role does not hold) — so a KAM can only build a package from checks
 an administrator or team leader adopted first.
+
+## 15. Reference and master data shipped; two snapshots remain
+
+**Now:** the admin-managed module is built — six sets behind one contract, the usage register that makes delete
+and deactivate safe, the append-only currency-rate history, `optionsFrom` resolved and frozen at publish, the
+checks a client authors for itself, and a client's country frozen on use. It is documented for the SPA in
+[12 · Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) and for the service in
+[13 · OptimumCore](13-OptimumCore). Two rows still read their master live instead of carrying a snapshot:
+
+| Follow-up | Now | Closes when |
+|---|---|---|
+| A package **price** carries the currency code, not the rate it was quoted at | `ClientPackagePrice.CurrencyCode` + `Amount`; `CurrencyRateAdmin.SnapshotAsync` exists and is exercised by tests, but no column stores its result | `ClientPackagePrice` gains the snapshot columns (label, precision, base, rate, effective-from) in a follow-up migration, written inside the same save as the amount |
+| A **personal-data field** offering a list carries the options inline, not the set they came from | `ClientPersonalDataField` stores its own options; `optionsFrom` is honoured in check bodies only | the field gains `OptionsJson` frozen from the reference data at save time, the same way a check body does |
+
+Both are the same shape of change and neither is blocked on anything else: the service that takes the snapshot
+(`CurrencyRateAdmin.SnapshotAsync`, `ICheckOptionSource`) already exists, so the work is a column, a migration and
+one call each.
+
+Also outstanding here: the reference-data **screens** are documented, not built — the SPA chapter describes the
+six routes a set editor needs, but no React page consumes them yet.
 
 ## Priority order
 

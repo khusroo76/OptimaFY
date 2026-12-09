@@ -72,19 +72,22 @@ public sealed class CheckDefinitionCatalog
     private readonly UserAuditLog _audit;
     private readonly ICurrentUser _currentUser;
     private readonly IInFlightCaseGateway _cases;
+    private readonly ICheckOptionSource _options;
 
     public CheckDefinitionCatalog(
         OptimumCoreDbContext db,
         ISystemClock clock,
         UserAuditLog audit,
         ICurrentUser currentUser,
-        IInFlightCaseGateway cases)
+        IInFlightCaseGateway cases,
+        ICheckOptionSource options)
     {
         _db = db;
         _clock = clock;
         _audit = audit;
         _currentUser = currentUser;
         _cases = cases;
+        _options = options;
     }
 
     public async Task<PagedResponse<CheckDefinitionResponse>> ListAsync(
@@ -211,6 +214,23 @@ public sealed class CheckDefinitionCatalog
                 $"The body declares code '{parsed.Value.Code}' but this definition is '{check.CheckCode}'."));
         }
 
+        // A dropdown that names a set borrows its options from the reference data. Resolving here - once, at
+        // publish - is what makes the version immutable in the way that matters: the options are frozen into the
+        // stored body, so renaming a document type tomorrow cannot change what this version asks today. A set the
+        // platform does not hold is a refusal, not an empty picker.
+        var resolved = await parsed.Value.ResolveOptionsAsync(_options, cancellationToken);
+
+        if (resolved.IsFailure)
+        {
+            return Result<CheckVersionResponse>.Fail(ErrorCodes.LookupSetUnknown,
+                "The body asks for options from " +
+                string.Join(", ", resolved.MissingSets.Select(set => "'" + set + "'")) +
+                ", which the platform does not hold or holds no active rows for. Correct the set key, or add " +
+                "the rows to the reference data, before publishing.");
+        }
+
+        var schema = resolved.Schema;
+
         // Families are open data (D1), but a check with no family cannot be grouped in a report, so the
         // family gate belongs here - at publish - rather than surfacing as an ungrouped row on a live case.
         var family = CheckFamily.Normalise(
@@ -224,7 +244,7 @@ public sealed class CheckDefinitionCatalog
                 "family the client uses) before it can be published.");
         }
 
-        var canonical = parsed.Value.ToCanonicalJson();
+        var canonical = schema.ToCanonicalJson();
         var now = _clock.UtcNow;
         var version = check.CurrentVersion + 1;
 
@@ -233,7 +253,7 @@ public sealed class CheckDefinitionCatalog
             version,
             canonical,
             WorkflowDefinitionRules.Fingerprint(canonical),
-            parsed.Value.Fields.Count,
+            schema.Fields.Count,
             now,
             _currentUser.SubjectName,
             family);
@@ -244,7 +264,7 @@ public sealed class CheckDefinitionCatalog
 
         _audit.Record(UserAuditActions.CheckDefinitionPublished, AuditEntityTypes.CheckDefinition, check.Id,
             $"Check definition '{check.CheckCode}' published as version {version} " +
-            $"({parsed.Value.Fields.Count} fields, family '{family}').");
+            $"({schema.Fields.Count} fields, family '{family}').");
 
         await _db.SaveChangesAsync(cancellationToken);
 

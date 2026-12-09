@@ -169,6 +169,7 @@ public static class ErrorCatalog
         new(ErrorCodes.ClientCheckNotFound, "Client check not found", "The client has not adopted a check with that code."),
         new(ErrorCodes.ClientCheckCodeExists, "Client check code exists", "The client already has a check with that code."),
         new(ErrorCodes.ClientCheckInvalid, "Client check invalid", "The client check body cannot be read or does not belong to the client."),
+        new(ErrorCodes.ClientCheckNotAuthored, "Client check not authored", "The check was adopted from the catalogue, so it is revised by adopting a newer version, not by editing the copy."),
 
         // Personal-data fields pinned to a case
         new(ErrorCodes.PersonalDataFieldNotFound, "Personal-data field not found", "The client has no personal-data field with that id."),
@@ -183,6 +184,15 @@ public static class ErrorCatalog
         new(ErrorCodes.CurrencyCodeExists, "Currency code exists", "The currency master already holds that code."),
         new(ErrorCodes.CurrencyInactive, "Currency inactive", "The currency is deactivated, so a package cannot be priced in it."),
         new(ErrorCodes.CurrencyPrecisionInvalid, "Currency precision invalid", "A currency allows 0-4 decimal places."),
+
+        // Reference-data sets: the administrator-maintained vocabularies a check or a form borrows from
+        new(ErrorCodes.LookupSetUnknown, "Reference-data set unknown", "The platform owns no reference-data set with that key."),
+        new(ErrorCodes.LookupItemNotFound, "Reference-data item not found", "The set holds no row with that code."),
+        new(ErrorCodes.LookupItemExists, "Reference-data item exists", "The set already holds a row with that code."),
+        new(ErrorCodes.LookupInUse, "Reference-data item in use", "Something holds the value, so the row can be deactivated but not deleted."),
+        new(ErrorCodes.LookupDeleteNotSupported, "Reference-data delete not supported", "The set lives in a master table of its own: deactivate the row instead of deleting it."),
+        new(ErrorCodes.CurrencyRateExists, "Currency rate exists", "A rate for that currency, base and effective moment is already on record."),
+        new(ErrorCodes.CurrencyRateMissing, "Currency rate missing", "No rate is on record for that currency and base as of the requested date."),
 
         // Intake
         new(ErrorCodes.IntakeDuplicateCheck, "Duplicate check in intake", "The intake names the same check twice."),

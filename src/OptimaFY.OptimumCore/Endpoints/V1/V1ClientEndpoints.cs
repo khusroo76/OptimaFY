@@ -112,6 +112,17 @@ public static class V1ClientEndpoints
             .RequirePermission(Permissions.ClientsDeactivate)
             .WithName("V1DeactivateClient");
 
+        clients.MapPut("/{clientId:guid}/country", async (
+                Guid clientId,
+                SetClientCountryRequest request,
+                ClientAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.SetCountryAsync(clientId, request.CountryCode, cancellationToken)).Match(
+                    client => V1Response.Ok(client, "Client country set."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1SetClientCountry");
+
         clients.MapPut("/{clientId:guid}/key-account-manager", async (
                 Guid clientId,
                 AssignKamRequest request,

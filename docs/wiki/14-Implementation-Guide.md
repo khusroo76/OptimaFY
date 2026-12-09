@@ -26,6 +26,7 @@
 | 09 | Client master, workflow binding, check adoption, design catalogues | OptimumCore | [Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
 | 10 | Packages, per-currency prices, keywords, and the pinned intake | OptimumCore + CaseEngine | [Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
 | 11 | The onboarding ladder that releases a client's configuration | OptimumCore | [Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
+| 12 | The master data every screen borrows from, FX history, and the checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
 
 Chapter [03](14-Implementation-Guide/03-Check-Creation) documents the stage machine, now keyed by **check
 code** rather than by a fixed three-spoke enum: the *configurable* catalogue it used to call planned has
@@ -42,6 +43,12 @@ records are [15 · Packages and check intake](15-Packages-and-Check-Intake) and
 Chapter [01](14-Implementation-Guide/01-User-Management) now works the same way: it documents the running
 identity contract **and** a per-area "Target contract v1 — Planned" block beside it (password sign-in, OTP for
 external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call anything from that page.
+
+Chapter [12](14-Implementation-Guide/12-Reference-Data-and-Lookups) is the module the other chapters borrow from:
+the six reference-data sets (countries, currencies, document types, genders, marital statuses, languages), the
+currency-rate history, `optionsFrom` in check bodies, the checks a client authors for itself, and the snapshot a
+client's country freezes when it is chosen. The legacy `/api/v1/core/lookups/countries` and `/lookups/currencies`
+routes stay exactly where they are — the module is the same tables behind a wider door.
 
 ## The flow these chapters follow
 

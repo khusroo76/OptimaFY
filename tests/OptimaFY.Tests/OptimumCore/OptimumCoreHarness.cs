@@ -167,6 +167,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCheckAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
@@ -184,6 +185,12 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientPersonalDataAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReports>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.LookupAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataUsageLog>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.CurrencyRateAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSource>();
+        services.AddScoped<OptimaFY.Core.Validation.ICheckOptionSource>(provider =>
+            provider.GetRequiredService<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSource>());
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.WorkflowDefinitionCatalog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckDefinitionCatalog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Definitions.CheckPackageCatalog>();
@@ -312,17 +319,30 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         OptimaFY.OptimumCore.Application.Lookups.LookupSeeder.SeedAsync(
             services.GetRequiredService<OptimumCoreDbContext>(), Now, CancellationToken.None));
 
-    /// <summary>Puts the client in a country. Registration leaves it empty; publication requires it.</summary>
-    public Task<Client> SetClientCountryAsync(Guid clientId, string countryCode) => WriteAsync(async services =>
+    /// <summary>
+    /// Lays down the flat reference-data sets exactly as start-up does - through the seeder - so a test proves the
+    /// insert-if-missing path rather than a hand-built fixture.
+    /// </summary>
+    public Task<int> SeedReferenceDataAsync() => WriteAsync(services =>
+        OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSeeder.SeedAsync(
+            services.GetRequiredService<OptimumCoreDbContext>(), Now, CancellationToken.None));
+
+    /// <summary>
+    /// Puts the client in a country through the real service, so the snapshot and the usage row are taken exactly
+    /// as they are in production. Registration leaves the country empty; publication requires it.
+    /// </summary>
+    public async Task<Client> SetClientCountryAsync(Guid clientId, string countryCode)
     {
-        var db = services.GetRequiredService<OptimumCoreDbContext>();
-        var client = await db.Clients.SingleAsync(entity => entity.Id == clientId);
+        var updated = await WriteAsync(services =>
+            services.GetRequiredService<OptimaFY.OptimumCore.Application.Clients.ClientAdmin>()
+                .SetCountryAsync(clientId, countryCode));
 
-        client.SetCountry(countryCode, Now);
-        await db.SaveChangesAsync();
+        Assert.True(updated.IsSuccess, updated.Error?.Message);
 
-        return client;
-    });
+        return await WriteAsync(services => services
+            .GetRequiredService<OptimumCoreDbContext>()
+            .Clients.SingleAsync(entity => entity.Id == clientId));
+    }
 
     public ValueTask DisposeAsync() => _provider.DisposeAsync();
 }

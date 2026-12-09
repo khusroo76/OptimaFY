@@ -36,6 +36,12 @@ public enum ConfigurationChangeType
 
     /// <summary>An amount of a client package moved, or a currency joined or left its price list.</summary>
     Repriced = 5,
+
+    /// <summary>The client wrote a check of its own; there is no catalogue row behind it.</summary>
+    Authored = 6,
+
+    /// <summary>An authored check was revised: the previous body is retired and a new version takes over.</summary>
+    Revised = 7,
 }
 
 /// <summary>
@@ -81,6 +87,13 @@ public sealed class Client
 
     /// <summary>ISO 3166-1 alpha-2, from the country master. Optional at registration, required to publish.</summary>
     public string? CountryCode { get; private set; }
+
+    /// <summary>
+    /// The master row as it read when the country was chosen - see <see cref="CountrySnapshot"/>. The code is what
+    /// the platform groups on; this is what the screen prints, frozen so a rename in the master cannot rewrite the
+    /// address block of a client that was registered under the old label.
+    /// </summary>
+    public string? CountrySnapshotJson { get; private set; }
 
     /// <summary>
     /// Where the client sits in onboarding - a second axis next to <see cref="Status"/>. It is what
@@ -202,9 +215,17 @@ public sealed class Client
     }
 
     /// <summary>Moves the client to another country. The code is conformed; the master validates it.</summary>
-    public void SetCountry(string? countryCode, DateTimeOffset now)
+    /// <summary>
+    /// Moves the client to another country. The code is conformed; the master validates it. The caller passes the
+    /// snapshot it read from the master, which is frozen here: moving to the same country again refreshes it, and
+    /// clearing the country clears both.
+    /// </summary>
+    public void SetCountry(string? countryCode, DateTimeOffset now, string? snapshotJson = null)
     {
-        CountryCode = string.IsNullOrWhiteSpace(countryCode) ? null : Country.Normalize(countryCode);
+        var code = string.IsNullOrWhiteSpace(countryCode) ? null : Country.Normalize(countryCode);
+
+        CountryCode = code;
+        CountrySnapshotJson = code is null ? null : snapshotJson ?? CountrySnapshotJson;
         UpdatedAt = now;
     }
 

@@ -1359,6 +1359,12 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/personal-data/{fieldId}` | `personaldata.write` |
 | `GET` · `POST` | `/api/v1/core/lookups/countries` · `/lookups/currencies` | `lookups.read` · `lookups.write` |
 | `PUT` · `PATCH …/active` | `/api/v1/core/lookups/{countries\|currencies}/{code}` | `lookups.write` |
+| `GET` | `/api/v1/core/reference-data` · `/reference-data/{set}` · `/{set}/{code}` · `/{set}/{code}/usage` | `lookups.read` |
+| `POST` · `PUT` · `PATCH …/active` · `DELETE` | `/api/v1/core/reference-data/{set}[/{code}]` | `lookups.write` |
+| `GET` · `POST` | `/api/v1/core/reference-data/currencies/rates` · `/currencies/{code}/rates[/as-of]` | `lookups.read` · `lookups.write` |
+| `PUT` | `/api/v1/core/clients/{clientId}/country` | `clients.write` |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/check-definitions` | `checks.read` · `checks.write` |
+| `GET` · `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/check-definitions/{checkCode}[/revisions]` | `checks.read` · `checks.write` |
 | `GET` | `/api/v1/core/reports/onboarding` | `clients.reports.read` |
 
 All three catalogues are **append-only**: a version is published, never edited, and a client's copy of it is

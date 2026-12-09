@@ -59,7 +59,21 @@ public sealed record CheckFieldSchema(
     int? MinLength = null,
     int? MaxLength = null,
     decimal? Min = null,
-    decimal? Max = null);
+    decimal? Max = null,
+    string? OptionsFrom = null)
+{
+    /// <summary>True for the two field types that carry options at all.</summary>
+    [JsonIgnore]
+    public bool TakesOptions => DataType is CheckFieldTypes.Dropdown or CheckFieldTypes.MultiSelect;
+
+    /// <summary>
+    /// True when the author named a reference-data set but the options are not frozen yet: the publisher
+    /// still has to resolve <see cref="OptionsFrom"/> once and write the result into <see cref="Options"/>.
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsOptionResolution =>
+        TakesOptions && OptionsFrom is { Length: > 0 } && Options is not { Count: > 0 };
+}
 
 /// <summary>
 /// The parsed and structurally validated body of a check definition version:
@@ -91,6 +105,12 @@ public sealed record CheckDefinitionSchema(
 
     /// <summary>The canonical form stored in the version row: stable key order, no whitespace, no nulls.</summary>
     public string ToCanonicalJson() => JsonSerializer.Serialize(this, JsonOptions);
+
+    /// <summary>True when at least one field still points at reference data instead of carrying options.</summary>
+    [JsonIgnore]
+    public bool NeedsOptionResolution =>
+        Fields is { Count: > 0 } && Fields.Any(f => f.NeedsOptionResolution);
+
 }
 
 /// <summary>
