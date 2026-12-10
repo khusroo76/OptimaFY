@@ -177,6 +177,12 @@ public sealed class UserAdmin
                 return Result<UserResponse>.Fail(ErrorCodes.OrgUnitInactive,
                     $"Organisation unit '{unit.Code}' is deactivated.");
             }
+
+            if (!OrgUnitService.IsSeat(unit))
+            {
+                return Result<UserResponse>.Fail(ErrorCodes.OrgUnitNotSeat,
+                    $"'{unit.Code}' is a {unit.Level}; staff are seated in a Unit (an office) or a Team, never the root or a department.");
+            }
         }
 
         var agent = await _db.Agents
@@ -437,6 +443,12 @@ public sealed class UserAdmin
                 return Result<UserResponse>.Fail(ErrorCodes.OrgUnitInactive,
                     $"Organisation unit '{unit.Code}' is deactivated.");
             }
+
+            if (!OrgUnitService.IsSeat(unit))
+            {
+                return Result<UserResponse>.Fail(ErrorCodes.OrgUnitNotSeat,
+                    $"'{unit.Code}' is a {unit.Level}; staff are seated in a Unit (an office) or a Team, never the root or a department.");
+            }
         }
 
         var led = await _db.OrgUnits.AsNoTracking()
@@ -517,6 +529,12 @@ public sealed class UserAdmin
         {
             return Result<UserResponse>.Fail(ErrorCodes.OrgUnitInactive,
                 $"Organisation unit '{unit.Code}' is deactivated.");
+        }
+
+        if (!OrgUnitService.IsSeat(unit))
+        {
+            return Result<UserResponse>.Fail(ErrorCodes.OrgUnitNotSeat,
+                $"'{unit.Code}' is a {unit.Level}; staff are seated in a Unit (an office) or a Team, never the root or a department.");
         }
 
         if (!string.IsNullOrWhiteSpace(request.Password))

@@ -58,7 +58,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var created = await CreateAsync(harness, root.Id);
 
@@ -84,7 +84,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var first = await CreateAsync(harness, root.Id, "EMP-6002");
 
@@ -106,7 +106,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var missingUnit = await CreateAsync(harness, Guid.NewGuid());
 
@@ -126,7 +126,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var rejected = await CreateAsync(harness, root.Id, gender: "X");
 
@@ -138,7 +138,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         await CreateAsync(harness, root.Id, "EMP-7001");
         var second = await CreateAsync(harness, root.Id, "EMP-7002");
@@ -167,7 +167,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         await CreateAsync(harness, root.Id, "EMP-7101");
         await CreateAsync(harness, root.Id, "EMP-7102", roles: [OptimaFY.Core.Security.Roles.Admin]);
@@ -199,7 +199,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var created = await CreateAsync(harness, root.Id, "EMP-7201");
 
@@ -228,7 +228,7 @@ public sealed class V1UserDirectoryTests
 
         await using var harness = await OptimumCoreHarness.CreateAsync(actor: actor);
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
         var created = await CreateAsync(harness, root.Id, "EMP-7301");
 
         actor.SubjectId = created.Value.UserId;
@@ -245,7 +245,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
 
         var onlyAdmin = await CreateAsync(harness, root.Id, "EMP-7401", roles: [OptimaFY.Core.Security.Roles.Admin]);
 
@@ -269,7 +269,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
         var created = await CreateAsync(harness, root.Id, "EMP-7501");
 
         await harness.WriteAsync(services =>
@@ -300,7 +300,7 @@ public sealed class V1UserDirectoryTests
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        var root = await harness.RootAsync();
+        var root = await harness.SeatUnitAsync();
         var created = await CreateAsync(harness, root.Id, "EMP-7601", password: null);
 
         Assert.False(created.Value.PasswordSet);

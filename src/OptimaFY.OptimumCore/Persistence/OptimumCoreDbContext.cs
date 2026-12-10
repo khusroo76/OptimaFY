@@ -28,6 +28,9 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<UserRole> UserRoles => Set<UserRole>();
 
+    /// <summary>Staff ↔ team edges, each carrying the hierarchy role and the reporting edge (H14-H16).</summary>
+    public DbSet<AgentTeamMembership> TeamMemberships => Set<AgentTeamMembership>();
+
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
 
     public DbSet<CaseloadEntry> CaseloadEntries => Set<CaseloadEntry>();
@@ -265,14 +268,48 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(unit => unit.Path).HasMaxLength(500).IsRequired();
             entity.Property(unit => unit.Level).HasConversion<int>();
 
+            // U1: the office calendar. Nullable because only a Unit carries one, and because a tree that
+            // predates the calendar must migrate without a backfill; OrgUnitService enforces presence.
+            entity.Property(unit => unit.CountryCode).HasMaxLength(2);
+            entity.Property(unit => unit.CityName).HasMaxLength(100);
+            entity.Property(unit => unit.WorkingDaysCsv).HasMaxLength(100);
+            entity.Property(unit => unit.WorkdayStartTime);
+            entity.Property(unit => unit.WorkdayEndTime);
+            entity.Property(unit => unit.GmtOffsetMinutes);
+
             entity.HasOne<OrgUnit>().WithMany().HasForeignKey(unit => unit.ParentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // R3: the office's country is a master row, so a retired market cannot be assigned silently.
+            entity.HasOne<Country>().WithMany().HasForeignKey(unit => unit.CountryCode)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasIndex(unit => unit.Code).IsUnique();
             entity.HasIndex(unit => unit.Path);
             entity.HasIndex(unit => new { unit.ParentId, unit.IsActive });
             entity.HasIndex(unit => unit.LeaderAgentId);
+            entity.HasIndex(unit => new { unit.Level, unit.CountryCode });
         });
+
+        modelBuilder.Entity<AgentTeamMembership>(entity =>
+        {
+            entity.ToTable("AgentTeamMemberships");
+            entity.HasKey(membership => new { membership.AgentId, membership.TeamOrgUnitId });
+            entity.Property(membership => membership.TeamRole).HasMaxLength(50).IsRequired();
+
+            entity.HasOne<Agent>().WithMany().HasForeignKey(membership => membership.AgentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<OrgUnit>().WithMany().HasForeignKey(membership => membership.TeamOrgUnitId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // H15: the reporting edge is another member, never a cascading delete.
+            entity.HasOne<Agent>().WithMany().HasForeignKey(membership => membership.ReportsToAgentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.HasIndex(membership => membership.TeamOrgUnitId);
+            entity.HasIndex(membership => membership.ReportsToAgentId);
+        });
+
 
         modelBuilder.Entity<CaseloadEntry>(entity =>
         {

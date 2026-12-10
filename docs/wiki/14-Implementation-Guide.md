@@ -11,13 +11,25 @@
 > **Source of truth.** Each host publishes OpenAPI at `/swagger` (and `/swagger/v1/swagger.json`). When
 > this guide and Swagger disagree, Swagger wins — and the page needs fixing, so raise it.
 
-## The eleven chapters
+## Start here — four things that answer most questions
+
+| Question | Answer |
+|---|---|
+| Where do I send requests? | One origin, `http://localhost:5080` locally. Every path below is relative to it. |
+| How do I authenticate? | `POST /api/v1/core/auth/login` → `data.accessToken`; send `Authorization: Bearer <token>` on everything else. |
+| What does a response look like? | **Commands** return the envelope (`{ success, status, value }`); **lists** return the page raw (`{ items, page, pageSize, totalCount, totalPages, hasNext }`). |
+| How do I gate a button? | On the token's `permission` claims, never on the role. `admin` passes every check. |
+
+Everything else on this page is the shared plumbing: the gateway, the token, the two response shapes, the
+error codes and a typed client you can paste. The chapters below are the business flows, one page each.
+
+## The chapters
 
 | # | Business step | Engines | Chapter |
 |---|---|---|---|
-| 01 | Staff, roles, organisation, audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
+| 01 | Staff, roles, organisation (departments → offices → teams), audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
 | 02 | Client submits; case file opened, assigned, activated | CaseEngine | [Client Module](14-Implementation-Guide/02-Client-Module) |
-| 03 | The three checks are created and worked | SpokeEngine | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
+| 03 | The checks are created and worked | SpokeEngine | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
 | 04 | Landing screen per role, composed of read calls | all of the above | [Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
 | 05 | Validation decisions and the insufficiency worklist | InsuffEngine | [Validation](14-Implementation-Guide/05-Validation) |
 | 06 | The applicant correction loop and evidence | InsuffEngine | [Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
@@ -26,29 +38,13 @@
 | 09 | Client master, workflow binding, check adoption, design catalogues | OptimumCore | [Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
 | 10 | Packages, per-currency prices, keywords, and the pinned intake | OptimumCore + CaseEngine | [Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
 | 11 | The onboarding ladder that releases a client's configuration | OptimumCore | [Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
-| 12 | The master data every screen borrows from, FX history, and the checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
+| 12 | The master data every screen borrows from, FX history, and checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
 
-Chapter [03](14-Implementation-Guide/03-Check-Creation) documents the stage machine, now keyed by **check
-code** rather than by a fixed three-spoke enum: the *configurable* catalogue it used to call planned has
-shipped. The definitions and per-client adoption live in
-[09](14-Implementation-Guide/09-Client-Management-Frontend); the packages built from them, the per-currency
-prices and the pinned intake that creates N checks are [10](14-Implementation-Guide/10-Packages-and-Check-Intake).
+**Read the fence labels.** A block marked *implemented* is what the running build answers. A block marked
+*Target contract v1 — Planned* is an agreed shape that resolves to **404 today**; it is a commitment, not
+documentation of the build. Chapter [01](14-Implementation-Guide/01-User-Management) is where the two
+kinds sit side by side, so start there if you are unsure which is which.
 
-Chapters [10](14-Implementation-Guide/10-Packages-and-Check-Intake) and
-[11](14-Implementation-Guide/11-Client-Onboarding) complete the client side: what a client *sells* and what an
-applicant *submits*, then the ladder that releases a client's configuration before cases run. Their design
-records are [15 · Packages and check intake](15-Packages-and-Check-Intake) and
-[16 · Client onboarding](16-Client-Onboarding).
-
-Chapter [01](14-Implementation-Guide/01-User-Management) now works the same way: it documents the running
-identity contract **and** a per-area "Target contract v1 — Planned" block beside it (password sign-in, OTP for
-external parties, PROs, `/api/v1/core/*`). Read the fence labels before you call anything from that page.
-
-Chapter [12](14-Implementation-Guide/12-Reference-Data-and-Lookups) is the module the other chapters borrow from:
-the six reference-data sets (countries, currencies, document types, genders, marital statuses, languages), the
-currency-rate history, `optionsFrom` in check bodies, the checks a client authors for itself, and the snapshot a
-client's country freezes when it is chosen. The legacy `/api/v1/core/lookups/countries` and `/lookups/currencies`
-routes stay exactly where they are — the module is the same tables behind a wider door.
 
 ## The flow these chapters follow
 
@@ -215,11 +211,15 @@ Send it on every call: `Authorization: Bearer <accessToken>`.
 | `permission` | One claim per permission code (see below) | **Button-level gating** |
 | `employee_code`, `branch` | Staff attributes | Profile chips |
 
-Permission codes (all eight live in the catalogue; `GET /api/core/permissions` returns the same list
+Permission codes (all eleven live in the catalogue; `GET /api/v1/core/permissions` returns the same list
 with descriptions):
 
 `users.read` · `users.write` · `users.deactivate` · `roles.read` · `roles.write` · `org.read` ·
-`org.write` · `audit.read`
+`org.write` · `org.calendar` · `teams.read` · `teams.write` · `audit.read`
+
+`org.calendar` and `teams.read`/`teams.write` are the organisation module's own grants: keeping an office's
+working week current is a different job from moving the tree, and seating people in teams is a different job
+from editing their account.
 
 `admin` passes every permission check, so a UI that hides buttons on permissions keeps working for
 administrators without a special case.
@@ -277,11 +277,11 @@ is `"<machine_code>: <human message>"`: branch on the part before the colon, nev
 
 | HTTP | `status.description` prefix | UI behaviour |
 |---|---|---|
-| 400 | `validation_failed`, `reason_required`, `back_dating_not_allowed`, `insufficiency_not_due`, `org_unit_level_invalid` | Show field errors from `validationErrors`; keep the form open |
+| 400 | `validation_failed`, `reason_required`, `back_dating_not_allowed`, `insufficiency_not_due`, `org_unit_level_invalid`, `org_unit_calendar_*`, `org_unit_not_seat`, `team_*` | Show field errors from `validationErrors`; keep the form open |
 | 401 | *(empty body from the auth middleware)* | Token missing/expired: re-issue, retry once, else send to sign-in |
 | 403 | *(empty body)* | Authenticated but not allowed: hide the action, do not retry |
 | 404 | `not_found`, `user_not_found`, `insufficiency_not_found`, `spoke_*` | Row vanished or wrong id: refresh the list |
-| 409 | `conflict`, `owner_unchanged`, `insufficiency_already_open`, `attempt_out_of_sequence`, `role_immutable`, `org_unit_cycle`, … | Someone else moved it first, or the action does not apply any more: reload and explain |
+| 409 | `conflict`, `owner_unchanged`, `insufficiency_already_open`, `attempt_out_of_sequence`, `role_immutable`, `org_unit_cycle`, `org_unit_has_members`, `team_cycle`, … | Someone else moved it first, or the action does not apply any more: reload and explain |
 | 422 | `document_too_large`, `document_type_not_allowed`, `checks_not_terminal`, … | The request is well formed but not allowed in this state |
 | 503 | `no_agent_available`, `dependency_unavailable` | Downstream down / loud failure: back off and show "try again" |
 
@@ -446,7 +446,7 @@ arrive, and use `windowEndsAt` only for absolute dates.
 
 | I am building… | Read |
 |---|---|
-| Sign-in, user admin, org tree, audit view | [01 User Management](14-Implementation-Guide/01-User-Management) |
+| Sign-in, user admin, org tree (departments → offices → teams), office calendar, audit view | [01 User Management](14-Implementation-Guide/01-User-Management) |
 | Applicant submission, case detail, assignment, transitions | [02 Client Module](14-Implementation-Guide/02-Client-Module) |
 | The check panel (N checks, MRL gap, corrections, results) | [03 Check Creation](14-Implementation-Guide/03-Check-Creation) |
 | The landing screen for a role, badge counts | [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |

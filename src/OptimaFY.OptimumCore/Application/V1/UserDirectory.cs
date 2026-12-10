@@ -18,11 +18,13 @@ public sealed class UserDirectory
 
     private readonly OptimumCoreDbContext _db;
     private readonly UserAdmin _users;
+    private readonly TeamAdmin _teams;
 
-    public UserDirectory(OptimumCoreDbContext db, UserAdmin users)
+    public UserDirectory(OptimumCoreDbContext db, UserAdmin users, TeamAdmin teams)
     {
         _db = db;
         _users = users;
+        _teams = teams;
     }
 
     public async Task<Result<V1Page<V1UserItem>>> ListAsync(
@@ -250,20 +252,93 @@ public sealed class UserDirectory
                 .ToArrayAsync(cancellationToken);
 
         var unitsById = units.ToDictionary(unit => unit.Id);
+        var ancestry = await LoadAncestryAsync(unitsById, cancellationToken);
+        var teamsByAgent = await _teams.TeamsOfAsync(ids, cancellationToken);
 
-        return agents.Select(agent => Map(
-            agent,
-            rolesByAgent.TryGetValue(agent.Id, out var granted) ? granted : agent.Roles,
-            credentialsByAgent.TryGetValue(agent.Id, out var credential) ? credential : null,
-            agent.OrgUnitId is not null && unitsById.TryGetValue(agent.OrgUnitId.Value, out var unit) ? unit : null))
+        return agents.Select(agent =>
+        {
+            var seat = agent.OrgUnitId is not null && unitsById.TryGetValue(agent.OrgUnitId.Value, out var bound)
+                ? bound
+                : null;
+
+            var unit = seat is null ? null : ResolveUnit(seat, ancestry);
+
+            var department = unit?.ParentId is not null && ancestry.TryGetValue(unit.ParentId.Value, out var parent)
+                ? parent
+                : null;
+
+            return Map(
+                agent,
+                rolesByAgent.TryGetValue(agent.Id, out var granted) ? granted : agent.Roles,
+                credentialsByAgent.TryGetValue(agent.Id, out var credential) ? credential : null,
+                seat,
+                unit,
+                department,
+                teamsByAgent.TryGetValue(agent.Id, out var teams) ? teams : []);
+        })
             .ToArray();
+    }
+
+    /// <summary>
+    /// Loads every ancestor of the page's units, level by level, so resolving a seat to its office is a
+    /// dictionary walk instead of a query per row. At most three extra rounds: the tree is four deep.
+    /// </summary>
+    private async Task<Dictionary<Guid, OrgUnit>> LoadAncestryAsync(
+        Dictionary<Guid, OrgUnit> unitsById,
+        CancellationToken cancellationToken)
+    {
+        var ancestry = new Dictionary<Guid, OrgUnit>(unitsById);
+
+        var pending = ancestry.Values
+            .Where(unit => unit.ParentId is not null && !ancestry.ContainsKey(unit.ParentId.Value))
+            .Select(unit => unit.ParentId!.Value)
+            .Distinct()
+            .ToArray();
+
+        for (var round = 0; round < OrgUnit.MaxDepth && pending.Length > 0; round++)
+        {
+            var parents = await _db.OrgUnits.AsNoTracking()
+                .Where(unit => pending.Contains(unit.Id))
+                .ToArrayAsync(cancellationToken);
+
+            foreach (var parent in parents)
+            {
+                ancestry[parent.Id] = parent;
+            }
+
+            pending = parents
+                .Where(unit => unit.ParentId is not null && !ancestry.ContainsKey(unit.ParentId.Value))
+                .Select(unit => unit.ParentId!.Value)
+                .Distinct()
+                .ToArray();
+        }
+
+        return ancestry;
+    }
+
+    /// <summary>Walks in memory to the nearest Unit at or above the binding; null when there is none.</summary>
+    private static OrgUnit? ResolveUnit(OrgUnit seat, Dictionary<Guid, OrgUnit> ancestry)
+    {
+        var current = seat;
+
+        for (var hop = 0; current is not null && current.Level != OrgUnitLevel.Unit && hop <= OrgUnit.MaxDepth; hop++)
+        {
+            current = current.ParentId is not null && ancestry.TryGetValue(current.ParentId.Value, out var parent)
+                ? parent
+                : null;
+        }
+
+        return current;
     }
 
     private static V1UserItem Map(
         Agent agent,
         IReadOnlyList<string> roles,
         CoreCredential? credential,
-        OrgUnit? unit) => new(
+        OrgUnit? seat,
+        OrgUnit? unit,
+        OrgUnit? department,
+        IReadOnlyList<TeamMember> teams) => new(
         agent.Id,
         agent.EmployeeCode,
         agent.FullName,
@@ -281,6 +356,37 @@ public sealed class UserDirectory
         credential?.LastSignInAt,
         credential?.PasswordChangedAt,
         agent.CreatedAt,
-        agent.DeactivatedAt);
+        agent.DeactivatedAt)
+    {
+        Seat = seat is null
+            ? null
+            : new V1UserSeat(
+                unit?.Id,
+                unit?.Code,
+                unit?.Name,
+                department?.Code,
+                department?.Name,
+                unit?.CountryCode,
+                unit?.CityName,
+                SplitDays(unit?.WorkingDaysCsv),
+                unit?.WorkdayStartTime,
+                unit?.WorkdayEndTime,
+                unit?.GmtOffsetMinutes),
+        Teams = teams
+            .Select(member => new V1UserTeam(
+                member.TeamId,
+                member.TeamCode,
+                member.TeamName,
+                member.TeamRole,
+                member.ReportsToAgentId,
+                member.ReportsToName,
+                member.IsPrimary))
+            .ToArray(),
+    };
+
+    private static IReadOnlyList<string> SplitDays(string? csv) =>
+        string.IsNullOrWhiteSpace(csv)
+            ? []
+            : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 

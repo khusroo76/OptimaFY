@@ -35,6 +35,7 @@ builder.Services.AddScoped<RoleCatalogService>();
 builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<UserDirectory>();
 builder.Services.AddScoped<OrgUnitService>();
+builder.Services.AddScoped<TeamAdmin>();
 builder.Services.AddScoped<CaseloadTracker>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientDirectory>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
@@ -84,6 +85,11 @@ builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Lookups.Looku
 // The flat sets - document types, genders, marital statuses, languages - are seeded the same way: inserted only
 // when missing, so an administrator's edit is never undone by a restart.
 builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Lookups.ReferenceDataSeeder>();
+
+// Finally the organisation tree itself - Operations/Finance/IT, the India/UAE/KSA offices with their
+// calendars, and the operational teams. Registered after AccessBootstrap because it hangs off the root
+// bootstrap creates, and after the country master because an office's calendar points at it.
+builder.Services.AddHostedService<OrgStructureSeeder>();
 
 builder.Services.AddOptimaFyConsumer<CaseEventsConsumer>(builder.Configuration);
 

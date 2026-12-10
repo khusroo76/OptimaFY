@@ -51,6 +51,7 @@ public static class UserAuditActions
     public const string UserActivated = "user.activated";
     public const string UserRolesChanged = "user.roles-changed";
     public const string UserOrgUnitChanged = "user.org-unit-changed";
+    public const string UserTeamsChanged = "user.teams-changed";
     public const string UserPasswordChanged = "user.password-changed";
     public const string RoleCreated = "role.created";
     public const string RoleUpdated = "role.updated";
@@ -58,6 +59,7 @@ public static class UserAuditActions
     public const string OrgUnitRenamed = "org-unit.renamed";
     public const string OrgUnitMoved = "org-unit.moved";
     public const string OrgUnitLeaderChanged = "org-unit.leader-changed";
+    public const string OrgUnitCalendarChanged = "org-unit.calendar-changed";
     public const string OrgUnitDeactivated = "org-unit.deactivated";
     public const string OrgUnitActivated = "org-unit.activated";
 
@@ -104,6 +106,7 @@ public static class AuditEntityTypes
     public const string User = "user";
     public const string Role = "role";
     public const string OrgUnit = "org-unit";
+    public const string TeamMembership = "team-membership";
     public const string Client = "client";
     public const string WorkflowDefinition = "workflow-definition";
     public const string CheckDefinition = "check-definition";

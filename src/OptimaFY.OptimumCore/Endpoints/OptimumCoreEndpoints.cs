@@ -21,6 +21,8 @@ public static class OptimumCoreEndpoints
 
         // The v1 surface: the same services behind the V1Envelope, which is what the SPA talks to.
         endpoints.MapV1UserEndpoints();
+        endpoints.MapV1OrgUnitEndpoints();
+        endpoints.MapV1TeamEndpoints();
         endpoints.MapV1RoleEndpoints();
         endpoints.MapV1AuditEndpoints();
         endpoints.MapV1ClientEndpoints();

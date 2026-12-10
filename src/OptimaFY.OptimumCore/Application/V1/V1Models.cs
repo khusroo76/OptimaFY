@@ -19,6 +19,33 @@ public static class V1Paging
 }
 
 /// <summary>
+/// The office a staff member sits in, resolved from their binding: a binding to a Team resolves to the
+/// Unit above it, so the calendar always answers "which working week governs this person".
+/// </summary>
+public sealed record V1UserSeat(
+    Guid? UnitId,
+    string? UnitCode,
+    string? UnitName,
+    string? DepartmentCode,
+    string? DepartmentName,
+    string? CountryCode,
+    string? CityName,
+    IReadOnlyList<string> WorkingDays,
+    TimeOnly? WorkdayStart,
+    TimeOnly? WorkdayEnd,
+    int? GmtOffsetMinutes);
+
+/// <summary>One team the staff member works in, with the hierarchy role they hold there.</summary>
+public sealed record V1UserTeam(
+    Guid TeamId,
+    string TeamCode,
+    string TeamName,
+    string TeamRole,
+    Guid? ReportsToAgentId,
+    string? ReportsToName,
+    bool IsPrimary);
+
+/// <summary>
 /// One row of the v1 roster. Everything the SPA's list and edit screens need is here, including the
 /// derived <c>status</c> and <c>firstLoginRequired</c>, so the client does not have to reconstruct
 /// them from three endpoints.
@@ -41,7 +68,9 @@ public sealed record V1UserItem(
     DateTimeOffset? LastSignInAt,
     DateTimeOffset? PasswordChangedAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? DeactivatedAt);
+    DateTimeOffset? DeactivatedAt,
+    V1UserSeat? Seat = null,
+    IReadOnlyList<V1UserTeam>? Teams = null);
 
 /// <summary>Filters for <c>GET /api/v1/core/users</c>. Every member is optional.</summary>
 public sealed record V1UserQuery(

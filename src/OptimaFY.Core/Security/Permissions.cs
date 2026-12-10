@@ -20,6 +20,13 @@ public static class Permissions
     public const string OrgRead = "org.read";
     public const string OrgWrite = "org.write";
 
+    /// <summary>Maintains an office's calendar: country, city, working week, working day and GMT offset.</summary>
+    public const string OrgCalendarWrite = "org.calendar";
+
+    // Team membership: who works in which team, in what hierarchy role, reporting to whom
+    public const string TeamsRead = "teams.read";
+    public const string TeamsWrite = "teams.write";
+
     // Audit trail
     public const string AuditRead = "audit.read";
 
@@ -89,6 +96,7 @@ public static class Permissions
     public static readonly string[] All =
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
+        OrgCalendarWrite, TeamsRead, TeamsWrite,
         ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow, ClientsTat,
         WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
         ClientsOnboardingSubmit, ClientsReview, ClientsPublish,

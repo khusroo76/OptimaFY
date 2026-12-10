@@ -520,12 +520,14 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 | GET | `/api/core/roles` | `roles.read` | Roles with their permission bundles |
 | PUT | `/api/core/roles/{code}` | `roles.write` | Create a role or replace its bundle |
 | GET | `/api/core/permissions` | `roles.read` | Permission vocabulary |
-| GET | `/api/core/org-units` | `org.read` | Paged (`?parentId=&level=&search=&includeInactive=`) |
-| GET | `/api/core/org-units/{id}` | `org.read` | One unit with member and child counts |
-| POST | `/api/core/org-units` | `org.write` | Create a child unit |
-| PUT | `/api/core/org-units/{id}` | `org.write` | Rename and/or set the leader |
+| GET | `/api/core/org-units` | `org.read` | Paged (`?parentId=&level=&search=&includeInactive=`) — `Organization`, `Department`, `Unit`, `Team` |
+| GET | `/api/core/org-units/{id}` | `org.read` | One node with member/child/team counts and, for a `Unit`, its calendar (local **and** UTC) |
+| POST | `/api/core/org-units` | `org.write` | Create a child unit; a `Unit` needs `{ calendar }` |
+| PUT | `/api/core/org-units/{id}` | `org.write` | Rename, set the leader, replace the calendar |
 | POST | `/api/core/org-units/{id}/move` | `org.write` | Re-parent; descendant paths follow |
 | POST | `/api/core/org-units/{id}/deactivate` · `/activate` | `org.write` | Lifecycle |
+| GET · POST · PUT | `/api/v1/core/org-units…` | `org.read` · `org.write` · `org.calendar` | The v1 tree: InsertUpdate, `/{id}/calendar`, `/{id}/parent`, `/{id}/audit`, `/lookup`, `/departments`, `/units` |
+| GET · PUT | `/api/v1/core/teams` · `/api/v1/core/users/{id}/teams` | `teams.read` · `teams.write` | Teams and the 1..N membership with its per-team role and reporting line |
 | GET | `/api/core/audit` | `audit.read` | Paged audit trail (`?entityType=&entityId=&action=`) |
 
 Token responses carry `accessToken`, `tokenType`, `expiresAt`, `subject` and `roles`, plus one

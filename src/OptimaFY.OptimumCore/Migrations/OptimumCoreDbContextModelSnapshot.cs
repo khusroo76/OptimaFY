@@ -164,6 +164,37 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.ToTable("Agents", (string)null);
                 });
 
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.AgentTeamMembership", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeamOrgUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("ReportsToAgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TeamRole")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("AgentId", "TeamOrgUnitId");
+
+                    b.HasIndex("ReportsToAgentId");
+
+                    b.HasIndex("TeamOrgUnitId");
+
+                    b.ToTable("AgentTeamMemberships", (string)null);
+                });
+
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.Applicant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1632,16 +1663,27 @@ namespace OptimaFY.OptimumCore.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CityName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("DeactivatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("GmtOffsetMinutes")
+                        .HasColumnType("int");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -1665,14 +1707,28 @@ namespace OptimaFY.OptimumCore.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<TimeOnly?>("WorkdayEndTime")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly?>("WorkdayStartTime")
+                        .HasColumnType("time");
+
+                    b.Property<string>("WorkingDaysCsv")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
                         .IsUnique();
 
+                    b.HasIndex("CountryCode");
+
                     b.HasIndex("LeaderAgentId");
 
                     b.HasIndex("Path");
+
+                    b.HasIndex("Level", "CountryCode");
 
                     b.HasIndex("ParentId", "IsActive");
 
@@ -1741,6 +1797,24 @@ namespace OptimaFY.OptimumCore.Migrations
                             Code = "org.write",
                             Area = "org",
                             Description = "Create, rename, move, (de)activate organisation units and set leaders."
+                        },
+                        new
+                        {
+                            Code = "org.calendar",
+                            Area = "org",
+                            Description = "Set an office's country, city, working week, working day and GMT offset."
+                        },
+                        new
+                        {
+                            Code = "teams.read",
+                            Area = "teams",
+                            Description = "Read who belongs to a team, in what hierarchy role and reporting to whom."
+                        },
+                        new
+                        {
+                            Code = "teams.write",
+                            Area = "teams",
+                            Description = "Place staff in teams, set their hierarchy role and their reporting line."
                         },
                         new
                         {
@@ -2136,6 +2210,21 @@ namespace OptimaFY.OptimumCore.Migrations
                         new
                         {
                             RoleCode = "admin",
+                            PermissionCode = "org.calendar"
+                        },
+                        new
+                        {
+                            RoleCode = "admin",
+                            PermissionCode = "teams.read"
+                        },
+                        new
+                        {
+                            RoleCode = "admin",
+                            PermissionCode = "teams.write"
+                        },
+                        new
+                        {
+                            RoleCode = "admin",
                             PermissionCode = "clients.read"
                         },
                         new
@@ -2262,6 +2351,21 @@ namespace OptimaFY.OptimumCore.Migrations
                         {
                             RoleCode = "team_leader",
                             PermissionCode = "audit.read"
+                        },
+                        new
+                        {
+                            RoleCode = "team_leader",
+                            PermissionCode = "teams.read"
+                        },
+                        new
+                        {
+                            RoleCode = "team_leader",
+                            PermissionCode = "teams.write"
+                        },
+                        new
+                        {
+                            RoleCode = "team_leader",
+                            PermissionCode = "org.calendar"
                         },
                         new
                         {
@@ -2483,6 +2587,26 @@ namespace OptimaFY.OptimumCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.AgentTeamMembership", b =>
+                {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("ReportsToAgentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("OptimaFY.OptimumCore.Domain.OrgUnit", null)
+                        .WithMany()
+                        .HasForeignKey("TeamOrgUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.Client", b =>
                 {
                     b.HasOne("OptimaFY.OptimumCore.Domain.Agent", null)
@@ -2637,6 +2761,11 @@ namespace OptimaFY.OptimumCore.Migrations
 
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.OrgUnit", b =>
                 {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Country", null)
+                        .WithMany()
+                        .HasForeignKey("CountryCode")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("OptimaFY.OptimumCore.Domain.OrgUnit", null)
                         .WithMany()
                         .HasForeignKey("ParentId")

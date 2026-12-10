@@ -91,6 +91,15 @@ public static class ErrorCatalog
         new(ErrorCodes.OrgUnitInactive, "Org unit inactive", "The unit is inactive and cannot receive members or children."),
         new(ErrorCodes.OrgUnitLeaderNotMember, "Leader not a member", "The leader must belong to the unit they lead."),
         new(ErrorCodes.OrgUnitRootExists, "Root exists", "The organisation already has a root unit."),
+        new(ErrorCodes.OrgUnitCalendarRequired, "Office calendar required", "A Unit must be given a country, city, working week, working day and GMT offset."),
+        new(ErrorCodes.OrgUnitCalendarNotAllowed, "Office calendar not allowed", "Only a Unit carries a calendar; the root, a department and a team do not."),
+        new(ErrorCodes.OrgUnitCalendarInvalid, "Office calendar invalid", "The calendar's city, working days, working day window or GMT offset is not usable."),
+        new(ErrorCodes.OrgUnitNotSeat, "Not a seat", "Staff are seated in a Unit (office) or a Team, never the root or a department."),
+        new(ErrorCodes.TeamMembershipRequired, "Team membership required", "A staff member must belong to at least one team."),
+        new(ErrorCodes.TeamRoleInvalid, "Team role invalid", "The hierarchy role is not one of manager, team_lead, senior_agent or agent."),
+        new(ErrorCodes.TeamReportsToInvalid, "Reporting line invalid", "The reporting line must point at another member of the same team."),
+        new(ErrorCodes.TeamNotInAgentUnit, "Team outside the member's office", "The team belongs to a different office than the staff member sits in."),
+        new(ErrorCodes.TeamCycle, "Reporting cycle", "That reporting line would make the team's hierarchy cyclic."),
 
         // Sign-in
         new(ErrorCodes.InvalidCredentials, "Invalid credentials", "Unknown identifier or wrong password - deliberately one answer for both."),

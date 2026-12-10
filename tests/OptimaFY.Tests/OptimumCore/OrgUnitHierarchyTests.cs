@@ -38,9 +38,10 @@ public sealed class OrgUnitHierarchyTests
         var units = await harness.ChainAsync();
 
         Assert.Equal(OrgUnitLevel.Organization, units[0].Level);
-        Assert.Equal(OrgUnitLevel.Region, units[1].Level);
-        Assert.Equal(OrgUnitLevel.Team, units[4].Level);
-        Assert.Equal("/HQ/RYD/VAL/SEC/TEAM/", units[4].Path);
+        Assert.Equal(OrgUnitLevel.Department, units[1].Level);
+        Assert.Equal(OrgUnitLevel.Unit, units[2].Level);
+        Assert.Equal(OrgUnitLevel.Team, units[3].Level);
+        Assert.Equal("/HQ/OPS/IND/VAL/", units[3].Path);
     }
 
     [Fact]
@@ -52,7 +53,7 @@ public sealed class OrgUnitHierarchyTests
 
         var result = await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().CreateAsync(
-                new CreateOrgUnitRequest("EXTRA", "Sixth level", units[4].Id)));
+                new CreateOrgUnitRequest("EXTRA", "Sixth level", units[3].Id)));
 
         Assert.Equal(ErrorCodes.OrgUnitLevelInvalid, result.Error!.Code);
     }
@@ -66,7 +67,7 @@ public sealed class OrgUnitHierarchyTests
 
         var result = await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().CreateAsync(
-                new CreateOrgUnitRequest(" ryd ", "Duplicate region", units[0].Id)));
+                new CreateOrgUnitRequest(" ops ", "Duplicate department", units[0].Id)));
 
         Assert.Equal(ErrorCodes.OrgUnitCodeExists, result.Error!.Code);
     }
@@ -79,11 +80,11 @@ public sealed class OrgUnitHierarchyTests
         var units = await harness.ChainAsync();
 
         await harness.WriteAsync(services =>
-            services.GetRequiredService<OrgUnitService>().SetActiveAsync(units[4].Id, false));
+            services.GetRequiredService<OrgUnitService>().SetActiveAsync(units[3].Id, false));
 
         var result = await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().CreateAsync(
-                new CreateOrgUnitRequest("SUB", "Sub team", units[4].Id)));
+                new CreateOrgUnitRequest("SUB", "Sub team", units[3].Id)));
 
         Assert.Equal(ErrorCodes.OrgUnitInactive, result.Error!.Code);
     }
@@ -105,6 +106,8 @@ public sealed class OrgUnitHierarchyTests
             return created.Value;
         });
 
+        // A Unit, not a Department: only a node one level below its destination can move, so the test
+        // moves the India office under a freshly created department and expects the subtree to follow.
         var moved = await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().MoveAsync(units[2].Id, region.Id));
 
@@ -116,10 +119,9 @@ public sealed class OrgUnitHierarchyTests
                 .Select(unit => unit.Path)
                 .ToArrayAsync());
 
-        Assert.Contains("/HQ/JED/VAL/", paths);
-        Assert.Contains("/HQ/JED/VAL/SEC/", paths);
-        Assert.Contains("/HQ/JED/VAL/SEC/TEAM/", paths);
-        Assert.DoesNotContain("/HQ/RYD/VAL/", paths);
+        Assert.Contains("/HQ/JED/IND/", paths);
+        Assert.Contains("/HQ/JED/IND/VAL/", paths);
+        Assert.DoesNotContain("/HQ/OPS/IND/", paths);
     }
 
     [Fact]
@@ -130,7 +132,7 @@ public sealed class OrgUnitHierarchyTests
         var units = await harness.ChainAsync();
 
         var result = await harness.WriteAsync(services =>
-            services.GetRequiredService<OrgUnitService>().MoveAsync(units[2].Id, units[4].Id));
+            services.GetRequiredService<OrgUnitService>().MoveAsync(units[1].Id, units[3].Id));
 
         Assert.Equal(ErrorCodes.OrgUnitCycle, result.Error!.Code);
     }

@@ -88,6 +88,9 @@ public static class AccessCatalog
         (Permissions.RolesWrite, "roles", "Create roles and change permission bundles."),
         (Permissions.OrgRead, "org", "Read the organisation hierarchy."),
         (Permissions.OrgWrite, "org", "Create, rename, move, (de)activate organisation units and set leaders."),
+        (Permissions.OrgCalendarWrite, "org", "Set an office's country, city, working week, working day and GMT offset."),
+        (Permissions.TeamsRead, "teams", "Read who belongs to a team, in what hierarchy role and reporting to whom."),
+        (Permissions.TeamsWrite, "teams", "Place staff in teams, set their hierarchy role and their reporting line."),
         (Permissions.AuditRead, "audit", "Read the user, role and organisation audit trail."),
         (Permissions.ClientsRead, "clients", "Read the client master, its workflow binding and its check definitions."),
         (Permissions.ClientsWrite, "clients", "Register and update clients."),
@@ -130,6 +133,10 @@ public static class AccessCatalog
         (Roles.Admin, Permissions.All),
         (Roles.TeamLeader, [Permissions.UsersRead, Permissions.UsersWrite, Permissions.RolesRead,
             Permissions.OrgRead, Permissions.OrgWrite, Permissions.AuditRead,
+            // A team leader seats its staff in teams and, when it also runs an office slot, keeps that
+            // office's calendar current. Granting the calendar separately keeps the HR-heavy and the
+            // timezone-heavy edits apart.
+            Permissions.TeamsRead, Permissions.TeamsWrite, Permissions.OrgCalendarWrite,
             // A team leader supervises onboarding: it can read the client master and the dashboards and
             // open a review without becoming the author of the record.
             Permissions.ClientsRead, Permissions.ClientsReview, Permissions.ClientsReportsRead,

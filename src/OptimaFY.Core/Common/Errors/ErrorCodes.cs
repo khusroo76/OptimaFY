@@ -79,6 +79,17 @@ public static class ErrorCodes
     public const string OrgUnitLeaderNotMember = "org_unit_leader_not_member";
     public const string OrgUnitRootExists = "org_unit_root_exists";
 
+    // Office calendar (U1-U4) and team membership (H14-H16)
+    public const string OrgUnitCalendarRequired = "org_unit_calendar_required";
+    public const string OrgUnitCalendarNotAllowed = "org_unit_calendar_not_allowed";
+    public const string OrgUnitCalendarInvalid = "org_unit_calendar_invalid";
+    public const string OrgUnitNotSeat = "org_unit_not_seat";
+    public const string TeamMembershipRequired = "team_membership_required";
+    public const string TeamRoleInvalid = "team_role_invalid";
+    public const string TeamReportsToInvalid = "team_reports_to_invalid";
+    public const string TeamNotInAgentUnit = "team_not_in_agent_unit";
+    public const string TeamCycle = "team_cycle";
+
     // Sign-in (`POST /api/v1/core/auth/login` and the legacy token routes)
     /// <summary>Unknown identifier and wrong password answer with this one code, on purpose.</summary>
     public const string InvalidCredentials = "invalid_credentials";
@@ -224,7 +235,10 @@ public static class ErrorCodes
             or CountryInactive or CurrencyInactive or CurrencyPrecisionInvalid
             or PersonalDataFieldInvalid or ClientCheckInvalid
             or IntakeDuplicateCheck or IntakeCheckUnresolved or IntakeDocumentMissing
-            or LookupSetUnknown or CurrencyRateMissing => 400,
+            or LookupSetUnknown or CurrencyRateMissing
+            or OrgUnitCalendarRequired or OrgUnitCalendarNotAllowed or OrgUnitCalendarInvalid
+            or OrgUnitNotSeat or TeamMembershipRequired or TeamRoleInvalid or TeamReportsToInvalid
+            or TeamNotInAgentUnit => 400,
         Unauthorized or InvalidCredentials => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled => 403,
@@ -243,6 +257,7 @@ public static class ErrorCodes
             or UserLeadsOrgUnit or RoleImmutable or RoleInUse or OrgUnitCodeExists
             or OrgUnitCycle or OrgUnitHasChildren or OrgUnitHasMembers or OrgUnitInactive
             or OrgUnitLeaderNotMember or OrgUnitRootExists or PasswordAlreadySet
+            or TeamCycle
             or DuplicateEmployeeCode or DuplicateEmail or CannotDeactivateSelf
             or LastSuperAdmin
             or ClientCodeExists or ClientInactive

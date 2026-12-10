@@ -162,6 +162,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<UserAdmin>();
         services.AddScoped<UserDirectory>();
         services.AddScoped<OrgUnitService>();
+        services.AddScoped<TeamAdmin>();
         services.AddScoped<CaseloadTracker>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientDirectory>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.KamDirectory>();
@@ -244,21 +245,40 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         return result.Value;
     });
 
-    /// <summary>HQ → RYD (Region) → VAL (Department) → SEC (Section) → TEAM (Team).</summary>
+    /// <summary>
+    /// HQ (Organization) → OPS (Department) → IND (Unit, carries the India calendar) → VAL (Team).
+    /// The four-level chain every organisation test walks.
+    /// </summary>
     public async Task<OrgUnit[]> ChainAsync()
     {
+        // An office's calendar points at a country master row, so the master has to exist first.
+        await SeedLookupsAsync();
+
         var root = await RootAsync();
         var units = new List<OrgUnit> { root };
         var parent = root;
 
-        foreach (var (code, name) in new[] { ("RYD", "Riyadh"), ("VAL", "Validation"), ("SEC", "Section A"), ("TEAM", "Team One") })
+        foreach (var (code, name) in new[] { ("OPS", "Operations"), ("IND", "India"), ("VAL", "Validation") })
         {
             var createdBy = parent;
+
+            // U1: only an office carries a calendar, and a Unit cannot be created without one.
+            var calendar = code == "IND"
+                ? new UnitCalendarRequest(
+                    "IN",
+                    "Chennai",
+                    ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                    new TimeOnly(9, 0),
+                    new TimeOnly(18, 0),
+                    330)
+                : null;
 
             parent = await WriteAsync(async services =>
             {
                 var result = await services.GetRequiredService<OrgUnitService>()
-                    .CreateAsync(new CreateOrgUnitRequest(code, name, createdBy.Id), CancellationToken.None);
+                    .CreateAsync(
+                        new CreateOrgUnitRequest(code, name, createdBy.Id, calendar),
+                        CancellationToken.None);
 
                 Assert.True(result.IsSuccess, result.Error?.Message);
 
@@ -310,6 +330,12 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             .GetRequiredService<OptimumCoreDbContext>()
             .Clients.SingleAsync(client => client.Id == created.Value.Id));
     }
+
+    /// <summary>
+    /// The office a staff member is seated in — the Unit of <see cref="ChainAsync"/>. U5': the root and a
+    /// department are not seats, so roster tests must seat their people in an office.
+    /// </summary>
+    public async Task<OrgUnit> SeatUnitAsync() => (await ChainAsync())[2];
 
     /// <summary>
     /// Lays down the country and currency masters the same way start-up does: through the seeder, so the

@@ -16,7 +16,7 @@ properties, and **no reference to Elsa**. One database per service still holds.
 | Sign-in credential | `CoreCredentials` | One PBKDF2 row per principal, unique on `{UserType, Identifier}` and on `{UserType, SubjectId}`, with its failure counter, lockout window and last sign-in. `Agents.Gender` is the one roster column the v1 create form needed |
 | One-time codes | `CoreOtpChallenges` | Salted hashes only, single use, superseded on re-issue ([Security](07-Security-Model#one-time-codes)) |
 | Role catalogue | `Roles`, `Permissions`, `RolePermissions` | seeded with `HasData`, so the vocabulary ships with the migration |
-| Organisation | `OrgUnits` | five levels, materialised `Path` |
+| Organisation | `OrgUnits`, `AgentTeamMemberships` | four levels, materialised `Path`, per-office calendar, team memberships |
 | Caseload | `CaseloadEntries` | one row per case; open rows are the caseload |
 | Audit | `UserAudit` | append-only |
 | Applicants | `Applicants` | IMS projection, unchanged |
@@ -56,15 +56,17 @@ mis-seeded grant from locking the platform out of its own configuration.
 | Role | Seeded bundle |
 |---|---|
 | `admin` | every permission (fixed) |
-| `team_leader` | `users.read`, `users.write`, `roles.read`, `org.read`, `org.write`, `audit.read` |
+| `team_leader` | `users.read`, `users.write`, `roles.read`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` |
 | `validation_agent` | `users.read`, `org.read` |
 | `imt_agent` | `users.read`, `org.read` |
 | `key_account_manager` | `clients.read`, `workflows.read`, `checks.read` — **read-only on purpose** |
 | `applicant`, `integration`, `internal` | none |
 
-Permissions today (17): `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`,
-`org.read`, `org.write`, `audit.read`, `clients.read`, `clients.write`, `clients.deactivate`,
-`clients.kam`, `clients.caseflow`, `workflows.read`, `workflows.write`, `checks.read`, `checks.write`.
+Permissions today (30): the staff set — `users.read`, `users.write`, `users.deactivate`, `roles.read`,
+`roles.write`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` — plus the
+client set (`clients.*`, `packages.write`, `prices.write`, `personaldata.write`), the design catalogues
+(`workflows.*`, `checks.*`), the lookups (`lookups.read`, `lookups.write`) and the reporting pair
+(`clients.reports.read`, `clientaudit.read`).
 `integration` and `internal` are machine credentials and can never be attached to a person; registration
 rejects them.
 
@@ -96,23 +98,24 @@ It drives no case transition at all, exactly like `integration`; its visibility 
 
 ## Organisation hierarchy
 
-Five fixed levels; the names are the PSV reading of the BRD and only the depth is contractual.
+Four fixed levels; the names are the PSV reading of the BRD and only the depth is contractual. The tree
+says **where a person sits**; team membership (below) says **which teams they work in**.
 
-| Level | Name | Parent |
-|---|---|---|
-| 1 | `Organization` | — (exactly one, created by the bootstrap) |
-| 2 | `Region` | level 1 |
-| 3 | `Department` | level 2 |
-| 4 | `Section` | level 3 |
-| 5 | `Team` | level 4 |
+| Level | Name | What it is | Carries | Parent |
+|---|---|---|---|---|
+| 1 | `Organization` | The company | — | — (exactly one, created by the bootstrap) |
+| 2 | `Department` | A business function: Operations, Finance, IT | — | level 1 |
+| 3 | `Unit` | An office: India, UAE, KSA | **the work calendar** | level 2 |
+| 4 | `Team` | A working group: Data Entry, Validation, Verification, KAM | memberships | level 3 |
 
-`Path` is a materialised list of codes (`/HQ/RYD/VAL/`), so "everything under this branch" is a prefix
-query instead of a recursive walk. The invariants are enforced by `OrgUnitService` and covered by
-`OrgUnitHierarchyTests` / `OrgUnitLifecycleTests`:
+`Path` is a materialised list of codes (`/HQ/OPS/IND/`), so "everything under this branch" is a prefix
+query instead of a recursive walk. The invariants are enforced by `OrgUnitService` / `TeamAdmin` and
+covered by `OrgUnitHierarchyTests`, `OrgUnitLifecycleTests`, `OrgCalendarTests` and
+`TeamMembershipTests`:
 
 | # | Invariant |
 |---|---|
-| H1 | Exactly five levels; a level-5 unit has no children |
+| H1 | Exactly four levels; a `Team` has no children |
 | H2 | Exactly one root; a second root is rejected |
 | H3 | A child's parent is exactly one level above it |
 | H4 | Level is derived from the parent and never changes; a move keeps the level |
@@ -122,9 +125,71 @@ query instead of a recursive walk. The invariants are enforced by `OrgUnitServic
 | H8 | Moving a unit rewrites every descendant's path in the same transaction |
 | H9 | Deactivation requires no active children and no active members |
 | H10 | Creation and moves require an active parent; reactivation requires an active parent |
-| H11 | A leader must be an active member of the unit |
-| H12 | A user belongs to at most one unit, and a leader cannot be deactivated or moved away until the unit is handed over |
+| H11 | A leader must be an active member of the node they lead |
+| H12 | A user is **seated** in at most one node, and a leader cannot be deactivated or moved away until the node is handed over |
 | H13 | Units are never deleted; deactivation is audit-trailed |
+| H14 | A staff member belongs to **1..N teams**; membership is replace-all |
+| H15 | Each membership carries a hierarchy role (`manager`, `team_lead`, `senior_agent`, `agent`) and one reporting edge inside that team |
+| H16 | A team with members cannot be deactivated; a reporting line must point at a colleague in the same team and may never be cyclic |
+
+### Two axes, never one
+
+| Axis | Where it lives | Cardinality | Enforced by |
+|---|---|---|---|
+| **Seat** — the office, and therefore the calendar | `Agent.OrgUnitId` → a `Unit` or a `Team` | exactly one | `OrgUnitService.IsSeat`, `UserAdmin` |
+| **Membership** — the working groups | `AgentTeamMemberships` rows | 1..N | `TeamAdmin` |
+| **Permissions** — what an endpoint allows | `UserRoles.RoleCode` → `Roles.All` | 0..N | `RoleCatalogService` |
+
+Department is **derived, never stored**: it is the parent of the office the person sits in. That is why
+`GET /api/v1/core/users` returns a resolved `seat` block (department, office, country, city, calendar)
+next to the raw `orgUnitId` binding.
+
+> **A hierarchy role is not a permission.** `manager` / `team_lead` / `senior_agent` / `agent` live in
+> `TeamRoles`, never in `Roles.All` or `RoleCode`. `CaseActorRoles.ToActor` falls back to
+> `CaseActor.System` for an unmapped slug, so a hierarchy role that leaked into the token's role claim
+> would promote its holder to the most powerful actor in the platform.
+
+### The office calendar (U1-U4)
+
+Only a `Unit` carries a calendar, and it must: a working week that is not anchored to an office cannot
+answer "is the UAE desk open at 18:00 on Thursday".
+
+| Column | Type | Meaning |
+|---|---|---|
+| `CountryCode` | `char(2)` FK → `CoreCountries` | the market the office serves |
+| `CityName` | `nvarchar(100)` | free text (a city master is not modelled yet) |
+| `WorkingDaysCsv` | `nvarchar(100)` | canonical week, Sunday..Saturday order (`WorkingWeek.ToCsv()`) |
+| `WorkdayStartTime` / `WorkdayEndTime` | `time` | the office's local window; end must be after start |
+| `GmtOffsetMinutes` | `int` | `180` is GMT+3, `330` is GMT+5:30; −720..840 |
+
+The API echoes the window twice — local and UTC — because the TAT clock compares against UTC while an
+operator thinks in local time. `OrgUnit.ToUtc` wraps the day instead of overflowing: 08:00-16:00 at
+GMT+10 reads 22:00-06:00 UTC.
+
+All six columns are nullable: a tree that predates the calendar migrates without a backfill, and
+`OrgUnitService` refuses to create or keep a `Unit` without one. The columns are deliberately **not** yet
+wired into `ChainAsync`'s SLA computation — that is a follow-up, and the current chain keeps working.
+
+### Who seeds the tree
+
+`OrgStructureSeeder` runs after `AccessBootstrap` (it hangs off the root) and after `LookupSeeder` (a
+calendar points at a country), and is insert-only exactly like the lookup seeders:
+
+```
+HQ
+├── OPS  Operations
+│   ├── OPS-IN  India — Chennai     Mon-Fri 09:00-18:00 GMT+05:30
+│   │   ├── DATA-IN / VAL-IN / VER-IN / KAM-IN
+│   ├── OPS-AE  UAE — Dubai         Mon-Fri 09:00-18:00 GMT+04:00
+│   │   └── DATA-AE / VAL-AE / VER-AE / KAM-AE
+│   └── OPS-SA  KSA — Riyadh        Sun-Thu 08:00-17:00 GMT+03:00
+│       └── DATA-SA / VAL-SA / VER-SA / KAM-SA
+├── FIN  Finance          (three offices, no teams: an operator adds its own)
+└── IT   Information Technology
+```
+
+An existing node is never touched, so an operator's rename, a moved branch or a hand-edited calendar
+survives a restart. A missing country row skips that office rather than failing the start.
 
 ## Caseload
 
@@ -368,6 +433,32 @@ Permission-checked, one claim lookup each:
 | PUT | `/api/v1/core/roles/{code}` | `roles.write` |
 | GET | `/api/v1/core/permissions` | `roles.read` |
 | GET | `/api/v1/core/audit` | `audit.read` |
+
+Organisation: the tree, the office calendar and team membership.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/core/org-units` | `org.read` |
+| GET | `/api/v1/core/org-units/lookup` | `org.read` |
+| GET | `/api/v1/core/org-units/{unitId}` | `org.read` |
+| GET | `/api/v1/core/org-units/{unitId}/audit` | `audit.read` |
+| POST | `/api/v1/core/org-units` (InsertUpdate: `id` absent creates) | `org.write` |
+| PUT | `/api/v1/core/org-units/{unitId}` | `org.write` |
+| PUT | `/api/v1/core/org-units/{unitId}/calendar` | `org.calendar` |
+| PUT | `/api/v1/core/org-units/{unitId}/parent` | `org.write` |
+| PATCH | `/api/v1/core/org-units/{unitId}/activate` · `/deactivate` | `org.write` |
+| GET | `/api/v1/core/departments` | `org.read` |
+| GET | `/api/v1/core/units` | `org.read` |
+| GET | `/api/v1/core/teams` | `teams.read` |
+| GET | `/api/v1/core/teams/roles` | `teams.read` |
+| GET | `/api/v1/core/teams/{teamId}/members` | `teams.read` |
+| GET · PUT | `/api/v1/core/users/{userId}/teams` | `teams.read` · `teams.write` |
+
+`/departments` and `/units` are level-filtered aliases over the same service, so a screen that filters by
+level never has to know the enum's names. `POST /org-units` is the master-data grid's InsertUpdate: an
+`id` in the body updates, its absence creates. `PUT /{id}/calendar` carries the `org.calendar` grant on its
+own, so a rota editor can keep an office current without being able to move the tree.
+
 | GET · POST | `/api/v1/core/clients` | `clients.read` · `clients.write` |
 | GET · PUT | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
 | PATCH | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
@@ -523,6 +614,11 @@ in `HasData`; changing a bundle is a migration, which is the review gate we want
 `tests/OptimaFY.Tests/OptimumCore` covers the catalogue, the hierarchy invariants, the roster (paging,
 search, deactivation, membership), password sign-in and its failure ladder, the one-time code store and
 its `isDev` gating, the v1 roster projection, the caseload ledger, the audit trail, the token claims, the
+office calendar (`OrgCalendarTests`: mandatory on a Unit only, validated against the country master and
+the working-week vocabulary, echoed local + UTC, day-wrapping offsets, audited edits), team membership
+(`TeamMembershipTests`: replace-all, 1..N teams, a role per membership, the reporting edge — same team,
+no self, no cycle — and the deactivation guard), the seeder (`OrgStructureSeederTests`: the standard tree
+is laid down once and a second run adds nothing), the
 client master (code conformance, case-insensitive uniqueness, KAM eligibility, audited moves), the
 copy-on-adopt/migrate lifecycle with its `updateAvailable` derivation, the check schema validator (the
 seven types, the required bilingual labels, the bidi guard, the two option shapes) and the runtime data

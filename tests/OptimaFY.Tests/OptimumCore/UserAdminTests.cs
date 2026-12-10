@@ -81,11 +81,11 @@ public sealed class UserAdminTests
             var admin = services.GetRequiredService<UserAdmin>();
 
             await admin.RegisterAsync(Request(
-                "EMP-2001", "amal@optimafy.local", "Amal Saleh", units[4].Id, Roles.ValidationAgent));
+                "EMP-2001", "amal@optimafy.local", "Amal Saleh", units[3].Id, Roles.ValidationAgent));
             await admin.RegisterAsync(Request(
-                "EMP-2002", "bandar@optimafy.local", "Bandar Ali", units[4].Id, Roles.ImtAgent));
+                "EMP-2002", "bandar@optimafy.local", "Bandar Ali", units[3].Id, Roles.ImtAgent));
             await admin.RegisterAsync(Request(
-                "EMP-2003", "amani@optimafy.local", "Amani Nasser", units[3].Id, Roles.ValidationAgent));
+                "EMP-2003", "amani@optimafy.local", "Amani Nasser", units[2].Id, Roles.ValidationAgent));
         });
 
         var (firstPage, bySearch, byRole, byUnit) = await harness.ReadAsync(async services =>
@@ -96,7 +96,7 @@ public sealed class UserAdminTests
                 await admin.ListAsync(null, null, null, false, new PageRequest(1, 2)),
                 await admin.ListAsync("aman", null, null, false, new PageRequest(1, 10)),
                 await admin.ListAsync(null, Roles.ValidationAgent, null, false, new PageRequest(1, 10)),
-                await admin.ListAsync(null, null, units[4].Id, false, new PageRequest(1, 10)));
+                await admin.ListAsync(null, null, units[3].Id, false, new PageRequest(1, 10)));
         });
 
         Assert.Equal(3, firstPage.TotalCount);
@@ -131,11 +131,11 @@ public sealed class UserAdminTests
         var units = await harness.ChainAsync();
 
         var leader = await harness.WriteAsync(services =>
-            services.GetRequiredService<UserAdmin>().RegisterAsync(Request("EMP-4001", unitId: units[4].Id)));
+            services.GetRequiredService<UserAdmin>().RegisterAsync(Request("EMP-4001", unitId: units[3].Id)));
 
         await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().UpdateAsync(
-                units[4].Id, new UpdateOrgUnitRequest("Team One", leader.Value.Id)));
+                units[3].Id, new UpdateOrgUnitRequest("Team One", leader.Value.Id)));
 
         var blocked = await harness.WriteAsync(services =>
             services.GetRequiredService<UserAdmin>().DeactivateAsync(leader.Value.Id));
@@ -144,7 +144,7 @@ public sealed class UserAdminTests
 
         await harness.WriteAsync(services =>
             services.GetRequiredService<OrgUnitService>().UpdateAsync(
-                units[4].Id, new UpdateOrgUnitRequest("Team One", null)));
+                units[3].Id, new UpdateOrgUnitRequest("Team One", null)));
 
         var deactivated = await harness.WriteAsync(services =>
             services.GetRequiredService<UserAdmin>().DeactivateAsync(leader.Value.Id));
@@ -161,10 +161,10 @@ public sealed class UserAdminTests
         var units = await harness.ChainAsync();
 
         var user = await harness.WriteAsync(services =>
-            services.GetRequiredService<UserAdmin>().RegisterAsync(Request("EMP-5001", unitId: units[4].Id)));
+            services.GetRequiredService<UserAdmin>().RegisterAsync(Request("EMP-5001", unitId: units[3].Id)));
 
         await harness.WriteAsync(services =>
-            services.GetRequiredService<UserAdmin>().AssignOrgUnitAsync(user.Value.Id, units[3].Id));
+            services.GetRequiredService<UserAdmin>().AssignOrgUnitAsync(user.Value.Id, units[2].Id));
 
         var (moved, audit) = await harness.ReadAsync(async services =>
         {
@@ -177,7 +177,7 @@ public sealed class UserAdminTests
                     new PageRequest(1, 10)));
         });
 
-        Assert.Equal(units[3].Id, moved.Value.OrgUnitId);
+        Assert.Equal(units[2].Id, moved.Value.OrgUnitId);
         Assert.Single(audit.Items);
         Assert.Equal(TestCurrentUser.Administrator.SubjectName, audit.Items[0].ActorName);
     }

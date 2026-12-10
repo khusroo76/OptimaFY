@@ -30,6 +30,36 @@ on item 2 below), a reverse lookup from a definition to the clients running it, 
 every client on a given version. Those are convenience surfaces; the guards above are the correctness
 ones and they are in place.
 
+## 0a. Closed: the organisation is a tree with two axes
+
+The hierarchy was five levels of unassigned semantics (`Organization → Region → Department → Section →
+Team`) and staff belonged to one node and nothing else. It is now the shape the BRD describes, with the
+work calendar and team membership built:
+
+| Rule | Where it lives | Refusal |
+|---|---|---|
+| `Organization → Department → Unit → Team`, four levels, one root | `OrgUnitLevel` (re-levelled) | `org_unit_level_invalid` |
+| Only an office (`Unit`) carries a work calendar, and it must | `OrgUnit.SetCalendar`, `OrgUnitService.ValidateCalendarAsync` | `org_unit_calendar_required` / `_not_allowed` / `_invalid` |
+| A staff member is seated in one `Unit`/`Team`, never the root or a department | `OrgUnitService.IsSeat`, `UserAdmin` | `org_unit_not_seat` |
+| A staff member belongs to 1..N teams, each with its own hierarchy role and reporting edge | `AgentTeamMemberships`, `TeamAdmin` | `team_membership_required` / `team_role_invalid` / `team_reports_to_invalid` / `team_cycle` / `team_not_in_agent_unit` |
+| A team with members cannot be deactivated | `OrgUnitService.SetActiveAsync` | `org_unit_has_members` |
+| The standard tree ships with the platform, insert-only | `OrgStructureSeeder` | — (skips, never throws) |
+
+Still open from that audit, and deliberately so:
+
+- **The office calendar is not yet an input to the SLA chain.** `ChainAsync` keeps working on the client's
+  TAT agreement; wiring an office's week and window into it changes every turnaround calculation and needs
+  its own change with its own tests.
+- **Department access is stored, not enforced.** The BRD's "a user only sees its department's data" needs a
+  `DepartmentAccess` matrix and a filter on every list; only the shape (department derived from the office)
+  landed, so no endpoint narrows on it yet.
+- **InsertUpdate is a route, not a convention.** `POST /api/v1/core/org-units` takes `id`-or-not as the
+  master-data grid expects, and users/roles keep their verb-per-operation routes. The other masters
+  (clients, packages, checks, lookups) are unchanged: adding `InsertUpdate` to them is mechanical but
+  touches every chapter's contract, so it is sequenced separately.
+- **`CityName` is free text.** There is no city master, so a typo in "Dubai" is a new city; the column is
+  100 characters and the UI should offer a suggestion list built from the offices already in use.
+
 ## 1. EF migrations
 
 **Now:** schemas are created with `Database:EnsureCreated=true`.

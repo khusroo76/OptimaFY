@@ -10,8 +10,8 @@ using OptimaFY.OptimumCore.Domain;
 namespace OptimaFY.OptimumCore.Endpoints;
 
 /// <summary>
-/// The five-level organisation hierarchy. There is deliberately no delete route: units are
-/// deactivated and audited, never removed (H13).
+/// The four-level organisation hierarchy: Organization -> Department -> Unit -> Team. There is
+/// deliberately no delete route: units are deactivated and audited, never removed (H13).
 /// </summary>
 public static class OrgUnitEndpoints
 {
@@ -33,7 +33,7 @@ public static class OrgUnitEndpoints
                 {
                     return AppError.Validation(
                         "level",
-                        $"Unknown level '{level}'. Use Organization, Region, Department, Section or Team.").ToApiResult();
+                        $"Unknown level '{level}'. Use Organization, Department, Unit or Team.").ToApiResult();
                 }
 
                 return Results.Ok(await service.ListAsync(

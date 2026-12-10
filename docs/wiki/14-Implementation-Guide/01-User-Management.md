@@ -13,7 +13,10 @@
 > - **Implemented** fences are what the running build answers today — `/api/auth/*`, `/api/agents/*`,
 >   `/api/core/*`, and the whole staff v1 surface: `POST /api/v1/core/auth/login` (with the `isDev` code
 >   echo), `POST /api/v1/core/auth/verify-otp`, `GET /api/v1/core/auth/password-policy`,
->   `/api/v1/core/users`, `/api/v1/core/roles`, `/api/v1/core/permissions` and `/api/v1/core/audit`.
+>   `/api/v1/core/users`, `/api/v1/core/roles`, `/api/v1/core/permissions`, `/api/v1/core/audit`, and the
+>   organisation module: `/api/v1/core/org-units` (CRUD, move, calendar, audit-on-read),
+>   `/api/v1/core/departments`, `/api/v1/core/units`, `/api/v1/core/teams` and
+>   `/api/v1/core/users/{userId}/teams`.
 >   They were checked against `src/` and against a live host, and they are what you can call right now.
 > - **Target contract v1 — Planned** blocks are the agreed shape of a capability that is *not* built:
 >   OTP delivery by email/SMS for PROs and applicants, refresh tokens and revocation, `/api/v1/core/pros`,
@@ -1186,15 +1189,38 @@ permission picker instead of hard-coding the eight codes in the SPA.
 
 ## Organisation units
 
-Five fixed levels, top-down: `Organization` → `Region` → `Department` → `Section` → `Team`. A unit's
-level is **derived from its parent**, so the create call never sends it.
+Four fixed levels, top-down: `Organization` → `Department` → `Unit` → `Team`. A unit's level is
+**derived from its parent**, so the create call never sends it.
+
+| Level | Name | What it is | Carries |
+|---|---|---|---|
+| 1 | `Organization` | The company, one row | — |
+| 2 | `Department` | A business function: Operations, Finance, IT | — |
+| 3 | `Unit` | An office: India, UAE, KSA | **the work calendar** (country, city, week, day, GMT offset) |
+| 4 | `Team` | A working group: Data Entry, Validation, Verification, KAM | memberships |
+
+Two axes, and keeping them apart is the whole model:
+
+| Axis | Wire field | Cardinality | Meaning |
+|---|---|---|---|
+| **Seat** | `user.orgUnitId` (a `Unit` or a `Team`) | exactly one | which office the person sits in — and therefore which calendar governs them |
+| **Membership** | `user.teams[]` | **1..N** | which working groups they are in, with the hierarchy role and reporting line **per team** |
+| **Permission** | `user.roleCodes[]` | 0..N | what an endpoint lets them do (unchanged) |
+
+A person may be *Manager* of Data Entry and *Agent* in Validation at the same time; that is two
+memberships, not two roles. **Department is derived**, never sent: it is the parent of your office, and
+`GET /api/v1/core/users` returns it already resolved.
+
+> **A hierarchy role is not a permission.** `manager`, `team_lead`, `senior_agent` and `agent` never appear
+> in `roleCodes`, because that list becomes the token's `role` claim and an unmapped slug falls through to
+> `CaseActor.System` — the most powerful actor in the platform.
 
 ### `GET /api/core/org-units` — tree and pickers (permission `org.read`)
 
 | Parameter | Type | Effect |
 |---|---|---|
 | `parentId` | GUID | Direct children of a unit |
-| `level` | string | `Organization`, `Region`, `Department`, `Section`, `Team` (case-insensitive) |
+| `level` | string | `Organization`, `Department`, `Unit`, `Team` (case-insensitive) |
 | `search` | string | Contains over code and name |
 | `includeInactive` | bool | Default `false` |
 | `page`, `pageSize` | int | Same rules as the roster |
@@ -1404,6 +1430,145 @@ Deactivation also clears the leader. There is **no delete route**: units are dea
 (`org-unit.deactivated` / `org-unit.activated`), never removed. Deactivating an already inactive unit answers
 200 unchanged.
 
+
+## The office calendar — implemented (v1)
+
+Only an office (`Unit`) carries a calendar, and it must: a working week that is not anchored to an office
+cannot answer "is the UAE desk open at 18:00 on Thursday". Creating a `Unit` without one answers **400
+`org_unit_calendar_required`**; sending one on the root, a department or a team answers **400
+`org_unit_calendar_not_allowed`**.
+
+```http
+PUT /api/v1/core/org-units/{unitId}/calendar
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "countryCode": "AE",
+  "cityName": "Dubai",
+  "workingDays": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  "workdayStart": "09:00:00",
+  "workdayEnd": "18:00:00",
+  "gmtOffsetMinutes": 240
+}
+```
+
+```json
+{
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": {
+    "id": "…", "code": "OPS-AE", "name": "Operations — Dubai", "level": "Unit", "levelName": "Unit",
+    "parentId": "…", "parentCode": "OPS", "parentName": "Operations",
+    "path": "/HQ/OPS/OPS-AE/", "isActive": true, "leaderAgentId": null,
+    "memberCount": 12, "childCount": 4, "teamMemberCount": 0,
+    "countryCode": "AE", "countryName": "United Arab Emirates", "cityName": "Dubai",
+    "workingDays": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    "workdayStart": "09:00:00", "workdayEnd": "18:00:00", "gmtOffsetMinutes": 240,
+    "utcWorkdayStart": "05:00:00", "utcWorkdayEnd": "14:00:00",
+    "createdAt": "2026-04-01T08:00:00+00:00"
+  }
+}
+```
+
+**Why two windows.** `workdayStart`/`workdayEnd` are what an operator edits; `utcWorkdayStart`/
+`utcWorkdayEnd` are what the TAT clock compares against. Render the local pair in the form and never do
+the offset arithmetic yourself — the server wraps the day instead of overflowing (08:00-16:00 at GMT+10
+reads 22:00-06:00 UTC).
+
+| Failure | Meaning |
+|---|---|
+| `org_unit_calendar_required` | A `Unit` was sent without a calendar, or the calendar is missing a part |
+| `org_unit_calendar_not_allowed` | A calendar was sent for a level that cannot own one |
+| `org_unit_calendar_invalid` | Unreadable working day, a window that ends before it starts, or a blank/over-long city |
+| `country_not_found` / `country_inactive` | The country is not in the master, or has been deactivated |
+| `org_unit_not_seat` | A staff member was assigned to the root or a department |
+
+`workingDays` accepts day names, abbreviations and ranges (`["sun-thu"]`, `["mon","tue"]`, `["all"]`); the
+response always comes back as the canonical Sunday..Saturday list, so treat it as server-owned.
+
+## Teams — the second axis — implemented (v1)
+
+A staff member sits in one office but works in **1..N teams**, and may hold a different hierarchy role in
+each. Membership is **replace-all**: you send the set, the server derives the difference.
+
+```http
+PUT /api/v1/core/users/{userId}/teams
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "teams": [
+    { "teamId": "…VAL-IN", "teamRole": "manager", "isPrimary": true },
+    { "teamId": "…VER-IN", "teamRole": "agent", "reportsToAgentId": "…" }
+  ]
+}
+```
+
+```json
+{
+  "success": true,
+  "status": { "code": 200, "description": "OK" },
+  "value": [
+    {
+      "teamId": "…", "teamCode": "VAL-IN", "teamName": "Validation", "teamRole": "manager",
+      "agentId": "…", "employeeCode": "EMP-1042", "fullName": "Huda Al-Zahrani",
+      "email": "huda@optimafy.local", "isActive": true,
+      "reportsToAgentId": null, "reportsToName": null, "isPrimary": true,
+      "joinedAt": "2026-04-01T08:00:00+00:00"
+    }
+  ]
+}
+```
+
+| Rule | Failure |
+|---|---|
+| At least one team, and never the same team twice | `team_membership_required` · `validation_failed` |
+| One `isPrimary` at most; if none is sent the first team becomes primary | `validation_failed` |
+| The team must be an active `Team` node **inside the member's own office** | `org_unit_level_invalid` · `org_unit_inactive` · `team_not_in_agent_unit` |
+| The role must be `manager`, `team_lead`, `senior_agent` or `agent` | `team_role_invalid` |
+| `reportsToAgentId` must be another member of the same team; no self, no cycle | `team_reports_to_invalid` · `team_cycle` |
+| A team with members cannot be deactivated | `org_unit_has_members` |
+| A deactivated account cannot be placed in a team | `account_inactive` |
+
+`GET /api/v1/core/teams/roles` is the catalogue for the picker — never hard-code the four codes.
+`GET /api/v1/core/teams?unitId=` lists an office's teams with its calendar and head-count, and
+`GET /api/v1/core/teams/{teamId}/members` returns the roster, managers and leads first.
+
+## The v1 tree routes — implemented
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/core/org-units` | `org.read` | `level`, `parentId`, `departmentId`, `search`, `includeInactive`, `paginate=false` for a picker |
+| GET | `/api/v1/core/org-units/lookup` | `org.read` | `{ id, code, name, level, path }` rows, active only, capped at 500 |
+| GET | `/api/v1/core/org-units/{unitId}` | `org.read` | one node, with the calendar |
+| GET | `/api/v1/core/org-units/{unitId}/audit` | `audit.read` | `{ unit, history[] }` — the "who changed this office" panel |
+| POST | `/api/v1/core/org-units` | `org.write` | **InsertUpdate**: `id` absent creates, present updates; answers `{ unit, changes[] }` |
+| PUT | `/api/v1/core/org-units/{unitId}` | `org.write` | rename, set the leader, replace the calendar |
+| PUT | `/api/v1/core/org-units/{unitId}/parent` | `org.write` | move a branch; every descendant is re-pathed |
+| PATCH | `/api/v1/core/org-units/{unitId}/activate` · `/deactivate` | `org.write` | there is no delete route, ever |
+| GET | `/api/v1/core/departments` | `org.read` | the business functions |
+| GET | `/api/v1/core/units` | `org.read` | offices, optionally `?departmentId=` or `?countryCode=` |
+
+`POST /api/v1/core/org-units` is the master-data grid's save button — one route for create and update:
+
+```http
+POST /api/v1/core/org-units
+Authorization: Bearer <token>
+
+{
+  "id": null,
+  "code": "KAM-SA",
+  "name": "Key Account Management",
+  "parentId": "…OPS-SA",
+  "leaderAgentId": null,
+  "calendar": null,
+  "isActive": true
+}
+```
+
+`calendar` must be present exactly when the new node is a `Unit`. A `code` is immutable on update — it is
+baked into every descendant's path — so a recode answers `409 org_unit_code_exists`; move the node instead.
 
 ## Notifications on identity changes — Planned — not implemented
 
