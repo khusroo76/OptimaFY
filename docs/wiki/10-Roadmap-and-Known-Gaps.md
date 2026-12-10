@@ -231,20 +231,26 @@ from the payload it already receives.
 (12 working hours / 21 working days) by design, so "publishable but unbudgeted" is a reporting question
 (`ClientReports`), not a blocker — the BRD's own default is a valid contract.
 
-## 11. Sign-in has no session step
+## 11. Revocation reaches the refresh chain, but not the token in flight
 
-**Now:** `POST /api/v1/core/auth/login` mints a 480-minute bearer token and nothing else — no refresh
-token, no `CoreUserSessions` row, no `jti` denylist. Deactivating a user or resetting their password stops
-the *next* sign-in, not the token already in flight: it stays valid until `exp`.
+**Now:** `POST /api/v1/core/auth/login` (and `verify-otp`) opens a **session**: one `CoreUserSessions` row
+holding only the SHA-256 of the refresh token, plus `POST /api/v1/core/auth/refresh`, which rotates the pair
+and revokes every live session of that principal when a spent token comes back. `logout` revokes the session
+and denylists the `jti`, and the shared validation in `OptimaFY.Core/Security` consults `CoreTokenDenylist`,
+so a signed-out token answers **401 `token_revoked`** on every engine. An administrator password reset,
+deactivation and a role change revoke the subject's sessions, so the *refresh* chain dies with them.
 
-**Why it was left:** revocation only means something once **every** host consults the same list, and that
-is a change in the shared JWT validation in `OptimaFY.Core/Security`, not in OptimumCore alone. Half of it
-would be worse than none: an operator would believe a deactivation had landed.
+**Still open: the token already in flight.** A deactivated user or a reset password ends the refresh chain,
+but the access token they are holding keeps working until `exp`, because the denylist is keyed on the `jti`
+of a token somebody explicitly signed out and a session row does not record the jtis minted under it. Closing
+it means either recording the `jti` per session (and denylisting the set on revoke-all) or a per-subject
+"revoked before" mark the shared validation compares against `iat` — the second is cheaper and works for
+every host. Until then the honest statement is *"revocation lands on the next refresh, not on the next
+request."*
 
-**Done when:** `CoreUserSessions` holds one row per sign-in (refresh-token hash, `createdAt`,
-`revokedAtUtc`, `jti`), `POST /api/v1/core/auth/refresh` rotates it, and `logout`, a password change and a
-deactivation write the `jti` to `CoreTokenDenylist`, which the shared validation consults — so a revoked
-token answers **401 `token_revoked`** on every engine, not just the one that issued it.
+**Also open:** the self-service `first-login` and `change-password` routes are contract-only; when they land
+they revoke through the same `RevokeAllAsync` (the `password-reset` reason is already used by the admin
+reset).
 
 ## 12. The second factor is issued but not required, and nothing delivers it
 
@@ -328,7 +334,7 @@ this list only maps today's items onto it:
 | 1. EF migrations | **R1** — first, because it blocks any real deployment |
 | 4. End-to-end automation | **R2** — the pipeline and the integration test project |
 | 7. First-run credentials, 8. Gateway hardening | **R3** |
-| 11. Sign-in has no session step | **R3** — token revocation is part of hardening, not a later feature |
+| 11. Revocation reaches the refresh chain | **R3** — sessions, rotation and the `jti` denylist shipped; revoking the in-flight token is the remainder |
 | 12. The second factor | **R3** for the contract, then **R5** for the code's delivery channel |
 | 6. Observability | **R4** |
 | 3. Channel adapters (email, evidence storage) | **R5** (contracts) then **R12** (evidence object storage) |

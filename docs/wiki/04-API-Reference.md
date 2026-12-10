@@ -1453,7 +1453,7 @@ CaseEngine exposes the mirror image of the third guard, under the same internal 
 |---|---|
 | Algorithm | HS256 over `Jwt:SigningKey` (must be ≥ 32 bytes, checked at start-up) |
 | `iss` / `aud` | `Jwt:Issuer` / `Jwt:Audience` — the `JwtOptions` defaults are `optimafy` / `optimafy-clients`, while every shipped `appsettings.json` sets `optima-fy-identity` / `optima-fy`. Every service must be configured with the **same** pair, because each one validates issuer and audience itself |
-| Lifetime | `Jwt:ExpiryMinutes`, default `480` (8 h); `expiresAt` is the exact expiry |
+| Lifetime | `Jwt:AccessTokenMinutes`, default `60` (1 h); `expiresAt` is the exact expiry. The refresh pair lives `Jwt:RefreshTokenMinutes`, default `480` |
 | Claims | `sub` (subject id), `name`, `actor`, `branch` (agents only), and one `role` claim per slug |
 | `actor` | derived from the roles: `internal` → `System`, `admin` → `Admin`, `team_leader` → `TeamLeader`, `imt_agent` → `ImtAgent`, `validation_agent` → `ValidationAgent`, `integration` → `Integration`, `applicant` → `Applicant`, `key_account_manager` → `KeyAccountManager`. An unmapped slug falls through to `System`, which is why every slug in `Roles.All` must have a branch |
 | Validation | issuer, audience, signing key and lifetime are all checked; `ClockSkew` is 30 s and `MapInboundClaims` is off, so `sub` and `role` arrive under those exact names |

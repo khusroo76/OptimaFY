@@ -82,7 +82,7 @@ The code is a real single-use challenge — hashed, 300 s, five attempts — but
 | `role` (one claim per role) | which *screens* render at all: `admin`, `team_leader`, `imt_agent`, `validation_agent`, `applicant` |
 | `permission` (one claim per grant) | which *buttons* render inside a screen: `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` |
 | `sub`, `name` | display name; `sub` is the employee id you pass as `ownerAgentId` when a user says "my cases" |
-| `exp` / `expiresAt` | proactive re-issue before the 480-minute lifetime ends |
+| `exp` / `expiresAt` | proactive re-issue before the 60-minute lifetime ends, or rotate through `POST /api/v1/core/auth/refresh` with the stored refresh token |
 
 Decode once at sign-in into a client-side session object; do not re-read claims per request.
 

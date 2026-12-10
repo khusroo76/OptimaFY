@@ -22,7 +22,7 @@ Every host reads these sections (only the ones it needs are meaningful):
 | `Kafka` | `Enabled`, `BootstrapServers`, `ClientId`, `SchemaRegistryUrl` | `localhost:29092` locally |
 | `Messaging` | `UseInMemory`, `TopicPrefix` | `UseInMemory=true` implies the in-process bus |
 | `Outbox` | `Enabled`, `BatchSize`, `PollInterval`, `MaxAttempts` | See [Messaging](05-Messaging-and-Outbox) |
-| `Jwt` | `Issuer`, `Audience`, `SigningKey`, `ExpiryMinutes`, `Authority`, `RequireHttpsMetadata` | See [Security](07-Security-Model) |
+| `Jwt` | `Issuer`, `Audience`, `SigningKey`, `AccessTokenMinutes`, `RefreshTokenMinutes`, `Authority`, `RequireHttpsMetadata` | See [Security](07-Security-Model) |
 | `InternalAuth` | `HeaderName`, `ApiKey` | Machine-to-machine credential |
 | `WorkingDay` | `StartTime`, `EndTime`, `WorkingDays`, `Holidays` | Drives the SLA calendar |
 | `Sla` | `SweepInterval` | CaseSlaEngine background sweep, default `00:05:00` |

@@ -530,8 +530,8 @@ Rules, all enforced by code or by consequence:
   with `Jwt configuration is invalid`. That is intended behaviour, not something to work around.
 - Store the values in the secret store and inject them as environment variables. Never bake them into
   the release folder — Step 2 writes that folder to disk in plain form.
-- Rotating `Jwt:SigningKey` invalidates every live token immediately (tokens last `Jwt:ExpiryMinutes`,
-  default 480). Rotate in a window, not mid-demo.
+- Rotating `Jwt:SigningKey` invalidates every live token immediately (tokens last `Jwt:AccessTokenMinutes`,
+  default 60). Rotate in a window, not mid-demo.
 - The two `OptimaWF` passwords are **different from each other** and from every engine password:
   `optimafy_workflow` is the runtime identity and cannot create a table, `optimafy_workflow_deploy` is
   used for the migration step only. `create_workflow_logins.sql` refuses to run when they match, when
@@ -562,7 +562,7 @@ Production overlay for the InsuffEngine (the most configuration-heavy host):
   "Kafka": { "Enabled": true, "BootstrapServers": "kafka-1.prod:9093,kafka-2.prod:9093,kafka-3.prod:9093" },
   "Messaging": { "UseInMemory": false },
   "Outbox": { "PollIntervalMs": 500 },
-  "Jwt": { "Issuer": "optima-fy-identity", "Audience": "optima-fy", "SigningKey": "__secret__", "ExpiryMinutes": 480 },
+  "Jwt": { "Issuer": "optima-fy-identity", "Audience": "optima-fy", "SigningKey": "__secret__", "AccessTokenMinutes": 60, "RefreshTokenMinutes": 480 },
   "InternalAuth": { "ApiKey": "__secret__" },
   "Identity": { "BaseUrl": "http://10.0.4.17:5087", "InternalApiKey": "__secret__" },
   "Insufficiency": {

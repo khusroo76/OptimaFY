@@ -189,9 +189,9 @@ optional and falls back to the email. A missing `externalId` or `email` is **400
 
 | Property | Value |
 |---|---|
-| Lifetime | 480 minutes (8 h) — `Jwt:ExpiryMinutes`, same value on every host |
-| Refresh | none — sign in again (refresh arrives with `CoreUserSessions`, not built) |
-| Revocation | none — a token stays valid until it expires; deactivating a user blocks the *next* sign-in, not a live token |
+| Lifetime | 60 minutes (1 h) — `Jwt:AccessTokenMinutes`, same value on every host |
+| Refresh | 480 minutes — `Jwt:RefreshTokenMinutes`; `POST /api/v1/core/auth/refresh` rotates the pair on every use |
+| Revocation | `POST /api/v1/core/auth/logout` revokes the session and denylists the bearer's `jti`; the session row dies too, so the refresh chain cannot outlive a reset, a deactivation or a replay |
 | Clock skew tolerated by the server | 30 seconds |
 | Storage | `sessionStorage` (or memory) is enough; the token is a bearer credential, so avoid `localStorage` if XSS is a concern |
 
@@ -275,7 +275,8 @@ Content-Type: application/json
 { "userType": "Internal", "identifier": "EMP-3001", "password": "Str0ng!Passphrase" }
 ```
 
-Staff answer — 200 (`data.refreshToken` arrives with the OTP phase; there is no refresh today):
+Staff answer — 200. Every token arrives with the refresh pair that belongs to it (`sessionId`,
+`refreshToken`, `refreshExpiresAt`), because a token nobody could renew or cancel is not a session:
 
 ```json
 {
@@ -285,6 +286,9 @@ Staff answer — 200 (`data.refreshToken` arrives with the OTP phase; there is n
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0YTdmOWMxZSJ9.c2lnbmF0dXJl",
     "tokenType": "Bearer",
     "expiresAt": "2026-12-01T11:00:00Z",
+    "sessionId": "sess_8f4c1a9d3b6e2f70",
+    "refreshToken": "rt_9c1f7a3e5b2d4c68a1f0e2d3c7b59a84d6e8f01c2b3a4d5e6f708192a3b4c5d",
+    "refreshExpiresAt": "2026-12-01T19:00:00Z",
     "user": {
       "userId": "4a7f9c1e-8b2d-4e63-9a10-5c3f7d8e9b21",
       "userType": "Internal",
@@ -310,6 +314,9 @@ code it just issued:
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0OTJiZTQyZiJ9.c2lnbmF0dXJl",
     "tokenType": "Bearer",
     "expiresAt": "2026-12-01T19:25:20+00:00",
+    "sessionId": "sess_5b2e7d10c4a83f96",
+    "refreshToken": "rt_3a7f1c9e5d2b8046c1e9f7a3b5d82406e8c1a3f5b7d90246a8c0e2f4b6d8a0c2",
+    "refreshExpiresAt": "2026-12-02T03:25:20+00:00",
     "user": {
       "userId": "492be42f-9f2f-4cc5-bbc9-616cbcd3716c",
       "userType": "Internal",
@@ -361,7 +368,8 @@ Content-Type: application/json
 { "challengeId": "otp_86ad9a7d", "otp": "605714" }
 ```
 
-On success the answer is the **same token envelope** as a staff sign-in, with `data.otp` absent:
+On success the answer is the **same token envelope** as a staff sign-in — including the
+`sessionId`/`refreshToken`/`refreshExpiresAt` pair of the session it opens — with `data.otp` absent:
 
 ```json
 {
@@ -440,9 +448,7 @@ and answers:
     "requireUpper": true,
     "requireLower": true,
     "requireDigit": true,
-    "requireSpecial": true,
-    "historyDepth": 5,
-    "forbidCommonPasswords": true
+    "requireSpecial": true
   }
 }
 ```
@@ -451,9 +457,12 @@ and answers:
 |---|---|---|
 | Length | `Auth:Password:MinLength` / `MaxLength` | 10 / 128 |
 | Character classes | `Auth:Password:RequireUpper/Lower/Digit/Special` | all `true` |
-| Reuse | `Auth:Password:HistoryDepth` | last 5 hashes refused |
-| Common passwords | `Auth:Password:ForbidCommon` | `true` (top-10k list, in-process) |
 | Hashing | algorithm pin (`Pbkdf2`, 210 000 iterations, 16-byte salt) — never stored differently per row |  |
+| Not built | reuse (`Auth:Password:HistoryDepth`) and common-password refusing — neither an option nor a field yet |  |
+
+The payload carries exactly the six rules the check applies, so the form cannot advertise a rule nothing
+enforces. `PasswordPolicy.Lengths` also clamps the window before either side sees it: the floor is eight
+characters, and a configured `MaxLength` can never land below `MinLength`.
 
 A rejected password is one `errors[]` entry **per unmet rule**, never a single "invalid password":
 
@@ -470,9 +479,14 @@ A rejected password is one `errors[]` entry **per unmet rule**, never a single "
 
 ### `POST /api/v1/core/auth/logout` and `POST /api/v1/core/auth/refresh`
 
+Both take the same body, and both are *about the session*, not the token:
+
 ```json
-{ "refreshToken": "rt_9c1f7a3e5b2d4c68" }
+{ "refreshToken": "rt_9c1f7a3e5b2d4c68a1f0e2d3c7b59a84d6e8f01c2b3a4d5e6f708192a3b4c5d" }
 ```
+
+`logout` requires the bearer; `refresh` is anonymous, because the refresh token *is* the credential and
+demanding the expired access token beside it would defeat the point.
 
 ```json
 {
@@ -482,18 +496,34 @@ A rejected password is one `errors[]` entry **per unmet rule**, never a single "
 }
 ```
 
-Logout writes `CoreUserSessions.revokedAtUtc`, denylists the access token's `jti` until its `exp`, and
-returns. `refresh` takes the same body and rotates the pair: the presented refresh token is revoked and a
-new one issued, so a stolen token is usable at most once. A revoked `jti` answers **401 `token_revoked`**
-from the shared JWT validation in `OptimaFY.Core/Security` — which is the piece that makes logout mean
-something on **every** engine, not just this one.
+Logout writes `CoreUserSessions.RevokedAt` (+ `RevokedReason = "logout"`), denylists the access token's `jti`
+until its `exp`, and returns. Omit the body and the access token still dies — a client that lost its refresh
+token must not stay signed in — but no session row is touched, because without the credential there is
+nothing to name. A revoked `jti` answers **401 `token_revoked`** from the shared JWT validation in
+`OptimaFY.Core/Security`, which is the piece that makes logout mean something on **every** engine, not just
+this one. A token that is already past its `exp` is not denylisted: it is dead on its own, and writing a row
+for it would only grow the table.
 
-| Property | v0 — today | v1 — planned |
+`refresh` rotates the pair — the presented row is revoked (`rotated`) with `ReplacedBySessionId` pointing at
+its successor, and the answer is a full sign-in envelope for the new session, so the client swaps both
+tokens. Presenting a token that was already spent is treated as theft, not as a retry: every live session of
+that subject is revoked (`reuse-detected`) and the answer is **401 `refresh_token_invalid`**. An unknown,
+empty or missing token gets that same 401, so the route cannot be used to tell one bad token from another.
+
+The sessions are the record, so the rest of the lifecycle hangs off them: an administrator password reset
+(`password-reset`), deactivation (`deactivated`) and a role change (`roles-changed`) each revoke the
+subject's live sessions, and a refresh under a revoked session fails even though the presented token still
+hashes correctly. Setting the same role set back revokes nothing — a save with no change must not sign
+anyone out. The self-service `first-login` and `change-password` routes are still documented-only; when they
+land they revoke the same way, which is why the reason list already names them.
+
+| Property | v0 — before sessions | v1 — shipped |
 |---|---|---|
-| Access token | 480 min (`Jwt:ExpiryMinutes`) | **60 min** (`Jwt:AccessTokenMinutes`) |
-| Refresh token | none | 480 min, rotated on every use |
-| Revocation | none | `logout`, `change-password` and `deactivate` denylist the `jti` |
+| Access token | 480 min (`Jwt:AccessTokenMinutes`) | 60 min (`Jwt:AccessTokenMinutes`) |
+| Refresh token | none | 480 min (`Jwt:RefreshTokenMinutes`), rotated on every use, only its SHA-256 stored |
+| Revocation | none | `logout`, password set/change, reset, `deactivate` and role change revoke the session and denylist the `jti` |
 | Re-issue | post the employee code again | `POST /api/v1/core/auth/refresh` |
+| Replay | n/a | a spent refresh token revokes every live session of that subject |
 | Login audit | `user.registered` / `user.deactivated` only | `user.created` · `login.success` · `login.failure` · `logout` · `otp.requested` · `otp.verified` · `otp.failed` · `password.set` · `password.changed` |
 
 
@@ -1917,12 +1947,14 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 |---|---|---|
 | 400 | `validation_failed` | A field failed: `validationErrors[]` names it (`employeeCode`, `email`, `roleCodes`, `gender`, `userType`, `identifier`, `password`, `newPassword`, `orgUnitId`, …) |
 | 401 | `invalid_credentials` | Wrong identifier **or** wrong password — one message for both, and the unknown-identifier path still runs a hash against a decoy, so the timing matches too |
-| 403 | `account_inactive` | A deactivated principal. `IsActive` is decided **before** the password, so a disabled employee learns nothing about their password |
+| 403 | `account_inactive` | A deactivated principal. `IsActive` is decided **before** the password, so a disabled employee learns nothing about their password. `refresh` answers it too when the account is deactivated while signed in — the guard re-reads the account, so a session cannot outlive the person's access |
 | 403 | `account_locked` | `FailedAttempts ≥ MaxFailedAttempts`; the message carries `LockedUntil`. Also decided before the hash |
 | 403 | `dev_otp_not_enabled` | `isDev: 1` on a host whose `AllowDevOtpResponse` is off — named so an operator can find the setting |
-| 501 | `not_implemented` | `userType: Pro` / `Applicant` on `login`. **Checked before the `isDev` gate**, so a flow that does not exist is never reported as a setting that is off |
+| 501 | `not_implemented` | `userType: Pro` / `Applicant` on `login`. **Checked before the `isDev` gate**, so a flow that does not exist is never reported as a setting that is off — and a `Pro` refresh answers 501 too, because a session exists for a principal who cannot sign in |
 | 400 | `otp_invalid`, `otp_expired`, `otp_already_used` | `verify-otp`: unknown challenge id **or** wrong code (one answer for both), past `OtpExpirySeconds`, already redeemed |
 | 429 | `otp_attempts_exceeded` | `verify-otp` after `OtpMaxAttempts` wrong codes — a throttle, so the challenge is burned |
+| 401 | `token_revoked` | The bearer's `jti` is in `CoreTokenDenylist` (written by `logout`) — answered by the shared JWT validation, so every engine honours it. A token whose session was revoked by a reset, deactivation or replay fails on **refresh** instead — see [roadmap 11](../10-Roadmap-and-Known-Gaps#11-revocation-reaches-the-refresh-chain-but-not-the-token-in-flight) |
+| 401 | `refresh_token_invalid` | `refresh`: unknown, empty, expired, already-spent or revoked refresh token. One answer for all of them, so the route cannot be probed; a *spent* token additionally revokes every live session of that subject. `logout` never answers it — an unrecognised token is simply ignored, because the caller is already authenticated |
 | 404 | `user_not_found` | Unknown user id |
 | 404 | `not_found`, `role_not_found`, `org_unit_not_found` | An unknown agent id, role code or org unit (role editing is an upsert, so it does not raise `role_not_found`) |
 | 409 | `conflict` | Duplicate email on the v0 upsert, or deactivating/activating twice |
@@ -1941,8 +1973,7 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 
 | HTTP | Code | When |
 |---|---|---|
-| 401 | `token_revoked` | The `jti` is in `CoreTokenDenylist` (logout, password change, deactivation) — needs the session step ([roadmap 11](../10-Roadmap-and-Known-Gaps#11-sign-in-has-no-session-step)) |
-| 409 | `duplicate_pro_code` | Uniqueness on the PRO create route, once a `Pros` projection and `/api/v1/core/pros` exist |
+| 409 | `duplicate_pro_code` | Uniqueness on the PRO create route, once `/api/v1/core/pros` exists |
 | 400 | `invalid_role` | The picker sent a role code that is unknown or inactive (today an unknown role answers `validation_failed` on `roleCodes`) |
 | 400 | `password_too_short`, `password_needs_digit`, `password_needs_special`, `password_reused` | One entry per unmet policy rule. Today the policy is a single length rule and answers `validation_failed` on `newPassword` |
 | 429 | `otp_resend_too_soon`, `sign_in_rate_limited` | Throttles beyond the per-challenge attempt cap — the challenge burns, but the *route* is not rate-limited yet |
@@ -2016,7 +2047,7 @@ external principal and the notification feed:
 |---|---|---|
 | 1 | `userType` claim (`OptimaFyClaims.UserType`) on `TokenService.Issue`, plus `Roles.Pro`, `CaseActor.Pro` and the `CaseActorRoles.ToActor` branch | a token that omits it is read elsewhere as `System` |
 | 2 | `Pros` table, `/api/v1/core/pros` (4 routes), `pros.read` / `pros.write` in `Permissions.All` and the seed | the external register has no backing row yet — that is why the paths answer **501**, not 404 |
-| 3 | `CoreUserSessions` + `CoreTokenDenylist`, `Auth:Otp:*` and `Jwt:AccessTokenMinutes` in `appsettings.json` | without them `logout` revokes nothing and the token stays a single 480-minute grant |
+| 3 | ~~`CoreUserSessions` + `CoreTokenDenylist`, `Auth:Otp:*` and `Jwt:AccessTokenMinutes` in `appsettings.json`~~ | **closed:** sessions, rotation, the denylist and the 60/480 pair ship — see [roadmap 11](../10-Roadmap-and-Known-Gaps#11-revocation-reaches-the-refresh-chain-but-not-the-token-in-flight); the `Auth:Otp:*` settings are already in `appsettings.json` |
 | 4 | delivery wiring — `notification.requested` enqueued by OptimumCore (smaller) or a `fy.identity.events` subscriber — plus the `user.welcome`, `pro.welcome`, `auth.otp`, `user.deactivated` templates | nothing on that feed has a consumer or a producer worth the name today |
 | 5 | SPA: `v1Command()`, the OTP screen, the first-login screen, the PRO register | the visible half |
 
@@ -2028,7 +2059,7 @@ gateway route is an extra entry, not a rewrite.
 
 | # | Question | Why this page does not decide it |
 |---|---|---|
-| 1 | 60-minute access token + 480-minute refresh, instead of today's single 480-minute token? | it touches every host's `Jwt` section and every SPA session, and without it `logout` revokes nothing worth revoking |
+| 1 | ~~60-minute access token + 480-minute refresh, instead of a single 480-minute token?~~ | **decided:** the 60/480 pair ships. What is left is a client choice — rotate proactively before `exp`, or react to the first 401 by calling `refresh` |
 | 2 | Does `PUT /api/v1/core/users/{userId}/roles` ship in the same slice as create? | it decides whether the v1 screen can edit a multi-role user at all |
 | 3 | Does `team_leader` receive `pros.read` / `pros.write` in the same migration as `admin`? | a product decision, not an engineering one |
 | 4 | Is an OTP message body masked or dropped after dispatch? | `NotificationResponse.body` keeps the **rendered** text, so a stored OTP stays readable in the message history |
