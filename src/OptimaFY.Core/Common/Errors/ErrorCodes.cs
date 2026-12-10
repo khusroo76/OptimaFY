@@ -99,6 +99,22 @@ public static class ErrorCodes
     /// <summary>A route whose contract exists on paper but is not built in this release.</summary>
     public const string NotImplemented = "not_implemented";
 
+    // The external PRO register (/api/v1/core/pros)
+    public const string ProNotFound = "pro_not_found";
+    public const string DuplicateProCode = "duplicate_pro_code";
+
+    /// <summary>A role code that is not in the catalogue: a validation answer, never a 404.</summary>
+    public const string InvalidRole = "invalid_role";
+
+    // Password management (first-login, change-password). Each unmet rule carries its own code.
+    public const string PasswordPolicy = "password_policy";
+    public const string PasswordMismatch = "password_mismatch";
+    public const string CurrentPasswordInvalid = "current_password_invalid";
+
+    // Token lifecycle: logout, refresh and the shared JWT validation
+    public const string TokenRevoked = "token_revoked";
+    public const string RefreshTokenInvalid = "refresh_token_invalid";
+
     // The v1 second factor (`POST /api/v1/core/auth/verify-otp`)
     public const string OtpInvalid = "otp_invalid";
     public const string OtpExpired = "otp_expired";
@@ -238,13 +254,14 @@ public static class ErrorCodes
             or LookupSetUnknown or CurrencyRateMissing
             or OrgUnitCalendarRequired or OrgUnitCalendarNotAllowed or OrgUnitCalendarInvalid
             or OrgUnitNotSeat or TeamMembershipRequired or TeamRoleInvalid or TeamReportsToInvalid
-            or TeamNotInAgentUnit => 400,
-        Unauthorized or InvalidCredentials => 401,
+            or TeamNotInAgentUnit or PasswordPolicy or PasswordMismatch
+            or CurrentPasswordInvalid or InvalidRole => 400,
+        Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
-            or UserNotFound or RoleNotFound or OrgUnitNotFound
+            or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound
             or ClientNotFound or KamNotFound or CaseflowNotFound
             or WorkflowDefinitionNotFound or CheckDefinitionNotFound
             or PackageDefinitionNotFound or CheckKeywordNotFound
@@ -272,7 +289,8 @@ public static class ErrorCodes
             or ClientOnboardingStateInvalid or ClientPublishBlocked or ClientNotPublished
             or PersonalDataFieldExists or CountryCodeExists or CurrencyCodeExists
             or CheckKeywordExists
-            or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists => 409,
+            or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
+            or DuplicateProCode => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,

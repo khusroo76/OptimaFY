@@ -28,6 +28,9 @@ builder.Services.AddOptions<AuthOptions>().Bind(builder.Configuration.GetSection
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<CredentialStore>();
 builder.Services.AddScoped<OtpChallenges>();
+builder.Services.AddScoped<AuthSessions>();
+// The same instance the endpoints use: the shared JWT validation only needs the read side of it.
+builder.Services.AddScoped<ITokenDenylist>(provider => provider.GetRequiredService<AuthSessions>());
 builder.Services.AddScoped<PasswordSignIn>();
 builder.Services.AddScoped<AgentDirectory>();
 builder.Services.AddScoped<UserAuditLog>();

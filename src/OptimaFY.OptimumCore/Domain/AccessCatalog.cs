@@ -92,6 +92,8 @@ public static class AccessCatalog
         (Permissions.TeamsRead, "teams", "Read who belongs to a team, in what hierarchy role and reporting to whom."),
         (Permissions.TeamsWrite, "teams", "Place staff in teams, set their hierarchy role and their reporting line."),
         (Permissions.AuditRead, "audit", "Read the user, role and organisation audit trail."),
+        (Permissions.ProsRead, "pros", "Read the external PRO register."),
+        (Permissions.ProsWrite, "pros", "Register a PRO and activate or deactivate one."),
         (Permissions.ClientsRead, "clients", "Read the client master, its workflow binding and its check definitions."),
         (Permissions.ClientsWrite, "clients", "Register and update clients."),
         (Permissions.ClientsDeactivate, "clients", "Deactivate a client."),
@@ -125,6 +127,7 @@ public static class AccessCatalog
         (Roles.Integration, "Integration", "Machine credential for client-facing egress."),
         (Roles.Admin, "Administrator", "Platform administration: holds every permission."),
         (Roles.Internal, "Internal Service", "Machine credential for service-to-service calls."),
+        (Roles.Pro, "PRO", "External PRO: signs in with a PRO code, holds no platform permission and owns no caseload."),
     ];
 
     /// <summary>Grants for the seeded roles. Roles absent from this table hold no permission.</summary>
@@ -164,6 +167,7 @@ public static class AccessCatalog
             Permissions.LookupsRead, Permissions.ClientsReportsRead, Permissions.ClientAuditRead,
         ]),
         (Roles.Applicant, []),
+        (Roles.Pro, []),
         (Roles.Integration, []),
         (Roles.Internal, []),
     ];

@@ -105,6 +105,13 @@ public enum CaseActor : byte
     /// is scoped by <c>CaseFile.CustomerId</c>, never by the transition matrix.
     /// </summary>
     KeyAccountManager = 8,
+
+    /// <summary>
+    /// The external PRO: a partner officer who signs in with a PRO code and owns no caseload. Like
+    /// <see cref="KeyAccountManager"/> it drives no case transition; the member exists so a PRO token maps
+    /// onto one actor instead of falling through to <see cref="System"/>, the highest-privilege actor.
+    /// </summary>
+    Pro = 9,
 }
 
 /// <summary>Validation outcome is a field on the case, not a status (BRD §7).</summary>

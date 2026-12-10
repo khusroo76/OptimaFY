@@ -18,6 +18,15 @@ public static class OptimaFyClaims
 
     public const string EmployeeCode = "employee_code";
 
+    /// <summary>
+    /// <c>Internal</c>, <c>Pro</c> or <c>Applicant</c>. A token that omits it is read elsewhere as
+    /// <c>Internal</c>, which is why every issuer must set it.
+    /// </summary>
+    public const string UserType = "user_type";
+
+    /// <summary>Token id (<c>jti</c>): what <c>logout</c> denylists.</summary>
+    public const string TokenId = "jti";
+
     /// <summary>One claim per granted <see cref="Permissions"/> code.</summary>
     public const string Permission = "permission";
 }

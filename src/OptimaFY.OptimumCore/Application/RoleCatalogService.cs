@@ -178,7 +178,9 @@ public sealed class RoleCatalogService
     /// <summary>True when a role may be attached to a person: the machine credentials may not.</summary>
     public static bool IsAssignableToUser(string roleCode) =>
         !string.Equals(roleCode, Roles.Internal, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(roleCode, Roles.Integration, StringComparison.OrdinalIgnoreCase);
+        && !string.Equals(roleCode, Roles.Integration, StringComparison.OrdinalIgnoreCase)
+        // A PRO is an external principal in its own table, never a role a staff member may hold.
+        && !string.Equals(roleCode, Roles.Pro, StringComparison.OrdinalIgnoreCase);
 
     private async Task<string[]> UnknownPermissionsAsync(
         IReadOnlyCollection<string> permissions,

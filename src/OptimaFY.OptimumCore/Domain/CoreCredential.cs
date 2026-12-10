@@ -48,6 +48,13 @@ public sealed class CoreCredential
 
     public DateTimeOffset? LastSignInAt { get; private set; }
 
+    /// <summary>
+    /// True until the principal sets a password of their own. An invited PRO or applicant gets a hash nobody
+    /// knows, so the account can be listed and audited from the start but no password opens it: only
+    /// <c>first-login</c> replaces the hash.
+    /// </summary>
+    public bool MustSetPassword { get; private set; }
+
     public byte[] RowVersion { get; set; } = [];
 
     /// <summary>
@@ -70,6 +77,23 @@ public sealed class CoreCredential
             IsActive = true,
             CreatedAt = now,
             PasswordChangedAt = now,
+        };
+
+    /// <summary>An invitation: the row exists, the hash is unusable, and first-login is the only way in.</summary>
+    public static CoreCredential CreateInvitation(
+        UserType userType,
+        Guid subjectId,
+        string identifier,
+        string unusableHash,
+        DateTimeOffset now) => new()
+        {
+            UserType = userType,
+            SubjectId = subjectId,
+            Identifier = Normalise(identifier),
+            PasswordHash = unusableHash,
+            IsActive = true,
+            CreatedAt = now,
+            MustSetPassword = true,
         };
 
     public bool IsLocked(DateTimeOffset now) => LockedUntil is not null && LockedUntil > now;
@@ -104,6 +128,7 @@ public sealed class CoreCredential
         PasswordChangedAt = now;
         FailedAttempts = 0;
         LockedUntil = null;
+        MustSetPassword = false;
     }
 
     /// <summary>Follows an employee code / PRO code rename, so the sign-in identifier stays current.</summary>

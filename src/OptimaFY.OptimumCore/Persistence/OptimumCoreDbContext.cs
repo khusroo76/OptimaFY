@@ -41,6 +41,15 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<CoreOtpChallenge> OtpChallenges => Set<CoreOtpChallenge>();
 
+    /// <summary>The external PRO register: a partner officer, never a member of staff.</summary>
+    public DbSet<Pro> Pros => Set<Pro>();
+
+    /// <summary>One row per sign-in: the refresh token (hashed) and its revocation stamp.</summary>
+    public DbSet<CoreUserSession> UserSessions => Set<CoreUserSession>();
+
+    /// <summary>Revoked access tokens, by jti, until the token would have expired anyway.</summary>
+    public DbSet<CoreTokenDenylist> TokenDenylist => Set<CoreTokenDenylist>();
+
     public DbSet<Client> Clients => Set<Client>();
 
     public DbSet<ClientCaseflow> ClientCaseflows => Set<ClientCaseflow>();
@@ -134,6 +143,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureOrganisation(modelBuilder);
         ConfigureCredentials(modelBuilder);
         ConfigureOtpChallenges(modelBuilder);
+        ConfigurePros(modelBuilder);
+        ConfigureSessions(modelBuilder);
         ConfigureClients(modelBuilder);
         ConfigureDefinitions(modelBuilder);
         ConfigureLookups(modelBuilder);
@@ -161,6 +172,63 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.HasIndex(challenge => challenge.ChallengeId).IsUnique();
             entity.HasIndex(challenge => challenge.ExpiresAt);
             entity.HasIndex(challenge => new { challenge.UserType, challenge.SubjectId });
+        });
+    }
+
+    /// <summary>
+    /// The external register. The code is unique after the domain upper-cases it, and the email is unique
+    /// across Pros and Agents by the service, because one mailbox must not resolve to two principals.
+    /// </summary>
+    private static void ConfigurePros(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Pro>(entity =>
+        {
+            entity.ToTable("Pros");
+            entity.HasKey(pro => pro.Id);
+            entity.Property(pro => pro.ProCode).HasMaxLength(20).IsRequired();
+            entity.Property(pro => pro.FullName).HasMaxLength(255).IsRequired();
+            entity.Property(pro => pro.Email).HasMaxLength(100).IsRequired();
+            entity.Property(pro => pro.PhoneNumber).HasMaxLength(20);
+            entity.Property(pro => pro.Gender).HasMaxLength(1);
+
+            entity.HasIndex(pro => pro.ProCode).IsUnique();
+            entity.HasIndex(pro => pro.Email).IsUnique();
+            entity.HasIndex(pro => pro.IsActive);
+        });
+    }
+
+    /// <summary>
+    /// Sessions and the jti denylist. Both are pruned by expiry rather than kept forever: a session row is
+    /// useful only while its refresh token could still be presented, and a denylist row only until the
+    /// access token it kills would have expired.
+    /// </summary>
+    private static void ConfigureSessions(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CoreUserSession>(entity =>
+        {
+            entity.ToTable("CoreUserSessions");
+            entity.HasKey(session => session.Id);
+            entity.Property(session => session.SessionId).HasMaxLength(40).IsRequired();
+            entity.Property(session => session.UserType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(session => session.RefreshTokenHash).HasMaxLength(128).IsRequired();
+            entity.Property(session => session.RevokedReason).HasMaxLength(40);
+            entity.Property(session => session.ReplacedBySessionId).HasMaxLength(40);
+            entity.Property(session => session.RowVersion).IsRowVersion();
+
+            entity.HasIndex(session => session.SessionId).IsUnique();
+            entity.HasIndex(session => new { session.UserType, session.SubjectId });
+            entity.HasIndex(session => session.ExpiresAt);
+        });
+
+        modelBuilder.Entity<CoreTokenDenylist>(entity =>
+        {
+            entity.ToTable("CoreTokenDenylist");
+            entity.HasKey(entry => entry.TokenId);
+            entity.Property(entry => entry.TokenId).HasMaxLength(64);
+            entity.Property(entry => entry.UserType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(entry => entry.Reason).HasMaxLength(40).IsRequired();
+
+            entity.HasIndex(entry => entry.ExpiresAt);
         });
     }
 

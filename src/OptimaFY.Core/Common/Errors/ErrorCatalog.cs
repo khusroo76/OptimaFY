@@ -113,6 +113,20 @@ public static class ErrorCatalog
         new(ErrorCodes.OtpAttemptsExceeded, "One-time code attempts exceeded", "The challenge is burned; request a new one."),
         new(ErrorCodes.DevOtpNotEnabled, "Development code disabled", "One-time codes are not exposed on this host."),
 
+        // The external PRO register and the role catalogue
+        new(ErrorCodes.ProNotFound, "PRO not found", "No PRO exists with that code or id."),
+        new(ErrorCodes.DuplicateProCode, "Duplicate PRO code", "Another PRO already uses that code."),
+        new(ErrorCodes.InvalidRole, "Role invalid", "The role code is not in the catalogue; a validation answer, never a 404."),
+
+        // Password management
+        new(ErrorCodes.PasswordPolicy, "Password policy", "At least one password rule was not met; the response names each one."),
+        new(ErrorCodes.PasswordMismatch, "Password mismatch", "The confirmation does not match the new password."),
+        new(ErrorCodes.CurrentPasswordInvalid, "Current password invalid", "The password presented as the current one is not this account's password."),
+
+        // Token lifecycle
+        new(ErrorCodes.TokenRevoked, "Token revoked", "The access token was logged out or superseded and must not be honoured."),
+        new(ErrorCodes.RefreshTokenInvalid, "Refresh token invalid", "The refresh token is unknown, expired, already spent or revoked; sign in again."),
+
         // v1 user management
         new(ErrorCodes.DuplicateEmployeeCode, "Duplicate employee code", "Another roster member already uses that employee code."),
         new(ErrorCodes.DuplicateEmail, "Duplicate email", "Another roster member already uses that email address."),

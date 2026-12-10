@@ -9,7 +9,25 @@ public sealed record AppError(
     string Message,
     IReadOnlyDictionary<string, string[]>? ValidationErrors = null)
 {
+    /// <summary>
+    /// One code per entry in <see cref="ValidationErrors"/>, in the same order, for a route whose contract
+    /// names the failing rule (<c>password_too_short</c>) instead of the generic <c>validation_failed</c>.
+    /// Null means every entry answers with <see cref="Code"/>.
+    /// </summary>
+    public IReadOnlyList<string>? FieldCodes { get; init; }
+
     public static AppError Create(string code, string message) => new(code, message);
+
+    /// <summary>A policy refusal: one message and one rule code per unmet rule, for a single field.</summary>
+    public static AppError Rules(
+        string code,
+        string message,
+        string field,
+        IReadOnlyList<(string Code, string Message)> rules) =>
+        new(code, message, new Dictionary<string, string[]> { [field] = rules.Select(rule => rule.Message).ToArray() })
+        {
+            FieldCodes = rules.Select(rule => rule.Code).ToArray(),
+        };
 
     public static AppError Validation(IReadOnlyDictionary<string, string[]> errors) =>
         new(Errors.ErrorCodes.ValidationFailed, "One or more validation errors occurred.", errors);

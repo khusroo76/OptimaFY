@@ -204,6 +204,8 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<TokenService>();
         services.AddScoped<CredentialStore>();
         services.AddScoped<OtpChallenges>();
+        services.AddScoped<AuthSessions>();
+        services.AddScoped<ITokenDenylist>(provider => provider.GetRequiredService<AuthSessions>());
         services.AddScoped<PasswordSignIn>();
         services.AddScoped<AgentDirectory>();
         services.AddSingleton<IOptions<AuthOptions>>(Options.Create(authOptions ?? new AuthOptions()));

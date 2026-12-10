@@ -13,7 +13,14 @@ public sealed class JwtOptions
     /// <summary>HMAC-SHA256 key; must be at least 32 bytes. Overridden per environment.</summary>
     public string SigningKey { get; set; } = "optimafy-development-signing-key-0123456789abcdef";
 
-    public int ExpiryMinutes { get; set; } = 480;
+    /// <summary>
+    /// Lifetime of an access token. v1 mints a 60-minute token and pairs it with a refresh token, so a
+    /// stolen bearer credential is useless within the hour instead of within the workday v0 allowed.
+    /// </summary>
+    public int AccessTokenMinutes { get; set; } = 60;
+
+    /// <summary>Lifetime of a refresh token, rotated on every use so it is usable at most once.</summary>
+    public int RefreshTokenMinutes { get; set; } = 480;
 
     public bool Validate()
     {
@@ -59,9 +66,17 @@ public static class Roles
     /// <summary>Machine credential; grants service-to-service endpoints only.</summary>
     public const string Internal = "internal";
 
+    /// <summary>
+    /// The external PRO: a partner officer who holds a PRO code, not an employee code. It is a
+    /// read-only external role and must stay mapped onto <c>CaseActor.Pro</c>, because an unmapped
+    /// slug falls through to <c>CaseActor.System</c> - the highest-privilege actor.
+    /// </summary>
+    public const string Pro = "pro";
+
     public static readonly string[] All =
     [
         Applicant, ValidationAgent, ImtAgent, TeamLeader, Integration, Admin, KeyAccountManager, Internal,
+        Pro,
     ];
 }
 
@@ -113,6 +128,10 @@ public static class CaseActorRoles
         if (set.Contains(Roles.ImtAgent)) return CaseActor.ImtAgent;
         if (set.Contains(Roles.ValidationAgent)) return CaseActor.ValidationAgent;
         if (set.Contains(Roles.Integration)) return CaseActor.Integration;
+        // Must come before the fallback, like the KAM branch below: an unmapped external role would
+        // resolve to CaseActor.System.
+        if (set.Contains(Roles.Pro)) return CaseActor.Pro;
+
         if (set.Contains(Roles.Applicant)) return CaseActor.Applicant;
 
         // Must come before the fallback: without this branch a KAM token would resolve to
@@ -129,6 +148,7 @@ public static class CaseActorRoles
         CaseActor.ImtAgent => Roles.ImtAgent,
         CaseActor.TeamLeader => Roles.TeamLeader,
         CaseActor.Integration => Roles.Integration,
+        CaseActor.Pro => Roles.Pro,
         CaseActor.Admin => Roles.Admin,
         CaseActor.KeyAccountManager => Roles.KeyAccountManager,
         _ => Roles.Internal,
@@ -143,5 +163,6 @@ public static class CaseActorRoles
             or CaseActor.Integration or CaseActor.Admin;
 
     /// <summary>Read-only observers: they may see a case but drive no transition.</summary>
-    public static bool IsObserver(CaseActor actor) => actor is CaseActor.KeyAccountManager;
+    public static bool IsObserver(CaseActor actor) =>
+        actor is CaseActor.KeyAccountManager or CaseActor.Pro;
 }

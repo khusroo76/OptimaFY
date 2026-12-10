@@ -73,6 +73,36 @@ public sealed class CredentialStore
         return credential;
     }
 
+    /// <summary>
+    /// Creates the credential of an invited principal: a hash nobody knows, so the account can be listed
+    /// and audited from the start but no password opens it until <c>first-login</c> replaces the hash. An
+    /// existing credential is returned untouched, so re-registering cannot reset a password.
+    /// </summary>
+    public async Task<CoreCredential> InviteAsync(
+        UserType userType,
+        Guid subjectId,
+        string identifier,
+        CancellationToken cancellationToken = default)
+    {
+        var credential = await FindForSubjectAsync(userType, subjectId, cancellationToken);
+
+        if (credential is not null)
+        {
+            return credential;
+        }
+
+        credential = CoreCredential.CreateInvitation(
+            userType,
+            subjectId,
+            identifier,
+            PasswordHasher.Hash(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N")),
+            _clock.UtcNow);
+
+        _db.Credentials.Add(credential);
+
+        return credential;
+    }
+
     /// <summary>Keeps an existing credential pointing at the current identifier; no-op when there is none.</summary>
     public async Task RenameAsync(
         UserType userType,

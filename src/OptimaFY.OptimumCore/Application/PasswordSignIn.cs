@@ -39,7 +39,10 @@ public sealed record SignInResult(
     string AccessToken,
     string TokenType,
     DateTimeOffset ExpiresAt,
-    SignInUser User)
+    SignInUser User,
+    string SessionId,
+    string RefreshToken,
+    DateTimeOffset RefreshExpiresAt)
 {
     /// <summary>
     /// Set only when the caller asked with <c>isDev: 1</c> on a host that allows it. Omitted from the
@@ -72,6 +75,7 @@ public sealed class PasswordSignIn
     private readonly TokenService _tokens;
     private readonly RoleCatalogService _roles;
     private readonly OtpChallenges _otp;
+    private readonly AuthSessions _sessions;
     private readonly ISystemClock _clock;
     private readonly ILogger<PasswordSignIn> _logger;
     private readonly AuthOptions _options;
@@ -82,6 +86,7 @@ public sealed class PasswordSignIn
         TokenService tokens,
         RoleCatalogService roles,
         OtpChallenges otp,
+        AuthSessions sessions,
         ISystemClock clock,
         ILogger<PasswordSignIn> logger,
         IOptions<AuthOptions> options)
@@ -91,6 +96,7 @@ public sealed class PasswordSignIn
         _tokens = tokens;
         _roles = roles;
         _otp = otp;
+        _sessions = sessions;
         _clock = clock;
         _logger = logger;
         _options = options.Value;
@@ -267,15 +273,58 @@ public sealed class PasswordSignIn
     }
 
     /// <summary>
-    /// Mints the token for an already verified principal. The claims come from the roster and the role
-    /// catalogue, never from the request body: a caller cannot widen its own bundle by signing in.
+    /// Mints the pair for an already verified principal: the claims come from the roster and the role
+    /// catalogue, never from the request body, and the session row commits with the sign-in it belongs to
+    /// because a token issued without one could never be refreshed or revoked.
     /// </summary>
     public async Task<SignInResult> IssueAsync(Agent agent, CancellationToken cancellationToken = default)
+    {
+        var grant = await _sessions.StartAsync(UserType.Internal, agent.Id, cancellationToken);
+        var signedIn = await ComposeAsync(agent, grant, cancellationToken);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return signedIn;
+    }
+
+    /// <summary>
+    /// Rebuilds the pair for a session that was just rotated. The rotation has already opened the new
+    /// session, so this only refreshes the claims: a refresh must never add a second session row.
+    /// </summary>
+    public async Task<Result<SignInResult>> RefreshAsync(
+        RefreshedSession rotated,
+        CancellationToken cancellationToken = default)
+    {
+        // A guard rather than a flow: only staff sign-in exists, so no session row of another type can be
+        // minted yet, and answering "not built" is truer than inventing a PRO refresh contract.
+        if (rotated.UserType != UserType.Internal)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
+                $"{rotated.UserType} refresh ships with {rotated.UserType} sign-in, which is not built yet.");
+        }
+
+        var agent = await _db.Agents
+            .FirstOrDefaultAsync(item => item.Id == rotated.SubjectId, cancellationToken);
+
+        if (agent is null || !agent.IsActive)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive,
+                "This account is deactivated. Contact an administrator.");
+        }
+
+        return Result<SignInResult>.Ok(await ComposeAsync(agent, rotated.Grant, cancellationToken));
+    }
+
+    /// <summary>The token plus the session it belongs to; the one place the two are put together.</summary>
+    private async Task<SignInResult> ComposeAsync(
+        Agent agent,
+        SessionGrant grant,
+        CancellationToken cancellationToken)
     {
         var roles = agent.Roles;
         var permissions = await _roles.PermissionsForRolesAsync(roles, cancellationToken);
         var actor = CaseActorRoles.ToActor(roles);
-        var token = _tokens.Issue(agent.Id, agent.FullName, roles, permissions, actor, agent.Branch);
+        var token = _tokens.Issue(UserType.Internal, agent.Id, agent.FullName, roles, permissions, actor, agent.Branch);
 
         return new SignInResult(
             token.AccessToken,
@@ -289,7 +338,10 @@ public sealed class PasswordSignIn
                 agent.FullName,
                 roles,
                 permissions.ToArray(),
-                agent.OrgUnitId));
+                agent.OrgUnitId),
+            grant.SessionId,
+            grant.RefreshToken,
+            grant.RefreshExpiresAt);
     }
 
     private static Result<SignInResult> Validation(string field, string message) =>

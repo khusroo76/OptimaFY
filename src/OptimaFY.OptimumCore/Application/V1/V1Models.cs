@@ -101,5 +101,28 @@ public sealed record V1UpdateUserRequest(string? EmployeeName = null, string? Em
 
 public sealed record V1SetRolesRequest(IReadOnlyList<string>? RoleCodes);
 
-/// <summary>The password policy the sign-in screen advertises before the user types anything.</summary>
-public sealed record V1PasswordPolicyResponse(int MinLength);
+/// <summary>
+/// The password policy the set-password form advertises before the user types anything: the same six rules
+/// <see cref="PasswordPolicy.Evaluate"/> applies, already clamped, so the screen and the check agree.
+/// </summary>
+public sealed record V1PasswordPolicyResponse(
+    int MinLength,
+    int MaxLength,
+    bool RequireUpper,
+    bool RequireLower,
+    bool RequireDigit,
+    bool RequireSpecial)
+{
+    public static V1PasswordPolicyResponse From(PasswordPolicyOptions options)
+    {
+        var (minLength, maxLength) = PasswordPolicy.Lengths(options);
+
+        return new V1PasswordPolicyResponse(
+            minLength,
+            maxLength,
+            options.RequireUpper,
+            options.RequireLower,
+            options.RequireDigit,
+            options.RequireSpecial);
+    }
+}

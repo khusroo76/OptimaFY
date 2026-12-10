@@ -30,6 +30,13 @@ public static class Permissions
     // Audit trail
     public const string AuditRead = "audit.read";
 
+    // External PRO register: the partner officer who signs in with a PRO code, not an employee code
+    /// <summary>Reads the external PRO register (<c>/api/v1/core/pros</c>).</summary>
+    public const string ProsRead = "pros.read";
+
+    /// <summary>Registers a PRO and activates or deactivates one.</summary>
+    public const string ProsWrite = "pros.write";
+
     // Client master (OptimumCore, `docs/wiki/13-OptimumCore.md` §C)
     public const string ClientsRead = "clients.read";
     public const string ClientsWrite = "clients.write";
@@ -96,7 +103,7 @@ public static class Permissions
     public static readonly string[] All =
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
-        OrgCalendarWrite, TeamsRead, TeamsWrite,
+        OrgCalendarWrite, TeamsRead, TeamsWrite, ProsRead, ProsWrite,
         ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow, ClientsTat,
         WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
         ClientsOnboardingSubmit, ClientsReview, ClientsPublish,

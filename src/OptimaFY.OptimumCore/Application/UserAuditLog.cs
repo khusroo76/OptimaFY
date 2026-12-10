@@ -50,6 +50,20 @@ public sealed class UserAuditLog
             entityId,
             summary));
 
+    /// <summary>
+    /// An entry for a principal that is not the caller: a sign-in attempt, a logout or a password change
+    /// has an actor but no bearer token yet, so <see cref="ICurrentUser"/> cannot name it.
+    /// </summary>
+    public void RecordFor(
+        Guid actorId,
+        string actorName,
+        string action,
+        string entityType,
+        Guid? entityId,
+        string summary) =>
+        _db.AuditEntries.Add(UserAuditEntry.Record(
+            _clock.UtcNow, actorId, actorName, action, entityType, entityId, summary));
+
     public async Task<PagedResponse<AuditEntryResponse>> ListAsync(
         string? entityType,
         Guid? entityId,

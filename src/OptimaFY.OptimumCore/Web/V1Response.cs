@@ -37,10 +37,23 @@ public static class V1Response
     {
         if (error.ValidationErrors is { Count: > 0 } validationErrors)
         {
-            return validationErrors
-                .SelectMany(pair => pair.Value.Select(message =>
-                    new V1Error(ToJsonName(pair.Key), error.Code, message)))
-                .ToArray();
+            // A policy refusal carries one code per rule, so the form can highlight each unmet rule
+            // instead of showing the same generic code five times.
+            var codes = error.FieldCodes;
+            var built = new List<V1Error>();
+
+            foreach (var (property, messages) in validationErrors)
+            {
+                for (var index = 0; index < messages.Length; index++)
+                {
+                    var total = built.Count;
+                    var code = codes is not null && total < codes.Count ? codes[total] : error.Code;
+
+                    built.Add(new V1Error(ToJsonName(property), code, messages[index]));
+                }
+            }
+
+            return built.ToArray();
         }
 
         return [new V1Error(field, error.Code, error.Message)];

@@ -67,6 +67,7 @@ public sealed class UserAdmin
     private readonly RoleCatalogService _roles;
     private readonly UserAuditLog _audit;
     private readonly CredentialStore _credentials;
+    private readonly AuthSessions _sessions;
     private readonly ICurrentUser _currentUser;
     private readonly AuthOptions _authOptions;
 
@@ -76,6 +77,7 @@ public sealed class UserAdmin
         RoleCatalogService roles,
         UserAuditLog audit,
         CredentialStore credentials,
+        AuthSessions sessions,
         ICurrentUser currentUser,
         IOptions<AuthOptions> authOptions)
     {
@@ -84,6 +86,7 @@ public sealed class UserAdmin
         _roles = roles;
         _audit = audit;
         _credentials = credentials;
+        _sessions = sessions;
         _currentUser = currentUser;
         _authOptions = authOptions.Value;
     }
@@ -256,6 +259,10 @@ public sealed class UserAdmin
         await _credentials.SetPasswordAsync(
             UserType.Internal, agent.Id, agent.EmployeeCode, request.NewPassword, cancellationToken);
 
+        // A reset is often how a compromised account is recovered, so the sessions that were opened under
+        // the old password must not survive it. The revocation commits with the audit row below.
+        await _sessions.RevokeAllAsync(UserType.Internal, agent.Id, "password-reset", cancellationToken);
+
         _audit.Record(UserAuditActions.UserPasswordChanged, AuditEntityTypes.User, agent.Id,
             $"{agent.EmployeeCode}'s password was reset by an administrator.");
 
@@ -405,6 +412,10 @@ public sealed class UserAdmin
         }
 
         agent.Deactivate(_clock.UtcNow);
+
+        // A deactivated principal must not keep working through a token it already holds; the revocation
+        // commits with the audit row below, so the two cannot disagree.
+        await _sessions.RevokeAllAsync(UserType.Internal, agent.Id, "deactivated", cancellationToken);
 
         _audit.Record(UserAuditActions.UserDeactivated, AuditEntityTypes.User, agent.Id,
             $"{agent.EmployeeCode} deactivated.");
@@ -656,6 +667,13 @@ public sealed class UserAdmin
         agent.SetRoles(normalised.Value);
 
         await ReplaceRoleRowsAsync(agent.Id, normalised.Value, cancellationToken);
+
+        // A token carries the roles it was minted with, so a changed role set retires the sessions holding the
+        // old one: a demotion has to take effect now, not when the access token happens to expire.
+        if (!previous.SequenceEqual(normalised.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            await _sessions.RevokeAllAsync(UserType.Internal, agent.Id, "roles-changed", cancellationToken);
+        }
 
         _audit.Record(UserAuditActions.UserRolesChanged, AuditEntityTypes.User, agent.Id,
             $"{agent.EmployeeCode} roles [{string.Join(", ", previous)}] -> [{string.Join(", ", normalised.Value)}].");

@@ -173,8 +173,8 @@ public sealed class AgentDirectory
         var actor = CaseActorRoles.ToActor(agent.Roles);
         var permissions = await _roles.PermissionsForRolesAsync(agent.Roles, cancellationToken);
 
-        return Result<TokenResponse>.Ok(
-            _tokens.Issue(agent.Id, agent.FullName, agent.Roles, permissions, actor, agent.Branch));
+        return Result<TokenResponse>.Ok(_tokens.Issue(
+            UserType.Internal, agent.Id, agent.FullName, agent.Roles, permissions, actor, agent.Branch));
     }
 
     public async Task<Result<TokenResponse>> IssueApplicantTokenAsync(
@@ -203,7 +203,7 @@ public sealed class AgentDirectory
         }
 
         return Result<TokenResponse>.Ok(_tokens.Issue(
-            applicant.Id, applicant.FullName, [Roles.Applicant], [], CaseActor.Applicant));
+            UserType.Applicant, applicant.Id, applicant.FullName, [Roles.Applicant], [], CaseActor.Applicant));
     }
 
     private async Task EnqueueAsync(string eventType, UserResponse user, CancellationToken cancellationToken)

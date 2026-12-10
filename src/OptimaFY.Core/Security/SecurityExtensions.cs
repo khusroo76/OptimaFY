@@ -62,6 +62,29 @@ public static class SecurityExtensions
                     NameClaimType = OptimaFyClaims.Name,
                     RoleClaimType = OptimaFyClaims.Role,
                 };
+
+                // Logout has to mean something on every host, so the check lives in the shared
+                // validation rather than in one engine: a revoked jti fails here, before any endpoint
+                // or permission policy runs. The denylist is optional - a host without sessions
+                // registers nothing and a token keeps the old "valid until it expires" behaviour.
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var denylist = context.HttpContext.RequestServices.GetService<ITokenDenylist>();
+                        var tokenId = context.Principal?.FindFirst(OptimaFyClaims.TokenId)?.Value;
+
+                        if (denylist is null || string.IsNullOrEmpty(tokenId))
+                        {
+                            return;
+                        }
+
+                        if (await denylist.IsRevokedAsync(tokenId, context.HttpContext.RequestAborted))
+                        {
+                            context.Fail("token_revoked");
+                        }
+                    },
+                };
             })
             .AddScheme<AuthenticationSchemeOptions, InternalApiKeyAuthenticationHandler>(
                 AuthSchemes.Internal,
