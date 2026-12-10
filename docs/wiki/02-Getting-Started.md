@@ -191,4 +191,4 @@ aggregate → `MarkSufficient` → `Finalise` (and the SLA engine closes the val
 dotnet test tests/OptimaFY.Tests
 ```
 
-Expected today: **397 passed**. See [Testing](09-Testing).
+Expected today: **489 passed**. See [Testing](09-Testing).

@@ -157,7 +157,7 @@ Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return
 
 Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
 prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
-run fails, so an artifact that exists is an artifact that passed `397` tests.
+run fails, so an artifact that exists is an artifact that passed `489` tests.
 
 **Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
 `SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
@@ -293,7 +293,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 397, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 489, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -684,7 +684,7 @@ On Windows, run the same DLLs under a supervisor (NSSM), or add
 `Microsoft.Extensions.Hosting.WindowsServices` and `builder.Host.UseWindowsService()`; this release has
 no Windows-service integration.
 
-**Exit criterion:** all eight `/health/ready` endpoints report `Healthy`, and `journalctl -u 'optimafy-*'`
+**Exit criterion:** all seven `/health/ready` endpoints report `Healthy`, and `journalctl -u 'optimafy-*'`
 shows no `schema could not be created`, no `in-memory bus` warning and no
 `connection string is not configured`.
 
