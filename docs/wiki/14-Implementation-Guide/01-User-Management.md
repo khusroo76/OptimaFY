@@ -1570,6 +1570,17 @@ Authorization: Bearer <token>
 `calendar` must be present exactly when the new node is a `Unit`. A `code` is immutable on update — it is
 baked into every descendant's path — so a recode answers `409 org_unit_code_exists`; move the node instead.
 
+Every organisation write lands on the platform audit trail, so the screen's "history" panel and
+`GET /api/v1/core/org-units/{unitId}/audit` agree:
+
+| Action | Written when |
+|---|---|
+| `org-unit.created` · `org-unit.renamed` · `org-unit.moved` | the tree changes shape |
+| `org-unit.leader-changed` | a node gets or loses a leader |
+| `org-unit.calendar-changed` | an office's week, day or GMT offset is set, replaced or cleared |
+| `org-unit.activated` · `org-unit.deactivated` | the lifecycle moves |
+| `user.teams-changed` | a staff member's team set is replaced |
+
 ## Notifications on identity changes — Planned — not implemented
 
 > **Planned — not implemented.** OptimumCore enqueues **two** identity events today and nothing consumes
@@ -1868,7 +1879,7 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 | 409 | `cannot_deactivate_self`, `last_super_admin` | The deactivation would leave nobody able to administer |
 | 409 | `user_leads_org_unit` | Deactivation blocked: the user leads a unit |
 | 409 | `role_immutable` | Editing `admin` / `internal` — their grants are code, not data |
-| 409 | `org_unit_code_exists`, `org_unit_cycle`, `org_unit_has_children`, `org_unit_has_members`, `org_unit_inactive`, `org_unit_leader_not_member`, `org_unit_root_exists` | The hierarchy rules (H1–H13) refusing the change |
+| 409 | `org_unit_code_exists`, `org_unit_cycle`, `org_unit_has_children`, `org_unit_has_members`, `org_unit_inactive`, `org_unit_leader_not_member`, `org_unit_root_exists`, `team_cycle` | The hierarchy rules (H1–H16) refusing the change |
 | 403 | *(no body)* | The token lacks the permission, or it is an applicant token |
 
 ### Codes only the target contract introduces — Planned
