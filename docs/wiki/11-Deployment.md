@@ -880,7 +880,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `397` tests passed.
+- [ ] Release commit recorded; build clean; `489` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.

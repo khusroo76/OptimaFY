@@ -27,7 +27,7 @@ error codes and a typed client you can paste. The chapters below are the busines
 
 | # | Business step | Engines | Chapter |
 |---|---|---|---|
-| 01 | Staff, roles, organisation (departments → offices → teams), audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
+| 01 | Staff, roles, organisation (departments → offices → teams), office calendar, audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
 | 02 | Client submits; case file opened, assigned, activated | CaseEngine | [Client Module](14-Implementation-Guide/02-Client-Module) |
 | 03 | The checks are created and worked | SpokeEngine | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
 | 04 | Landing screen per role, composed of read calls | all of the above | [Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
@@ -40,11 +40,14 @@ error codes and a typed client you can paste. The chapters below are the busines
 | 11 | The onboarding ladder that releases a client's configuration | OptimumCore | [Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
 | 12 | The master data every screen borrows from, FX history, and checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
 
+Almost every screen needs chapter **01** first — it is where sign-in, the permission claim and the org tree
+come from. Read chapter **04** when you need the landing screen of one role: it is a recipe of the read calls
+the other chapters define, not new endpoints.
+
 **Read the fence labels.** A block marked *implemented* is what the running build answers. A block marked
 *Target contract v1 — Planned* is an agreed shape that resolves to **404 today**; it is a commitment, not
-documentation of the build. Chapter [01](14-Implementation-Guide/01-User-Management) is where the two
-kinds sit side by side, so start there if you are unsure which is which.
-
+documentation of the build. Chapter [01](14-Implementation-Guide/01-User-Management) is where the two kinds
+sit side by side, so start there if you are unsure which is which.
 
 ## The flow these chapters follow
 
@@ -211,8 +214,8 @@ Send it on every call: `Authorization: Bearer <accessToken>`.
 | `permission` | One claim per permission code (see below) | **Button-level gating** |
 | `employee_code`, `branch` | Staff attributes | Profile chips |
 
-Permission codes (all eleven live in the catalogue; `GET /api/v1/core/permissions` returns the same list
-with descriptions):
+Permission codes — the eleven this chapter gates on (the catalogue holds 31 in total; `GET
+/api/v1/core/permissions` returns all of them with descriptions):
 
 `users.read` · `users.write` · `users.deactivate` · `roles.read` · `roles.write` · `org.read` ·
 `org.write` · `org.calendar` · `teams.read` · `teams.write` · `audit.read`
@@ -442,21 +445,14 @@ Clocks are computed from the **server's** working-day calendar (holidays include
 "days remaining" in the browser: render `remainingWorkingDays`, `percentUsed` and `band` exactly as they
 arrive, and use `windowEndsAt` only for absolute dates.
 
-## Where to go next
+## When the guide is not enough
 
-| I am building… | Read |
+| I need… | Read |
 |---|---|
-| Sign-in, user admin, org tree (departments → offices → teams), office calendar, audit view | [01 User Management](14-Implementation-Guide/01-User-Management) |
-| Applicant submission, case detail, assignment, transitions | [02 Client Module](14-Implementation-Guide/02-Client-Module) |
-| The check panel (N checks, MRL gap, corrections, results) | [03 Check Creation](14-Implementation-Guide/03-Check-Creation) |
-| The landing screen for a role, badge counts | [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
-| IMT worklist, marks, follow-up log, call attempts | [05 Validation](14-Implementation-Guide/05-Validation) |
-| Evidence upload/download and the applicant loop | [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
-| SLA band chips and timers | [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) |
-| Template admin and message history | [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) |
-| Client master, workflow binding, check adoption, catalogues | [09 Client Management](14-Implementation-Guide/09-Client-Management-Frontend) |
-| Packages, prices, keywords, the applicant's pinned intake | [10 Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
-| The onboarding ladder, review screen, personal data, lookups | [11 Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
-| Raw contract, every error code and message | [API reference](04-API-Reference) |
-| Which state may follow which | [Case lifecycle](03-Case-Lifecycle) |
+| the raw contract — every field, every code, every message | [04 API reference](04-API-Reference) |
+| which state may follow which, and what each transition requires | [03 Case lifecycle](03-Case-Lifecycle) |
+| how a token is validated, and which claim the server trusts | [07 Security model](07-Security-Model) |
+| the organisation and permission model behind chapter 01 | [13 OptimumCore](13-OptimumCore) |
+| what is deliberately not built yet | [10 Roadmap & known gaps](10-Roadmap-and-Known-Gaps) |
+| how to run the seven hosts, and how to test them | [02 Getting started](02-Getting-Started) · [09 Testing](09-Testing) |
 

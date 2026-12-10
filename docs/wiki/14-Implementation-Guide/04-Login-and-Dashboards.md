@@ -80,7 +80,7 @@ The code is a real single-use challenge — hashed, 300 s, five attempts — but
 | Claim | Use it for |
 |---|---|
 | `role` (one claim per role) | which *screens* render at all: `admin`, `team_leader`, `imt_agent`, `validation_agent`, `applicant` |
-| `permission` (one claim per grant) | which *buttons* render inside a screen: `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`, `org.read`, `org.write`, `audit.read` |
+| `permission` (one claim per grant) | which *buttons* render inside a screen: `users.read`, `users.write`, `users.deactivate`, `roles.read`, `roles.write`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` |
 | `sub`, `name` | display name; `sub` is the employee id you pass as `ownerAgentId` when a user says "my cases" |
 | `exp` / `expiresAt` | proactive re-issue before the 480-minute lifetime ends |
 

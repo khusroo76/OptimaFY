@@ -1,29 +1,30 @@
 # 01 · User Management — sign-in, staff, PROs, roles, organisation, audit
 
-> **Engine:** `OptimaFY.OptimumCore` · **Gateway prefixes:** `/api/auth`, `/api/agents`, `/api/core/*`,
-> `/api/v1/core/*` · **Direct host (internal):** `http://127.0.0.1:5087` ·
-> **Swagger:** `/swagger` on the host
->
-> This chapter is the identity half of the system: who signs in, what a token carries, the staff roster,
-> the external PRO register, the role catalogue, the organisation tree and the audit trail. It is the only
-> engine the sign-in screen talks to, so start here.
->
-> **Two contracts on this page.**
->
-> - **Implemented** fences are what the running build answers today — `/api/auth/*`, `/api/agents/*`,
->   `/api/core/*`, and the whole staff v1 surface: `POST /api/v1/core/auth/login` (with the `isDev` code
->   echo), `POST /api/v1/core/auth/verify-otp`, `GET /api/v1/core/auth/password-policy`,
->   `/api/v1/core/users`, `/api/v1/core/roles`, `/api/v1/core/permissions`, `/api/v1/core/audit`, and the
->   organisation module: `/api/v1/core/org-units` (CRUD, move, calendar, audit-on-read),
->   `/api/v1/core/departments`, `/api/v1/core/units`, `/api/v1/core/teams` and
->   `/api/v1/core/users/{userId}/teams`.
->   They were checked against `src/` and against a live host, and they are what you can call right now.
-> - **Target contract v1 — Planned** blocks are the agreed shape of a capability that is *not* built:
->   OTP delivery by email/SMS for PROs and applicants, refresh tokens and revocation, `/api/v1/core/pros`,
->   and the first-login password route. **Nothing in a Planned block resolves today** — those paths answer
->   **404 from the host**, not from the gateway.
->
-> Read a Planned block as a commitment with a date missing, not as documentation of the build.
+**Engine** `OptimaFY.OptimumCore` · **Gateway** `/api/auth`, `/api/agents`, `/api/core/*`, `/api/v1/core/*` ·
+**Host** `http://127.0.0.1:5087` · **Swagger** `/swagger`
+
+This chapter is the identity half of the platform: who signs in, what the token carries, the staff roster, the
+external PRO register, the role catalogue, the organisation tree, office calendars, teams and the audit trail.
+It is the only engine the sign-in screen talks to.
+
+### Where to look
+
+| I am building… | Section |
+|---|---|
+| my mental model of the actors — what "agent" and "PRO" mean | [Who the users are](#who-the-users-are) |
+| the gate on a screen or a button | [Who may call what](#who-may-call-what) · [Roles and permissions](#roles-and-permissions) |
+| the sign-in screen and the token | [Sign in](#sign-in--implemented-password) · [v1 sign-in](#implemented-v1-sign-in--staff-only-so-far) |
+| the staff roster — list, create, edit, deactivate | [Users](#users) |
+| the tree: departments → offices → teams | [Organisation units](#organisation-units) |
+| an office's working week and GMT offset | [The office calendar](#the-office-calendar--implemented-v1) |
+| who is in which team, and who reports to whom | [Teams](#teams--the-second-axis--implemented-v1) |
+| the history panel on any of the above | [Audit trail](#audit-trail) |
+| the full refusal list, to map a toast | [Error cases](#error-cases-for-this-engine) |
+
+> **Two contracts, one page.** A block marked **implemented** is what the running build answers. A block
+> marked **Planned** is an agreed shape that resolves to **404 today** — a commitment, not documentation.
+> Still planned here: `Pro`/`Applicant` sign-in, refresh tokens and revocation, `/api/v1/core/pros`, and the
+> first-login password route.
 
 ## Who the users are
 
@@ -71,29 +72,27 @@ organisation tree: a user's manager is the `leaderAgentId` of the unit the user 
 
 ## Who may call what
 
-| Route group | Policy | Meaning for the UI |
+Every route below is gated on a **permission claim**, never on a role name (the legacy `/api/agents/*` four are
+the exception, and they are marked). Hide a screen when the token lacks the permission; the server re-checks.
+
+| Route group | Permission | For the UI |
 |---|---|---|
-| `POST /api/v1/core/auth/login`, `/applicant-token` | anonymous | Sign-in screen, no header |
-| `POST /api/auth/agent-token` | anonymous, **403 by default** | Legacy; only answers when the host sets `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` |
-| `GET /api/agents`, `GET /api/v1/core/users`, `GET /api/core/users`, `GET /api/v1/core/roles`, `GET /api/v1/core/permissions`, `GET /api/core/roles`, `GET /api/core/permissions`, `GET /api/core/org-units`, `GET /api/v1/core/audit`, `GET /api/core/audit` | permission (`users.read`, `roles.read`, `org.read`, `audit.read`) | Show the screen only if the token carries the permission |
-| `POST /api/v1/core/users`, `PUT /api/v1/core/users/{id}`, `/roles`, `/password`, `/org-unit`, `POST /api/core/users`, `PUT /api/core/users/{id}/org-unit`, `PUT /api/core/users/{id}/password`, `POST /api/core/org-units*`, `PUT /api/v1/core/roles/{code}`, `PUT /api/core/roles/{code}` | permission (`users.write`, `org.write`, `roles.write`) | Hide the edit affordances otherwise |
-| `PATCH /api/v1/core/users/{id}/activate` · `/deactivate`, `POST /api/core/users/{id}/deactivate` | `users.deactivate` | Administrator-only in the seeded catalogue |
-| `GET`, `POST /api/v1/core/pros` *(planned)* | permission (`pros.read`, `pros.write`) | The external register; neither code exists in the catalogue yet |
-| `POST /api/agents` (legacy) | `admin` role | Legacy path, kept for the old portal |
+| `POST /api/v1/core/auth/login`, `/verify-otp`, `/api/auth/applicant-token` | anonymous | Sign-in screen, no header |
+| `POST /api/auth/agent-token` | anonymous, **403 by default** | Legacy; answers only when the host sets `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` |
+| `GET` on users, roles, permissions, org-units, audit | `users.read` · `roles.read` · `org.read` · `audit.read` | Show the screen only if the permission is present |
+| `POST`/`PUT`/`PATCH` on users, roles, org-units | `users.write` · `roles.write` · `org.write` | Hide the edit affordances otherwise |
+| `PUT …/org-units/{id}/calendar` | `org.calendar` | Keeping an office's week current is a grant of its own |
+| `POST` a `Unit` with a `calendar` | `org.write` (the calendar rides on the create) | Same form, different gate — say so in the dialog's permission check |
+| `GET /api/v1/core/teams…` · `PUT /api/v1/core/users/{id}/teams` | `teams.read` · `teams.write` | The team screens |
+| `PATCH /api/v1/core/users/{id}/activate` · `/deactivate` | `users.deactivate` | Administrator-only in the seeded bundle |
+| `GET`, `POST /api/v1/core/pros` *(planned)* | `pros.read`, `pros.write` | Neither code exists in the catalogue yet |
+| `GET`/`POST /api/agents…` (legacy) | role policies `BusinessUser` / `Administrator` / `InternalService` | Kept for the old portal; see [the legacy routes](#legacy-apiagents-routes) |
 
-The eight permission codes are the whole vocabulary **today**: `users.read`, `users.write`,
-`users.deactivate`, `roles.read`, `roles.write`, `org.read`, `org.write`, `audit.read`. The planned v1 adds
-`pros.read` and `pros.write` (area `pros`) to `Permissions.All` and to the `admin` / `team_leader` bundles —
-until that migration runs, no token can carry them, so gate the PRO screens on `users.read` if you must
-build them early. Seeded bundles:
-
-| Role | Seeded permissions |
-|---|---|
-| `admin` | all eight (and it is immutable) |
-| `team_leader` | `users.read`, `users.write`, `roles.read`, `org.read`, `org.write`, `audit.read` |
-| `validation_agent` | `users.read`, `org.read` |
-| `imt_agent` | `users.read`, `org.read` |
-| `applicant`, `integration`, `internal` | none — they exist so a user can be recognised, not to administer |
+The full vocabulary is 31 codes; the eleven this chapter uses are `users.read`, `users.write`,
+`users.deactivate`, `roles.read`, `roles.write`, `org.read`, `org.write`, `org.calendar`, `teams.read`,
+`teams.write`, `audit.read`. The catalogue and its seeded bundles are in
+[Roles and permissions](#roles-and-permissions) — that table is the source of truth, so don't copy it into the
+SPA: build the picker from `GET /api/core/permissions`.
 
 ## Sign in — implemented (password)
 
@@ -1058,6 +1057,31 @@ misread:
 
 ## Roles and permissions
 
+Two different things share the word "role", and mixing them is the most common wiring bug:
+
+| | Where it lives | What it decides | Can it be edited? |
+|---|---|---|---|
+| **Role** — `admin`, `team_leader`, `validation_agent`, … | `UserRoles.RoleCode`, one or more per person | which **permissions** the token carries | yes, the bundle is data (`PUT /api/core/roles/{code}`) |
+| **Hierarchy role** — `manager`, `team_lead`, `senior_agent`, `agent` | `AgentTeamMemberships.TeamRole`, one **per team** | where the person sits in a team's reporting line | yes, by replacing their team set |
+
+A hierarchy role is **never** a `RoleCode`. Put `manager` in `roleCodes` and it becomes a `role` claim that
+`CaseActorRoles.ToActor` cannot map, which falls back to `CaseActor.System` — the most powerful actor in the
+platform. The two vocabularies are validated separately for that reason.
+
+Seeded bundles (`admin` is fixed: it passes every check regardless of what the table says):
+
+| Role | Grants |
+|---|---|
+| `admin` | every code, immutable |
+| `team_leader` | staff: `users.read`, `users.write`, `roles.read`, `audit.read` · org: `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write` · supervision: `clients.read`, `clients.review`, `clients.reports.read`, `clientaudit.read`, `workflows.read`, `checks.read`, `lookups.read` |
+| `validation_agent` | `users.read`, `org.read`, `lookups.read`, `clients.read` |
+| `imt_agent` | `users.read`, `org.read`, `lookups.read`, `clients.read` |
+| `key_account_manager` | the client author: `clients.read`, `clients.write`, `clients.caseflow`, `clients.tat`, `clients.onboarding.submit`, `clients.review`, `clients.publish`, `packages.write`, `prices.write`, `personaldata.write`, plus `workflows.read`, `checks.read`, `lookups.read`, `clients.reports.read`, `clientaudit.read` — **not** `clients.deactivate`, `clients.kam`, `workflows.write` or `checks.write` |
+| `applicant`, `integration`, `internal` | none — they exist so a principal can be recognised, not to administer |
+
+`integration` and `internal` are machine credentials: registration rejects them for a person. Widening a
+bundle changes the **next token**, never the next request.
+
 ### `GET /api/core/roles` — the catalogue (permission `roles.read`)
 
 Returns an **array** (no envelope, no paging — the catalogue is small):
@@ -1074,7 +1098,7 @@ Authorization: Bearer eyJ...
     "name": "Team Leader",
     "description": "Runs a team: manages its members and org data.",
     "isSystem": true,
-    "permissions": ["audit.read", "org.read", "org.write", "roles.read", "users.read", "users.write"]
+    "permissions": ["audit.read", "org.calendar", "org.read", "org.write", "roles.read", "teams.read", "teams.write", "users.read", "users.write"]
   },
   {
     "code": "validation_agent",
@@ -1169,23 +1193,28 @@ GET /api/core/permissions/
 Authorization: Bearer eyJ...
 ```
 
-Bare array (no envelope), ordered by code:
+Bare array (no envelope), ordered by code — **excerpt**: the catalogue is 31 codes, and this is every one in
+the `audit`, `org`, `roles` and `users` areas:
 
 ```json
 [
   { "code": "audit.read", "area": "audit", "description": "Read the user, role and organisation audit trail." },
+  { "code": "org.calendar", "area": "org", "description": "Set an office's country, city, working week, working day and GMT offset." },
   { "code": "org.read", "area": "org", "description": "Read the organisation hierarchy." },
   { "code": "org.write", "area": "org", "description": "Create, rename, move, (de)activate organisation units and set leaders." },
   { "code": "roles.read", "area": "roles", "description": "Read roles and their permission bundles." },
   { "code": "roles.write", "area": "roles", "description": "Create roles and change permission bundles." },
+  { "code": "teams.read", "area": "teams", "description": "Read who belongs to a team, in what hierarchy role and reporting to whom." },
+  { "code": "teams.write", "area": "teams", "description": "Place staff in teams, set their hierarchy role and their reporting line." },
   { "code": "users.deactivate", "area": "users", "description": "Deactivate a staff member." },
   { "code": "users.read", "area": "users", "description": "Read the staff roster, its memberships and its audit trail." },
   { "code": "users.write", "area": "users", "description": "Register and update staff members and their memberships." }
 ]
 ```
 
-`area` is one of `audit`, `org`, `roles`, `users` — group the picker by it. Use this call to build the
-permission picker instead of hard-coding the eight codes in the SPA.
+`area` groups the picker: `audit`, `org`, `teams`, `roles`, `users` — plus `clients`, `workflows`, `checks`,
+`packages`, `prices`, `lookups`, `personaldata` for the chapters that own them. Use this call to build the
+permission picker instead of hard-coding the codes in the SPA.
 
 ## Organisation units
 
@@ -1210,6 +1239,19 @@ Two axes, and keeping them apart is the whole model:
 A person may be *Manager* of Data Entry and *Agent* in Validation at the same time; that is two
 memberships, not two roles. **Department is derived**, never sent: it is the parent of your office, and
 `GET /api/v1/core/users` returns it already resolved.
+
+**The tree that ships** (`OrgStructureSeeder`, insert-only and idempotent — it creates what is missing and
+never overwrites a rename, a move or a hand-edited calendar):
+
+| Level | Seeded nodes |
+|---|---|
+| Organization | `HQ` — OptimaFY |
+| Department | `OPS` Operations · `FIN` Finance · `IT` Information Technology |
+| Unit (office) | `OPS-IN` Chennai · `OPS-AE` Dubai · `OPS-SA` Riyadh (and the same trio under `FIN` and `IT`) |
+| Team | `DATA-IN`, `VAL-IN`, `VER-IN`, `KAM-IN` — the four working groups, per office |
+
+The seeded weeks are the real ones: India and the UAE run Monday–Friday 09:00–18:00 (+330 / +240), Saudi
+Arabia Sunday–Thursday 08:00–17:00 (+180). Teams are seeded under the **Operations** offices only.
 
 > **A hierarchy role is not a permission.** `manager`, `team_lead`, `senior_agent` and `agent` never appear
 > in `roleCodes`, because that list becomes the token's `role` claim and an unmapped slug falls through to
@@ -1237,14 +1279,14 @@ Bare `PagedResponse`, no envelope:
   "items": [
     {
       "id": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11",
-      "code": "VAL",
-      "name": "Validation",
+      "code": "OPS",
+      "name": "Operations",
       "level": "Department",
       "parentId": "8f0a1f4b-6c3d-4e2a-9b7c-5d4e3f2a1b0c",
-      "path": "/HQ/RYD/VAL/",
+      "path": "/HQ/OPS/",
       "isActive": true,
       "leaderAgentId": null,
-      "memberCount": 12,
+      "memberCount": 0,
       "childCount": 3
     }
   ],
@@ -1256,9 +1298,9 @@ Bare `PagedResponse`, no envelope:
 }
 ```
 
-`path` is the materialised code path (`/HQ/RYD/VAL/`) — perfect for breadcrumbs and for a client-side
-"is descendant of" test without a tree walk. `memberCount` and `childCount` save the tree view two calls
-per node.
+`path` is the materialised code path (`/HQ/OPS/OPS-IN/DATA-IN/`) — perfect for breadcrumbs and for a
+client-side "is descendant of" test without a tree walk. `memberCount` and `childCount` save the tree view
+two calls per node.
 
 An unparseable `level` is a **400** from the handler, not the binder:
 
@@ -1267,7 +1309,7 @@ An unparseable `level` is a **400** from the handler, not the binder:
   "success": false,
   "status": { "code": 400, "description": "validation_failed: One or more validation errors occurred." },
   "validationErrors": [
-    { "field": "level", "message": "Unknown level 'Branch'. Use Organization, Region, Department, Section or Team." }
+    { "field": "level", "message": "Unknown level 'Branch'. Use Organization, Department, Unit or Team." }
   ]
 }
 ```
@@ -1285,18 +1327,30 @@ Authorization: Bearer eyJ...
   "status": { "code": 200, "description": "OK" },
   "value": {
     "id": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11",
-    "code": "VAL",
-    "name": "Validation",
-    "level": "Department",
+    "code": "OPS-IN",
+    "name": "Operations — Chennai",
+    "level": "Unit",
     "parentId": "8f0a1f4b-6c3d-4e2a-9b7c-5d4e3f2a1b0c",
-    "path": "/HQ/RYD/VAL/",
+    "path": "/HQ/OPS/OPS-IN/",
     "isActive": true,
     "leaderAgentId": null,
     "memberCount": 12,
-    "childCount": 3
+    "childCount": 4,
+    "countryCode": "IN",
+    "cityName": "Chennai",
+    "workingDays": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    "workdayStart": "09:00:00",
+    "workdayEnd": "18:00:00",
+    "gmtOffsetMinutes": 330,
+    "utcWorkdayStart": "03:30:00",
+    "utcWorkdayEnd": "12:30:00"
   }
 }
 ```
+
+Read `utcWorkdayStart`/`utcWorkdayEnd` — never the local pair — when you compare against an SLA window: the
+server has already applied the offset and wrapped the day
+([why](#the-office-calendar--implemented-v1)).
 
 Unknown id — **404** `org_unit_not_found: Organisation unit {unitId} does not exist.`
 
@@ -1309,12 +1363,13 @@ Content-Type: application/json
 ```
 
 ```json
-{ "code": "VAL", "name": "Validation", "parentId": "8f0a1f4b-6c3d-4e2a-9b7c-5d4e3f2a1b0c" }
+{ "code": "FIN", "name": "Finance", "parentId": "8f0a1f4b-6c3d-4e2a-9b7c-5d4e3f2a1b0c" }
 ```
 
 `parentId` is **required here**: `null` is rejected with `org_unit_level_invalid` because the single root
 (`Organization`, `AccessBootstrap:RootCode`, default `HQ`) is created by the bootstrap, not by this route.
-`level` is never sent — it is the parent's level + 1.
+`level` is never sent — it is the parent's level + 1. A **`Unit` also needs `calendar`** (see
+[the office calendar](#the-office-calendar--implemented-v1)); a `Department` or `Team` must not send one.
 
 Response — **201**, the `OrgUnitResponse`:
 
@@ -1324,11 +1379,11 @@ Response — **201**, the `OrgUnitResponse`:
   "status": { "code": 201, "description": "OK" },
   "value": {
     "id": "2d1c5b64-9a3e-4c0a-8f7e-1f0d3b7c9a11",
-    "code": "VAL",
-    "name": "Validation",
+    "code": "FIN",
+    "name": "Finance",
     "level": "Department",
     "parentId": "8f0a1f4b-6c3d-4e2a-9b7c-5d4e3f2a1b0c",
-    "path": "/HQ/RYD/VAL/",
+    "path": "/HQ/FIN/",
     "isActive": true,
     "leaderAgentId": null,
     "memberCount": 0,
@@ -1339,11 +1394,12 @@ Response — **201**, the `OrgUnitResponse`:
 
 | HTTP | `status.description` |
 |---|---|
-| 409 | `org_unit_code_exists: An organisation unit with code 'VAL' already exists.` |
+| 409 | `org_unit_code_exists: An organisation unit with code 'FIN' already exists.` |
 | 404 | `org_unit_not_found: Organisation unit {parentId} does not exist.` |
-| 409 | `org_unit_inactive: Parent unit 'RYD' is deactivated.` |
+| 409 | `org_unit_inactive: Parent unit 'OPS' is deactivated.` |
 | 400 | `org_unit_level_invalid: A parent unit is required; only the bootstrap creates the root.` |
-| 400 | `org_unit_level_invalid: 'T01' is level 5; the hierarchy is 5 levels deep.` |
+| 400 | `org_unit_level_invalid: 'DATA' is a Team and cannot have children: the hierarchy is Organization -> Department -> Unit -> Team (4 levels).` |
+| 400 | `org_unit_calendar_required` / `_not_allowed` — the calendar does not match the new node's level |
 | 400 | `validation_failed` with field `Code` — `A code of 1-50 letters, digits, dashes or underscores is required.` |
 
 The code is normalised (upper-cased) and is immutable afterwards.
@@ -1357,7 +1413,7 @@ Content-Type: application/json
 ```
 
 ```json
-{ "name": "Validation & Assurance", "leaderAgentId": "0b9f3a6e-2f4e-4c31-9c4d-6f2a9f6f1b21" }
+{ "name": "Operations — Global", "leaderAgentId": "0b9f3a6e-2f4e-4c31-9c4d-6f2a9f6f1b21" }
 ```
 
 Both fields are optional; omitting one keeps the stored value. Response is the updated `OrgUnitResponse` in
@@ -1366,7 +1422,7 @@ the envelope (same shape as the single-unit read).
 | HTTP | `status.description` |
 |---|---|
 | 404 | `org_unit_not_found: Organisation unit {unitId} does not exist.` |
-| 409 | `org_unit_leader_not_member: 'EMP-3001' is not a member of 'VAL'.` |
+| 409 | `org_unit_leader_not_member: 'EMP-3001' is not a member of 'OPS'.` |
 | 409 | `org_unit_leader_not_member: User {leaderAgentId} does not exist or is deactivated.` |
 
 `leaderAgentId` must be an **active member** of that unit; `null` clears the leader. The code is not
@@ -1390,12 +1446,12 @@ again is a no-op that still answers 200.
 
 | HTTP | `status.description` |
 |---|---|
-| 409 | `org_unit_cycle: 'VAL' cannot move under 'SEC1': that would make the hierarchy cyclic.` |
-| 400 | `org_unit_level_invalid: 'VAL' is level 3; its parent must be level 2.` |
+| 409 | `org_unit_cycle: 'OPS' cannot move under 'OPS-IN': that would make the hierarchy cyclic.` |
+| 400 | `org_unit_level_invalid: 'OPS-IN' is level 3; its parent must be level 2.` |
 | 400 | `org_unit_level_invalid: The root unit cannot be moved.` |
 | 400 | `org_unit_level_invalid: A destination parent is required; units cannot become roots.` |
 | 404 | `org_unit_not_found` — the unit or the destination does not exist |
-| 409 | `org_unit_inactive: Parent unit 'RYD' is deactivated.` |
+| 409 | `org_unit_inactive: Parent unit 'FIN' is deactivated.` |
 
 Audited as `org-unit.moved`, with the number of re-pathed descendants in the summary.
 
@@ -1416,15 +1472,15 @@ Authorization: Bearer eyJ...
 ```json
 {
   "success": false,
-  "status": { "code": 409, "description": "org_unit_has_members: 'VAL' still has active members; move them first." }
+  "status": { "code": 409, "description": "org_unit_has_members: 'DATA-IN' still has active members; move them first." }
 }
 ```
 
 | HTTP | `status.description` |
 |---|---|
-| 409 | `org_unit_has_members: 'VAL' still has active members; move them first.` |
-| 409 | `org_unit_has_children: 'RYD' still has active child units; deactivate them first.` |
-| 409 | `org_unit_inactive: 'VAL' cannot be reactivated while its parent is deactivated.` |
+| 409 | `org_unit_has_members: 'DATA-IN' still has active members; move them first.` — counts seats **and** team memberships |
+| 409 | `org_unit_has_children: 'OPS' still has active child units; deactivate them first.` |
+| 409 | `org_unit_inactive: 'OPS-IN' cannot be reactivated while its parent is deactivated.` |
 
 Deactivation also clears the leader. There is **no delete route**: units are deactivated and audited
 (`org-unit.deactivated` / `org-unit.activated`), never removed. Deactivating an already inactive unit answers
@@ -1436,7 +1492,8 @@ Deactivation also clears the leader. There is **no delete route**: units are dea
 Only an office (`Unit`) carries a calendar, and it must: a working week that is not anchored to an office
 cannot answer "is the UAE desk open at 18:00 on Thursday". Creating a `Unit` without one answers **400
 `org_unit_calendar_required`**; sending one on the root, a department or a team answers **400
-`org_unit_calendar_not_allowed`**.
+`org_unit_calendar_not_allowed`**. The dedicated route is gated on `org.calendar`; the same block sent to
+`POST /api/v1/core/org-units` rides on `org.write`.
 
 ```http
 PUT /api/v1/core/org-units/{unitId}/calendar
@@ -1570,16 +1627,10 @@ Authorization: Bearer <token>
 `calendar` must be present exactly when the new node is a `Unit`. A `code` is immutable on update — it is
 baked into every descendant's path — so a recode answers `409 org_unit_code_exists`; move the node instead.
 
-Every organisation write lands on the platform audit trail, so the screen's "history" panel and
-`GET /api/v1/core/org-units/{unitId}/audit` agree:
-
-| Action | Written when |
-|---|---|
-| `org-unit.created` · `org-unit.renamed` · `org-unit.moved` | the tree changes shape |
-| `org-unit.leader-changed` | a node gets or loses a leader |
-| `org-unit.calendar-changed` | an office's week, day or GMT offset is set, replaced or cleared |
-| `org-unit.activated` · `org-unit.deactivated` | the lifecycle moves |
-| `user.teams-changed` | a staff member's team set is replaced |
+Every organisation write lands on the platform audit trail — `org-unit.created`, `.renamed`, `.moved`,
+`.leader-changed`, `.calendar-changed`, `.activated`, `.deactivated`, plus `user.teams-changed` when the team
+set is replaced. The screen's "history" panel and `GET /api/v1/core/org-units/{unitId}/audit` read the same
+rows; the full action table is in [Audit trail](#audit-trail).
 
 ## Notifications on identity changes — Planned — not implemented
 
@@ -1694,28 +1745,28 @@ Bare `PagedResponse<AuditEntryResponse>`, newest first, no envelope:
 }
 ```
 
-The trail is append-only: the API has no route that edits or deletes a row, and the newest entry is
-first. Action names to expect:
+The trail is append-only: no route edits or deletes a row, and the newest entry is first. These are **all
+17** actions identity and organisation writes can emit — there is no other vocabulary, so a `switch` on this
+list is complete:
 
-`user.registered` · `user.updated` · `user.deactivated` · `user.org-unit-changed` · `role.created` ·
-`role.updated` · `org-unit.created` · `org-unit.renamed` · `org-unit.moved` · `org-unit.leader-changed` ·
-`org-unit.deactivated` · `org-unit.activated`
-
-### Actions the v1 surface writes today — and the ones still planned
-
-Implemented (written by `UserAdmin` / `RoleCatalogService` / `OrgUnitService`):
-
-| Action | `entityType` | Recorded when | What the summary says |
+| Action | `entityType` | Written when | The summary carries |
 |---|---|---|---|
 | `user.registered` | `user` | a staff member is created (v1 `POST /users` or the v0 upsert) | the code and the role set |
 | `user.updated` | `user` | name, email or branch edited | the new values |
 | `user.roles-changed` | `user` | `PUT /users/{id}/roles` | the old set → the new set |
-| `user.activated` | `user` | `PATCH /users/{id}/activate` | the code |
-| `user.deactivated` | `user` | `PATCH /users/{id}/deactivate` | the code |
+| `user.org-unit-changed` | `user` | the **seat** is set or cleared | the unit id |
+| `user.teams-changed` | `user` | `PUT /users/{id}/teams` replaces the **membership** set | the teams added and removed |
 | `user.password-changed` | `user` | password set at create, reset, or the bootstrap seed | the code, never the password |
-| `user.org-unit-changed` | `user` | membership set or cleared | the unit id |
-| `role.updated` | `role` | `PUT /roles/{code}` | the role and its new bundle |
-| `org-unit.*` | `org-unit` | the organisation endpoints | the unit |
+| `user.activated` · `user.deactivated` | `user` | `PATCH /users/{id}/activate` · `/deactivate` | the code |
+| `role.created` · `role.updated` | `role` | `PUT /roles/{code}` | the role and its new bundle |
+| `org-unit.created` · `org-unit.renamed` · `org-unit.moved` | `org-unit` | the tree changes shape | the unit; a move adds the re-pathed descendant count |
+| `org-unit.leader-changed` | `org-unit` | a node gets or loses a leader | the unit and the person |
+| `org-unit.calendar-changed` | `org-unit` | an office's country, working week, working day or GMT offset is set, replaced or cleared | the unit |
+| `org-unit.activated` · `org-unit.deactivated` | `org-unit` | the lifecycle moves | the unit |
+
+`GET /api/v1/core/audit` and `GET /api/v1/core/org-units/{unitId}/audit` return these rows; there is no
+separate organisation trail, which is why the office screen's history panel and the platform audit page
+never disagree.
 
 Planned, not written yet (they need the auth audit channel, which does not exist):
 
@@ -1879,7 +1930,11 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 | 409 | `cannot_deactivate_self`, `last_super_admin` | The deactivation would leave nobody able to administer |
 | 409 | `user_leads_org_unit` | Deactivation blocked: the user leads a unit |
 | 409 | `role_immutable` | Editing `admin` / `internal` — their grants are code, not data |
-| 409 | `org_unit_code_exists`, `org_unit_cycle`, `org_unit_has_children`, `org_unit_has_members`, `org_unit_inactive`, `org_unit_leader_not_member`, `org_unit_root_exists`, `team_cycle` | The hierarchy rules (H1–H16) refusing the change |
+| 409 | `org_unit_code_exists`, `org_unit_cycle`, `org_unit_has_children`, `org_unit_has_members`, `org_unit_inactive`, `org_unit_leader_not_member`, `org_unit_root_exists` | The hierarchy rules (H1–H16) refusing the change |
+| 400 | `org_unit_level_invalid`, `org_unit_not_seat` | A node at the wrong depth for the parent, or a staff member seated on the root/a department |
+| 400 | `org_unit_calendar_required`, `org_unit_calendar_not_allowed`, `org_unit_calendar_invalid` | The office calendar is missing, sent at a level that cannot own one, or unreadable |
+| 400 | `team_membership_required`, `team_role_invalid`, `team_reports_to_invalid`, `team_not_in_agent_unit` | The team set is empty, a hierarchy role is unknown, the reporting line is not a teammate, or the team sits in another office |
+| 409 | `team_cycle` | The reporting line would loop |
 | 403 | *(no body)* | The token lacks the permission, or it is an applicant token |
 
 ### Codes only the target contract introduces — Planned
@@ -1894,60 +1949,80 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 
 ## React notes
 
-1. **One screen, three permissions.** The user admin page is driven by `users.read` (open it),
-   `users.write` (the register form) and `users.deactivate` (the deactivate button). Read them from the
-   token claims, not from `roles` — a `team_leader` has `users.write` but not `users.deactivate`.
-2. **Register doubles as edit.** The same form posts to `POST /api/core/users`; there is no
-   `PUT /api/core/users/{id}`. Keep `employeeCode` read-only when editing an existing row.
-3. **Org tree:** load roots with `?level=Organization`, then children with `?parentId=…` lazily. Use
-   `path` for breadcrumbs and to decide whether a node is inside the selected subtree; do not walk
-   `parentId` chains in the browser.
-4. **Roles picker:** build it from `GET /api/core/roles`, and filter out `integration` and `internal`
-   (the server rejects them anyway) so the user does not hit a 400.
-5. **After a role edit**, show a banner: "Permissions change at the next sign-in" — that is the honest
-   behaviour of a claim-based check.
-6. **Two decoders, not one.** v0 commands answer `{ success, status, value }`; v1 answers
-   `{ success, message, data }`. Keep the `command()` helper for v0 and write `v1Command()` beside it —
-   teaching one function to sniff the shape produces silent `undefined` on whichever surface it guessed
-   wrong.
-7. **OTP is one route and two screens.** `POST /api/v1/core/auth/login` answers either a token or a
-   challenge. Branch on `data.otpRequired`; never on the role or on a separate "is this a PRO" toggle.
-8. **Keep the refresh token in memory.** It is the one credential that survives a reload with real value; in
-   `localStorage` an XSS reads it. Access token in memory, refresh in memory, both re-derived after reload
-   from a silent `refresh` only if you accept that fallback.
-9. **Deactivate is not delete.** Show `openCaseload` in the confirm dialog, and render the
-   `user_leads_org_unit` 409 as an instruction ("hand the unit over first" with a link to the org screen),
-   not as a red toast.
-10. **Register is not edit on v1.** `POST /api/v1/core/users` answers 409 on a duplicate code, so an edit
-    form must never post to it. Until `PUT /api/v1/core/users/{userId}` lands, editing stays on the v0
-    upsert (`POST /api/core/users`) — and `employeeCode` stays read-only in both.
-11. **Set a password through the API, not SQL.** `PUT /api/core/users/{id}/password` (`users.write`) is
-    the supported way to give an existing staff member a credential; `POST /api/core/users` accepts an
-    optional `password` on create only. Only the hash is stored, so a forgotten password is reset, never
-    recovered.
-12. **The legacy staff token is closed by default.** `POST /api/auth/agent-token` answers 403 unless
-    `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` is `true`. Do not build a screen against it.
-13. **`Pro` and `Applicant` sign-in is not built.** `POST /api/v1/core/auth/login` answers
-    `501 not_implemented` for those `userType` values; applicants keep using
-    `POST /api/auth/applicant-token`.
+### Gating and the token
 
-## Build order — what has to land before a v1 screen is real
+- **One screen, three permissions.** The user admin page is driven by `users.read` (open it), `users.write`
+  (the register form) and `users.deactivate` (the deactivate button). Read the claim, not `roles` — a
+  `team_leader` has `users.write` but not `users.deactivate`.
+- **The org module adds two more.** `org.calendar` gates the calendar form and `teams.write` gates the team
+  panel; a `team_leader` holds both, a `validation_agent` holds neither.
+- **After a role edit**, show a banner: "Permissions change at the next sign-in" — that is the honest
+  behaviour of a claim-based check.
+- **Two decoders, not one.** v0 commands answer `{ success, status, value }`; v1 answers
+  `{ success, message, data }`. Keep `command()` for v0 and write `v1Command()` beside it — teaching one
+  function to sniff the shape produces silent `undefined` on whichever surface it guessed wrong.
+- **OTP is one route and two screens.** `POST /api/v1/core/auth/login` answers either a token or a
+  challenge. Branch on `data.otpRequired`; never on the role or on a separate "is this a PRO" toggle.
+
+### Roster
+
+- **Register doubles as edit on v0.** The same form posts to `POST /api/core/users`; there is no
+  `PUT /api/core/users/{id}`. Keep `employeeCode` read-only when editing.
+- **Register is not edit on v1.** `POST /api/v1/core/users` answers 409 on a duplicate code, so an edit form
+  must never post to it. Until `PUT /api/v1/core/users/{userId}` lands, editing stays on the v0 upsert.
+- **Deactivate is not delete.** Show `openCaseload` in the confirm dialog, and render the
+  `user_leads_org_unit` 409 as an instruction ("hand the unit over first", with a link to the org screen),
+  not as a red toast.
+- **Set a password through the API, not SQL.** `PUT /api/core/users/{id}/password` (`users.write`) gives an
+  existing staff member a credential. Only the hash is stored, so a forgotten password is reset, never
+  recovered.
+- **Roles picker:** from `GET /api/core/roles`, filtering out `integration` and `internal` (the server
+  rejects them anyway) so the user does not hit a 400. Hierarchy roles (`manager`, `team_lead`, …) are a
+  different picker, fed by `GET /api/v1/core/teams/roles`.
+
+### The tree, the calendar and teams
+
+- **Load lazily.** Roots with `?level=Organization`, children with `?parentId=…`. Use `path` for breadcrumbs
+  and to decide whether a node is inside the selected subtree; never walk `parentId` chains in the browser.
+- **One form per level.** The create dialog asks for code + name + parent at every level, and adds the
+  calendar block **only** when the parent is a `Department` (that is, the new node is a `Unit`). Sending a
+  calendar anywhere else is a 400, not a shrug.
+- **Render the local window, store nothing.** The calendar form shows `workdayStart`/`workdayEnd`; the UTC
+  pair is read-only output. Never recompute the offset in the browser — a `+10:00` office wraps past
+  midnight and the arithmetic will not.
+- **Membership is replace-all.** `PUT /users/{id}/teams` sends the whole set; diff the response, do not
+  PATCH one team at a time. Warn before dropping the last membership — the server answers
+  `team_membership_required`.
+- **Deactivate, never delete.** No route removes a node or a person. `org_unit_has_members` means "move
+  them first", and it counts seats **and** team memberships.
+
+### Session
+
+- **No refresh token in this release.** Keep the access token in memory and the identifier in
+  `sessionStorage`; on a 401 with a well-formed token, re-issue rather than retry.
+- **`Pro` and `Applicant` sign-in is not built.** `POST /api/v1/core/auth/login` answers
+  `501 not_implemented` for those `userType` values; applicants keep using
+  `POST /api/auth/applicant-token`.
+- **The legacy staff token is closed by default.** `POST /api/auth/agent-token` answers 403 unless the host
+  turns `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` on. Do not build a screen against it.
+
+## Build order — what has to land before the remaining v1 screens are real
+
+The identity and organisation halves are **done**: credentials, OTP challenges, the staff v1 routes, the
+four-level tree with its calendar, teams, and the `v1` gateway route all answer today. What is left is the
+external principal and the notification feed:
 
 | # | Work | Why it blocks the next step |
 |---|---|---|
-| 1 | ~~`CoreCredentials` table + migration~~ — **done**; `CoreOtpChallenges`, `CoreUserSessions`, `CoreTokenDenylist` still to come | everything below writes to them |
-| 2 | `userType` claim (`OptimaFyClaims.UserType`) on `TokenService.Issue`, plus `Roles.Pro`, `CaseActor.Pro`, `CaseActorRoles.ToActor` branch | a token minted before this is unreadable elsewhere — and silently read as `System` |
-| 3 | `Auth:Otp:*`, `Jwt:AccessTokenMinutes` in `appsettings.json` (`OptimumCore:Auth` exists with the lockout and legacy-route policy) | the policy endpoint and the OTP guard read them |
-| 4 | OTP service in `Application/`, on the existing `Result<T>` / `AppError` idioms (`PasswordSignIn` is done) | no endpoint before the services |
-| 5 | `/api/v1` routes: auth verify-otp (1), users (4), roles (1), audit (1); `V1Envelope` and the login route exist | `ApiResponse<T>` stays untouched for v0 callers |
-| 6 | `Pros` table, `/api/v1/core/pros` (4 routes), `pros.read` / `pros.write` in `Permissions.All` and the seed | depends on 1–2 |
-| 7 | ~~`v1-core` YARP route~~ — **done** (`v1` → `optimum-core`) | the SPA reaches login through `:5080` today |
-| 8 | delivery wiring — `notification.requested` enqueued by OptimumCore (smaller) or a `fy.identity.events` subscriber — plus `user.welcome`, `pro.welcome`, `auth.otp`, `user.deactivated` templates | nothing on that feed has a consumer or a producer worth the name today |
-| 9 | SPA: `v1Command()`, OTP screen, first-login screen, PRO register | the visible half |
+| 1 | `userType` claim (`OptimaFyClaims.UserType`) on `TokenService.Issue`, plus `Roles.Pro`, `CaseActor.Pro` and the `CaseActorRoles.ToActor` branch | a token that omits it is read elsewhere as `System` |
+| 2 | `Pros` table, `/api/v1/core/pros` (4 routes), `pros.read` / `pros.write` in `Permissions.All` and the seed | the external register has no backing row yet — that is why the paths answer **501**, not 404 |
+| 3 | `CoreUserSessions` + `CoreTokenDenylist`, `Auth:Otp:*` and `Jwt:AccessTokenMinutes` in `appsettings.json` | without them `logout` revokes nothing and the token stays a single 480-minute grant |
+| 4 | delivery wiring — `notification.requested` enqueued by OptimumCore (smaller) or a `fy.identity.events` subscriber — plus the `user.welcome`, `pro.welcome`, `auth.otp`, `user.deactivated` templates | nothing on that feed has a consumer or a producer worth the name today |
+| 5 | SPA: `v1Command()`, the OTP screen, the first-login screen, the PRO register | the visible half |
 
-Steps 1–8 are additive: `/api/auth/*`, `/api/agents/*` and `/api/core/*` keep answering exactly as they do
-today (the one intended change is that the legacy staff token route is now closed by default), and the
-gateway route is a new entry, not a rewrite of the old one.
+Every step is additive: `/api/auth/*`, `/api/agents/*` and `/api/core/*` keep answering exactly as they do
+today (the one intended change is that the legacy staff-token route is now closed by default), and one more
+gateway route is an extra entry, not a rewrite.
 
 ## What is still open
 
@@ -1957,7 +2032,9 @@ gateway route is a new entry, not a rewrite of the old one.
 | 2 | Does `PUT /api/v1/core/users/{userId}/roles` ship in the same slice as create? | it decides whether the v1 screen can edit a multi-role user at all |
 | 3 | Does `team_leader` receive `pros.read` / `pros.write` in the same migration as `admin`? | a product decision, not an engineering one |
 | 4 | Is an OTP message body masked or dropped after dispatch? | `NotificationResponse.body` keeps the **rendered** text, so a stored OTP stays readable in the message history |
-| 5 | Does `POST /api/auth/applicant-token` survive v1? | see below — it is the one genuinely breaking change in this chapter |
+| 5 | Does the office calendar become an input to the SLA maths? | `ChainAsync` still measures on the platform calendar; wiring a per-office week into it changes every client's TAT and needs a commercial decision |
+| 6 | Does deactivating an office cascade to its teams, or block? | today it blocks (`org_unit_has_children`); a cascade would be silent data loss for the members |
+| 7 | Does `POST /api/auth/applicant-token` survive v1? | see below — it is the one genuinely breaking change in this chapter |
 
 ### The applicant path is the breaking change
 
@@ -1976,17 +2053,4 @@ contact: identifier + password, then an OTP, then a password of their own.
 The row in `Applicants` is still created on first contact, because IMS remains the system of record — but it
 now hangs off a credential, and `POST /api/auth/applicant-token` must be disabled the day v1 goes live, or it
 is a permanent bypass of the OTP.
-
-## Corrections applied to this page
-
-Three statements in the earlier draft were wrong; they are fixed above, and they are the reason to re-read a
-screen built against the old text:
-
-1. **`"subject": "EMP-1001"`** — the token response's `subject` is the user's **GUID**, not the employee code.
-   `TokenService.Issue` puts `sub = subjectId` and `name` = display name, and the response never echoes the
-   code. The sample now carries a GUID.
-2. **`identity.agent.upserted`** — the event type is dashed (`identity.agent-upserted`) and **nothing consumes
-   it**; CaseEngine keeps no agent projection and asks `GET /api/agents/next` when it needs an assignee.
-3. **"so CaseEngine's projection stays current"** — true of `/api/agents` only. `POST /api/core/users`
-   publishes **no** event at all, so a user registered through the new screen never reaches the bus.
 

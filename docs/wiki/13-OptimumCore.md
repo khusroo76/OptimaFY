@@ -56,17 +56,18 @@ mis-seeded grant from locking the platform out of its own configuration.
 | Role | Seeded bundle |
 |---|---|
 | `admin` | every permission (fixed) |
-| `team_leader` | `users.read`, `users.write`, `roles.read`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` |
-| `validation_agent` | `users.read`, `org.read` |
-| `imt_agent` | `users.read`, `org.read` |
-| `key_account_manager` | `clients.read`, `workflows.read`, `checks.read` — **read-only on purpose** |
+| `team_leader` | staff `users.read`, `users.write`, `roles.read`, `audit.read`; org `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`; supervision `clients.read`, `clients.review`, `clients.reports.read`, `clientaudit.read`, `workflows.read`, `checks.read`, `lookups.read` |
+| `validation_agent` | `users.read`, `org.read`, `lookups.read`, `clients.read` |
+| `imt_agent` | `users.read`, `org.read`, `lookups.read`, `clients.read` |
+| `key_account_manager` | the client author: `clients.read`, `clients.write`, `clients.caseflow`, `clients.tat`, `clients.onboarding.submit`, `clients.review`, `clients.publish`, `packages.write`, `prices.write`, `personaldata.write`, `workflows.read`, `checks.read`, `lookups.read`, `clients.reports.read`, `clientaudit.read` — **not** `clients.deactivate`, `clients.kam`, `workflows.write` or `checks.write` |
 | `applicant`, `integration`, `internal` | none |
 
-Permissions today (30): the staff set — `users.read`, `users.write`, `users.deactivate`, `roles.read`,
+Permissions today (31): the staff set — `users.read`, `users.write`, `users.deactivate`, `roles.read`,
 `roles.write`, `org.read`, `org.write`, `org.calendar`, `teams.read`, `teams.write`, `audit.read` — plus the
 client set (`clients.*`, `packages.write`, `prices.write`, `personaldata.write`), the design catalogues
 (`workflows.*`, `checks.*`), the lookups (`lookups.read`, `lookups.write`) and the reporting pair
 (`clients.reports.read`, `clientaudit.read`).
+
 `integration` and `internal` are machine credentials and can never be attached to a person; registration
 rejects them.
 

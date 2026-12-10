@@ -6,8 +6,9 @@ screen, per-currency prices, the personal-data fields pinned to a case, the clie
 country/currency masters those features point at.
 
 > **Status.** Implemented and tested — `dotnet build OptimaFY.slnx` is clean and the suite is green at
-> **425 tests** (12 new ones cover the ladder, the blockers, per-currency pricing, the audit separation and
-> the reference-data seed). The migration is `Stage1ClientOnboarding`.
+> **489 tests** (the ladder, the blockers, per-currency pricing, the audit separation and the reference-data
+> seed are covered in `OptimumCore/ClientOnboardingTests`, `ClientPackagePriceTests` and
+> `ReferenceDataAdminTests`). The migration is `Stage1ClientOnboarding`.
 
 ## The ladder
 

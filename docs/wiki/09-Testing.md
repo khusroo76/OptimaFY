@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 425 tests, all green
+dotnet test tests/OptimaFY.Tests          # 489 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -29,15 +29,18 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Registration | `Workflows/WorkflowRegistrationTests`, `Messaging/MessageBusRegistrationTests` | Elsa on/off descriptors; in-process bus selection and its startup notice |
 | Identity bootstrap | `OptimumCore/AccessBootstrapTests` | One administrator for an empty roster, nothing when the roster is populated, `Enabled=false` respected |
 | Role catalogue | `OptimumCore/RoleCatalogTests` | Seeded roles and permissions, admin holds every grant, admin bundle immutable, unknown permission rejected, widened bundle reaches the token |
-| Organisation hierarchy | `OptimumCore/OrgUnitHierarchyTests` | One root, levels derived from the parent, level five is a leaf, unique codes, active-parent rule, subtree re-pathing on a move, cycle and cross-level moves refused |
-| Organisation lifecycle | `OptimumCore/OrgUnitLifecycleTests` | Deactivation blocked by active children/members, reactivation needs an active parent, leader must be a member, member and child counts |
+| Organisation hierarchy | `OptimumCore/OrgUnitHierarchyTests` | One root, levels derived from the parent, `Team` is a leaf, unique codes, active-parent rule, subtree re-pathing on a move, cycle and cross-level moves refused, a staff seat only in `Unit`/`Team` (`org_unit_not_seat`) |
+| Organisation lifecycle | `OptimumCore/OrgUnitLifecycleTests` | Deactivation blocked by active children/members (seats **and** team memberships), reactivation needs an active parent, leader must be a member, member and child counts |
+| Office calendar | `OptimumCore/OrgCalendarTests` | A `Unit` requires the calendar and other levels refuse it, country must exist and be active, day-range shorthand (`sun-thu`, `all`) normalises to the canonical list, a window that ends before it starts is refused, the UTC pair is derived and wraps past midnight |
+| Seeded structure | `OptimumCore/OrgStructureSeederTests` | Three departments, three offices with their real weeks and offsets, four teams per Operations office, insert-only (a rename and a hand-edited calendar survive a second run), a missing country is skipped rather than fatal |
+| Teams | `OptimumCore/TeamMembershipTests` | Replace-all set semantics, the four hierarchy roles and nothing else, one primary, a team must sit inside the member's own office, no self-report and no cycle, a deactivated account cannot be seated, a team with members cannot be deactivated, the roster orders manager → team lead → senior → agent, and a hierarchy role never becomes an `AgentRole` |
 | Roster | `OptimumCore/UserAdminTests` | `UserRoles` rows beside `RolesCsv`, machine roles refused, paging/search/role/unit filters, duplicate email conflict, leader deactivation blocked, membership audit |
 | Caseload | `OptimumCore/CaseloadTrackerTests` | Assignment opens, reassignment moves, finalisation closes, unknown agent ids ignored, full recount repairs counters |
 | Permission claims | `OptimumCore/TokenPermissionTests` | Admin token carries every permission, a validation agent only its bundle, a widened bundle reaches the next token |
 | Password sign-in | `OptimumCore/PasswordSignInTests` | Wrong password and unknown identifier answer the same code, lockout after five failures and its window, a deactivated user, rehash of a stale hash, the legacy route closed by default |
 | One-time codes | `OptimumCore/OtpChallengeTests` | Code is never stored in clear, single use, expiry, the attempt cap, re-issue supersedes the previous challenge, unknown id indistinguishable from a wrong code |
 | `isDev` gating | `OptimumCore/DevOtpSignInTests` | Flag off ⇒ 403 `dev_otp_not_enabled`, flag on ⇒ a real challenge, `otp` absent on an ordinary sign-in, `verify-otp` redeems once, a `Pro` body answers 501 before the flag is consulted |
-| v1 roster | `OptimumCore/V1UserDirectoryTests` | Paging/search/sort, the joined projection (`orgUnitPath`, `leaderAgentId`, `passwordSet`, `firstLoginRequired`), create-only conflicts, self-deactivation and last-admin guards |
+| v1 roster | `OptimumCore/V1UserDirectoryTests` | Paging/search/sort, the joined projection (`orgUnitPath`, the resolved `seat` with its department, `teams[]`, `leaderAgentId`, `passwordSet`, `firstLoginRequired`), create-only conflicts, self-deactivation and last-admin guards |
 | Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
 | Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |
 | Check adoption and data | `OptimumCore/ClientCheckTests` | Adopt binds v1, duplicate check code conflicts (case-insensitive), valid data normalises (trim, invariant number), missing/invalid/unknown fields reported per field, an unadopted check answers `check_not_configured_for_client`, a new version flips `updateAvailable` and changes what validates, retire removes it and writes history |
