@@ -73,6 +73,18 @@ public static class NotificationEndpoints
                 CancellationToken cancellationToken) =>
                 service.RetryAsync(notificationId, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.ValidationAgent);
+
+        // Machine-to-machine: the applicant portal reads one recipient's notification history.
+        endpoints.MapGet("/internal/notifications/by-recipient", async (
+                string? recipient,
+                NotificationService service,
+                CancellationToken cancellationToken) =>
+                string.IsNullOrWhiteSpace(recipient)
+                    ? Results.BadRequest()
+                    : Results.Ok(await service.ListForRecipientAsync(recipient, 100, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("InternalListNotificationsByRecipient");
     }
 
     private static void MapTemplates(IEndpointRouteBuilder endpoints)

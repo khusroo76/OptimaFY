@@ -15,6 +15,9 @@ namespace OptimaFY.OptimumCore.Endpoints.V1;
 /// <summary>Submitted check data: a flat map of field code to JSON value.</summary>
 public sealed record SubmitCheckDataRequest(Dictionary<string, JsonElement>? Data);
 
+/// <summary>The client's payment mode: <c>B2B</c> (default) or <c>B2C</c>.</summary>
+public sealed record SetClientPaymentTypeRequest(string? PaymentType);
+
 /// <summary>
 /// The client master, its configuration and the key account manager lookup - the module the SPA's
 /// "Clients" section is built on.
@@ -122,6 +125,17 @@ public static class V1ClientEndpoints
                     error => V1Response.Fail(error)))
             .RequirePermission(Permissions.ClientsWrite)
             .WithName("V1SetClientCountry");
+
+        clients.MapPut("/{clientId:guid}/payment-type", async (
+                Guid clientId,
+                SetClientPaymentTypeRequest request,
+                ClientAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.SetPaymentTypeAsync(clientId, request.PaymentType, cancellationToken)).Match(
+                    client => V1Response.Ok(client, "Client payment type set."),
+                    error => V1Response.Fail(error, "paymentType")))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1SetClientPaymentType");
 
         clients.MapPut("/{clientId:guid}/key-account-manager", async (
                 Guid clientId,

@@ -170,12 +170,19 @@ public sealed class ApplicantProfiles
                 .ToArray()
             : [];
 
+        var client = string.IsNullOrWhiteSpace(applicant.CustomerId)
+            ? null
+            : await _db.Clients.AsNoTracking().FirstOrDefaultAsync(
+                row => row.ClientCodeNormalized == Client.Normalize(applicant.CustomerId!),
+                cancellationToken);
+
         return new ApplicantDashboardResponse(
             ApplicantProfileResponse.From(applicant),
             summaries.Any(item => item.IsOpen),
             cases.IsFailure,
             summaries,
-            documents);
+            documents,
+            client?.PaymentType ?? PaymentTypes.B2B);
     }
 
     private Dictionary<string, string[]> Validate(ApplicantProfileUpdateRequest request)

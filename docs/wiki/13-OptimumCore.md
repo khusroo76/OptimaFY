@@ -593,6 +593,33 @@ OptimumCore owns the applicant's own account: `Applicants` grew from an IMS proj
 `MrzText`, `IsActive`), and a new `ApplicantDocuments` table stores the uploaded bytes (`varbinary(max)`, ≤5 MB)
 with their SHA-256 — CaseEngine is metadata-only by design, so the bytes need a home of their own.
 
+**Case creation portal.** The same applicant vertical also owns the journey from a published package to a case:
+
+- `ApplicantPackageCatalog` — published packages and frozen check schemas for the applicant's own client.
+- `ApplicantCaseDocuments` — per-check document bytes keyed by applicant + application number + check
+  reference, with OCR via `IDocumentOcrEngine` (`StubDocumentOcrEngine` by default; `HttpDocumentOcrEngine`
+  when `Ocr:Provider=Http`). Detected types are checked against the definition's `ocrExtract.documentTypes`
+  (`CheckOcrHints`, MRZ-capable defaults) and flagged when they differ.
+- `ApplicantDrafts` — auto-save (`DRF-MMYYYY-{SHORT}-NNNNNN` from `ApplicantDraftCounters`), resume,
+  validation against the frozen schema, acknowledgment, LOA HTML, signature (JPEG or typed name) and a
+  dependency-free signed LOA PDF (`SimpleLoaPdfRenderer`, `%PDF-1.4`).
+- `ApplicantPayments` — validates and records a frontend-completed payment for `B2C` clients against the
+  resolved quote (unique reference, 7-day capture window, no gateway call); `B2B` clients skip payment. The
+  client's `PaymentType` (default `B2B`) is configurable through `PUT /api/v1/core/clients/{id}/payment-type`.
+- `ApplicantCaseSubmission` — assembles the validated, signed draft into CaseEngine's internal intake
+  (`POST /internal/cases/intake`), attaches documents/payment to the created case reference, marks the draft
+  submitted, and rejects the payment row if CaseEngine refuses so the same reference can be retried.
+- `ApplicantCaseService` — case view, insufficiency document upload, notification history (delivery mapped
+  `Sent → Delivered`, `Failed/Abandoned → Failed`) and the ALCOA+ activity log.
+- `ApplicantActivities` — append-only `ApplicantActivities` rows (actor, server UTC timestamp, correlation id,
+  per-applicant sequence, previous hash + SHA-256 hash chain).
+- `ApplicantDraftReminders` — options + hosted sweep that emails `case.draft-reminder` with a deep link.
+
+New tables (migration `AddApplicantCasePortal`): `ApplicantDrafts`, `ApplicantCaseDocuments`,
+`ApplicantPayments`, `ApplicantActivities`, `ApplicantDraftCounters`, plus `CoreClients.PaymentType`.
+CaseEngine migration `AddCaseReferenceCounter` adds the year-scoped reference counter behind
+`MMYYYY-{SHORT}-{000001}`.
+
 | Route group | Service (`Application/Applicants`) | What it owns |
 |---|---|---|
 | `/clients`, `/identity-document-types` | `ApplicantDirectory` | The pickers: active `Published` clients and the seeded `identity-document-types` set |

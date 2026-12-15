@@ -343,6 +343,19 @@ Two earlier gaps closed on the way: `UserAuditEntry.Summary` is clamped to the 1
 entity (G12), and `UserAuditLog.RecordFor` finally has call sites — every applicant flow writes its audit row
 with the applicant as the actor.
 
+## 17. Closed: applicant case creation and case access shipped
+
+The applicant portal now covers package/check discovery, per-check document upload with server-side OCR
+(`IDocumentOcrEngine`; deterministic stub + configurable HTTP provider), draft auto-save and reminders,
+validation → acknowledgment → LOA HTML → signature → signed LOA PDF (`SimpleLoaPdfRenderer`), payment
+capture/validation for `B2C` clients (`PaymentType` per client, default `B2B`), case creation through
+CaseEngine's internal intake (`MMYYYY-{SHORT}-{000001}` references from a yearly counter), case view,
+insufficiency document upload, notification history with mapped delivery states, and the append-only ALCOA+
+activity log (`ApplicantActivities`, hash-chained). The API surface for checks now lives under `/api/checks`
+with `/api/spokes/**` kept as deprecated aliases. Remaining gaps: a live OCR provider integration test, a
+real payment-gateway receipt check, and a background job host for the draft reminder sweep in environments
+where the OptimumCore process is not long-lived.
+
 ## Priority order
 
 The order that matters is the phased roadmap in

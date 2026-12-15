@@ -80,7 +80,7 @@ public sealed partial class CaseService
         var now = _clock.UtcNow;
 
         var file = CaseFile.Submit(
-            await NextReferenceNumberAsync(now, cancellationToken),
+            await NextReferenceNumberAsync(now, request.CustomerId?.Trim(), cancellationToken),
             request.ApplicantId.Trim(),
             request.ApplicantName.Trim(),
             request.ApplicantEmail.Trim(),

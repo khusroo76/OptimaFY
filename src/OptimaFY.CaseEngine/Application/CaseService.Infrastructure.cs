@@ -11,22 +11,55 @@ namespace OptimaFY.CaseEngine.Application;
 /// <summary>Persistence, reference numbering and workflow side effects for <see cref="CaseService"/>.</summary>
 public sealed partial class CaseService
 {
-    /// <summary>FY-yyMMdd-00001: readable for agents, stable for the applicant's emails.</summary>
-    private async Task<string> NextReferenceNumberAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>
+    /// MMYYYY-{SHORT}-000001: the month and year, the customer's short name (<c>Client.ClientCode</c>, or
+    /// <c>GEN</c> when a case carries no customer) and the year-scoped sequence. The counter resets on
+    /// 1 January; a lost concurrency race is retried against the fresh row rather than handing out a
+    /// duplicate reference.
+    /// </summary>
+    private async Task<string> NextReferenceNumberAsync(
+        DateTimeOffset now,
+        string? customerCode,
+        CancellationToken cancellationToken)
     {
-        var prefix = $"FY-{now:yyMMdd}-";
+        var shortName = string.IsNullOrWhiteSpace(customerCode)
+            ? "GEN"
+            : customerCode.Trim().ToUpperInvariant();
 
-        var lastReference = await _db.Cases
-            .Where(file => file.ReferenceNumber.StartsWith(prefix))
-            .OrderByDescending(file => file.ReferenceNumber)
-            .Select(file => file.ReferenceNumber)
-            .FirstOrDefaultAsync(cancellationToken);
+        var prefix = $"{now:MMyyyy}-{shortName}-";
 
-        var next = lastReference is null
-            ? 1
-            : int.TryParse(lastReference[prefix.Length..], out var parsed) ? parsed + 1 : 1;
+        const int maxAttempts = 5;
 
-        return prefix + next.ToString("D5");
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var counter = await _db.CaseReferenceCounters
+                    .FirstOrDefaultAsync(row => row.Year == now.Year, cancellationToken);
+
+                if (counter is null)
+                {
+                    counter = CaseReferenceCounter.Open(now.Year, now);
+                    counter.Advance(now);
+                    _db.CaseReferenceCounters.Add(counter);
+                }
+                else
+                {
+                    counter.Advance(now);
+                }
+
+                await _db.SaveChangesAsync(cancellationToken);
+
+                return prefix + counter.LastNumber.ToString("D6");
+            }
+            catch (Exception exception) when (
+                attempt < maxAttempts && exception is DbUpdateException or DbUpdateConcurrencyException)
+            {
+                // Another request took the same number: drop the tracked copy and read the fresh row.
+                _db.ChangeTracker.Clear();
+                await Task.Delay(20 * attempt, cancellationToken);
+            }
+        }
     }
 
     /// <summary>Writes the aggregate and its outbox events in one transaction.</summary>

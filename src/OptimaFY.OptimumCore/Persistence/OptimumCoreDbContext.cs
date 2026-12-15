@@ -22,6 +22,17 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<ApplicantDocument> ApplicantDocuments => Set<ApplicantDocument>();
 
+    // Applicant case-creation portal: drafts, per-check document bytes + OCR, payments, activity log.
+    public DbSet<ApplicantDraft> ApplicantDrafts => Set<ApplicantDraft>();
+
+    public DbSet<ApplicantCaseDocument> ApplicantCaseDocuments => Set<ApplicantCaseDocument>();
+
+    public DbSet<ApplicantPayment> ApplicantPayments => Set<ApplicantPayment>();
+
+    public DbSet<ApplicantActivity> ApplicantActivities => Set<ApplicantActivity>();
+
+    public DbSet<ApplicantDraftCounter> ApplicantDraftCounters => Set<ApplicantDraftCounter>();
+
     public DbSet<Role> Roles => Set<Role>();
 
     public DbSet<Permission> Permissions => Set<Permission>();
@@ -171,6 +182,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        ConfigureApplicantCasePortal(modelBuilder);
         ConfigureAccess(modelBuilder);
         ConfigureOrganisation(modelBuilder);
         ConfigureCredentials(modelBuilder);
@@ -451,6 +463,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(client => client.ClientAddressEn).HasMaxLength(400).IsRequired();
             entity.Property(client => client.ClientAddressAr).HasMaxLength(400);
             entity.Property(client => client.CountryCode).HasMaxLength(2);
+            entity.Property(client => client.PaymentType).HasMaxLength(3).HasDefaultValue(PaymentTypes.B2B);
 
             // The country as it read when the client was placed in it. A snapshot, not a foreign key: the master
             // row may be renamed or retired, and the client's address block must not follow it.
@@ -941,6 +954,114 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
                 .WithMany()
                 .HasForeignKey(version => version.ClientCheckDefinitionId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// The applicant case-creation portal: drafts (and their year-scoped counter), the per-check document
+    /// bytes with their OCR answer, payment records and the append-only activity log.
+    /// </summary>
+    private static void ConfigureApplicantCasePortal(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ApplicantDraft>(entity =>
+        {
+            entity.ToTable("ApplicantDrafts");
+            entity.HasKey(draft => draft.Id);
+            entity.Property(draft => draft.DraftNumber).HasMaxLength(40).IsRequired();
+            entity.Property(draft => draft.CustomerId).HasMaxLength(10).IsRequired();
+            entity.Property(draft => draft.PackageCode).HasMaxLength(50).IsRequired();
+            entity.Property(draft => draft.CaseReference).HasMaxLength(32);
+            entity.Property(draft => draft.SignerName).HasMaxLength(200);
+            entity.Property(draft => draft.SignatureContentType).HasMaxLength(50);
+            entity.Property(draft => draft.LoaPdfSha256).HasMaxLength(64);
+            entity.Property(draft => draft.Status).HasConversion<byte>();
+            entity.Property(draft => draft.RowVersion).IsRowVersion();
+            entity.HasIndex(draft => draft.DraftNumber).IsUnique();
+            entity.HasIndex(draft => new { draft.ApplicantId, draft.Status, draft.UpdatedAt });
+            entity.HasOne<Applicant>()
+                .WithMany()
+                .HasForeignKey(draft => draft.ApplicantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ApplicantCaseDocument>(entity =>
+        {
+            entity.ToTable("ApplicantCaseDocuments");
+            entity.HasKey(document => document.Id);
+            entity.Property(document => document.ApplicationNumber).HasMaxLength(40).IsRequired();
+            entity.Property(document => document.CheckReference).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.CheckCode).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.FileName).HasMaxLength(200).IsRequired();
+            entity.Property(document => document.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(document => document.Sha256).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.Content).HasColumnType("varbinary(max)").IsRequired();
+            entity.Property(document => document.Purpose).HasConversion<byte>();
+            entity.Property(document => document.DetectedDocumentType).HasMaxLength(50);
+            entity.Property(document => document.ExpectedDocumentType).HasMaxLength(50);
+            entity.Property(document => document.CaseReference).HasMaxLength(32);
+            entity.Property(document => document.RowVersion).IsRowVersion();
+            entity.HasIndex(document => new { document.ApplicantId, document.ApplicationNumber, document.CheckReference });
+            entity.HasIndex(document => new { document.ApplicantId, document.CheckCode });
+            entity.HasOne<Applicant>()
+                .WithMany()
+                .HasForeignKey(document => document.ApplicantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ApplicantPayment>(entity =>
+        {
+            entity.ToTable("ApplicantPayments");
+            entity.HasKey(payment => payment.Id);
+            entity.Property(payment => payment.CustomerId).HasMaxLength(10).IsRequired();
+            entity.Property(payment => payment.DraftNumber).HasMaxLength(40).IsRequired();
+            entity.Property(payment => payment.CaseReference).HasMaxLength(32);
+            entity.Property(payment => payment.PaymentType).HasMaxLength(3).IsRequired();
+            entity.Property(payment => payment.PaymentReference).HasMaxLength(120).IsRequired();
+            entity.Property(payment => payment.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(payment => payment.PackageCode).HasMaxLength(50);
+            entity.Property(payment => payment.Amount).HasPrecision(18, 2);
+            entity.Property(payment => payment.PackageCost).HasPrecision(18, 2);
+            entity.Property(payment => payment.Total).HasPrecision(18, 2);
+            entity.Property(payment => payment.Status).HasConversion<byte>();
+            entity.Property(payment => payment.Actor).HasMaxLength(100).IsRequired();
+            entity.Property(payment => payment.CorrelationId).HasMaxLength(100);
+            entity.Property(payment => payment.RejectionReason).HasMaxLength(1000);
+            entity.Property(payment => payment.RowVersion).IsRowVersion();
+            entity.HasIndex(payment => payment.PaymentReference).IsUnique();
+            entity.HasIndex(payment => new { payment.ApplicantId, payment.Status });
+            entity.HasOne<Applicant>()
+                .WithMany()
+                .HasForeignKey(payment => payment.ApplicantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ApplicantActivity>(entity =>
+        {
+            entity.ToTable("ApplicantActivities");
+            entity.HasKey(activity => activity.Id);
+            entity.Property(activity => activity.Action).HasMaxLength(100).IsRequired();
+            entity.Property(activity => activity.EntityType).HasMaxLength(64).IsRequired();
+            entity.Property(activity => activity.EntityId).HasMaxLength(100).IsRequired();
+            entity.Property(activity => activity.ApplicationNumber).HasMaxLength(40);
+            entity.Property(activity => activity.CaseReference).HasMaxLength(32);
+            entity.Property(activity => activity.Summary).HasMaxLength(1000).IsRequired();
+            entity.Property(activity => activity.Actor).HasMaxLength(100).IsRequired();
+            entity.Property(activity => activity.CorrelationId).HasMaxLength(100);
+            entity.Property(activity => activity.PreviousHash).HasMaxLength(64).IsRequired();
+            entity.Property(activity => activity.Hash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(activity => new { activity.ApplicantId, activity.Sequence }).IsUnique();
+            entity.HasOne<Applicant>()
+                .WithMany()
+                .HasForeignKey(activity => activity.ApplicantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ApplicantDraftCounter>(entity =>
+        {
+            entity.ToTable("ApplicantDraftCounters");
+            entity.HasKey(counter => counter.Year);
+            entity.Property(counter => counter.Year).ValueGeneratedNever();
+            entity.Property(counter => counter.RowVersion).IsRowVersion();
         });
     }
 }

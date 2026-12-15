@@ -99,7 +99,7 @@ public sealed partial class CaseService
         var now = _clock.UtcNow;
 
         var file = CaseFile.Submit(
-            await NextReferenceNumberAsync(now, cancellationToken),
+            await NextReferenceNumberAsync(now, resolution.ClientCode, cancellationToken),
             request.ApplicantId.Trim(),
             request.ApplicantName.Trim(),
             request.ApplicantEmail.Trim(),
@@ -423,6 +423,7 @@ public sealed partial class CaseService
                 {
                     ["referenceNumber"] = file.ReferenceNumber,
                     ["applicantName"] = file.ApplicantName,
+                    ["caseDate"] = file.SubmittedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     ["checks"] = checks,
                     ["packageCode"] = resolution.PackageCode ?? string.Empty,
                     ["quoteTotal"] = resolution.QuoteTotal.ToString(CultureInfo.InvariantCulture),

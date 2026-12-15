@@ -218,6 +218,28 @@ namespace OptimaFY.CaseEngine.Migrations
                     b.ToTable("Cases", (string)null);
                 });
 
+            modelBuilder.Entity("OptimaFY.CaseEngine.Cases.CaseReferenceCounter", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastNumber")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Year");
+
+                    b.ToTable("CaseReferenceCounters", (string)null);
+                });
+
             modelBuilder.Entity("OptimaFY.Core.Persistence.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")

@@ -103,4 +103,5 @@ public sealed record ApplicantDashboardResponse(
     bool HasCaseInProgress,
     bool CasesUnavailable,
     IReadOnlyList<ApplicantCaseSummary> Cases,
-    IReadOnlyList<ApplicantDocumentResponse> Documents);
+    IReadOnlyList<ApplicantDocumentResponse> Documents,
+    string PaymentType = Domain.PaymentTypes.B2B);

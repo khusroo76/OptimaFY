@@ -67,8 +67,8 @@ public static class NotificationTemplateCatalog
             """
             Dear {{applicantName}},
 
-            We have received case {{referenceNumber}} under package {{packageCode}} and started the
-            following checks: {{checks}}.
+            We have received case {{referenceNumber}} under package {{packageCode}} on {{caseDate}} and
+            started the following checks: {{checks}}.
 
             The quoted total for this case is {{quoteTotal}} {{currency}}. We will contact you if we need
             anything further, and you can follow the progress of your case in the IMS portal.
@@ -300,6 +300,33 @@ public static class NotificationTemplateCatalog
 
             If this was not you, reset your password immediately and contact your client administrator.
             """),
+
+        // applicant portal: a draft was left untouched and the applicant has not finished it yet
+        new("case.draft-reminder", NotificationChannel.Email,
+            "OptimaFY: finish your application {{draftNumber}}",
+            """
+            Dear {{applicantName}},
+
+            Your application {{draftNumber}} for package {{packageCode}} is still waiting to be finished.
+
+            Pick up where you left off: {{resumeUrl}}
+
+            If you no longer need this application, you can ignore this message.
+            """),
+
+        // applicant portal: an applicant attached a document to an open insufficiency
+        new("case.insufficiency-document-uploaded", NotificationChannel.Email,
+            "OptimaFY: document received for case {{referenceNumber}}",
+            """
+            Dear {{applicantName}},
+
+            We have received the document you uploaded for case {{referenceNumber}} (check {{checkCode}}).
+            Our validation team will review it and contact you if anything else is needed.
+            """),
+
+        new("case.insufficiency-document-uploaded", NotificationChannel.Sms,
+            null,
+            "OptimaFY: document received for case {{referenceNumber}} ({{checkCode}})."),
     ];
 
     /// <summary>

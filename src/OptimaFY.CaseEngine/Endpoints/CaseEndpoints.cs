@@ -121,6 +121,45 @@ public static class CaseEndpoints
             .WithTags("Applicant")
             .WithName("ListApplicantCases");
 
+        // Machine-to-machine intake: OptimumCore submits a validated, signed applicant application on the
+        // applicant's behalf. Same service, same refusals, no applicant token needed on the wire.
+        endpoints.MapPost("/internal/cases/intake", async (
+                IntakeCaseRequest request,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.IntakeAsync(request, cancellationToken);
+
+                return result.IsSuccess
+                    ? Results.Json(result.Value, statusCode: StatusCodes.Status201Created)
+                    : result.Error!.ToApiResult();
+            })
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("InternalIntakeCase");
+
+        // Machine-to-machine case view: the applicant portal asks for one case by reference and the
+        // applicant it must belong to. Another applicant's reference answers 404, never 403.
+        endpoints.MapGet("/internal/cases/by-applicant/{applicantId}/by-reference/{referenceNumber}", async (
+                string applicantId,
+                string referenceNumber,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetByReferenceAsync(referenceNumber, cancellationToken);
+
+                return result.IsSuccess
+                       && string.Equals(result.Value.ApplicantId, applicantId, StringComparison.Ordinal)
+                    ? Results.Ok(result.Value)
+                    : Results.Problem(
+                        detail: $"Case '{referenceNumber}' does not exist.",
+                        statusCode: StatusCodes.Status404NotFound,
+                        extensions: new Dictionary<string, object?> { ["code"] = ErrorCodes.NotFound });
+            })
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("InternalGetApplicantCase");
+
         return endpoints;
     }
 

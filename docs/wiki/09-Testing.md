@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 592 tests, all green
+dotnet test tests/OptimaFY.Tests          # 606 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -15,7 +15,9 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | State machine | `StateMachine/CaseStateMachineTests` | Every legal transition; actor, reason and owner refusals; terminal stages accept nothing |
 | Aggregation | `StateMachine/CaseAggregationTests`, `Cases/CaseFileAggregationTests` | Any negative spoke ⇒ negative report; `NotRequired` handling; aggregation refused while a check is open |
 | Lifecycle | `Cases/CaseFileLifecycleTests` | Stage/status pairings, insufficiency loop, correction rejection keeps the remaining window |
-| Application service | `Cases/CaseServiceTests` | Submit, auto-assign, outbox rows, spoke activation (3 checks + 3 commands), aggregation, `ChecksNotTerminal`, `NotFound`, per-day reference sequencing, **pinning** (the configuration at activation, only the adopted checks dispatched, a newer version cannot move a running case, `client_not_ready` / `client_inactive` / `dependency_unavailable` refusals, the unpinned defaults), in-flight counting, and the deactivation cascade |
+| Application service | `Cases/CaseServiceTests` | Submit, auto-assign, outbox rows, spoke activation (3 checks + 3 commands), aggregation, `ChecksNotTerminal`, `NotFound`, per-year reference sequencing with the customer short name and the 1-January reset, **pinning** (the configuration at activation, only the adopted checks dispatched, a newer version cannot move a running case, `client_not_ready` / `client_inactive` / `dependency_unavailable` refusals, the unpinned defaults), in-flight counting, and the deactivation cascade |
+| Applicant case creation | `OptimumCore/ApplicantPortalDiscoveryTests`, `ApplicantDraftLifecycleTests`, `ApplicantCaseSubmissionTests`, `ApplicantPaymentRetryTests`, `ApplicantCaseViewTests`, `ApplicantReminderAndPaymentTypeTests`, `ApplicantActivityLogTests` | Package/field discovery scoped to the applicant's client; upload stores bytes + SHA-256 and the deterministic OCR stub detects an MRZ passport; metadata list vs base64 fetch and cross-applicant isolation; draft numbering `DRF-MMYYYY-ACME-NNNNNN` and resume; validation → acknowledgment → LOA HTML → typed-name signature → `%PDF-1.4` signed LOA; B2B submission without payment; B2C payment validation (missing/amount/paidAt), recorded against the case; refused case rejects the payment and the same reference retries; reuse after success is `409 conflict`; case view with insufficiency upload; notification delivery mapping (`Sent → Delivered`, `Failed/Abandoned → Failed`); reminder deep link + reset on save; `paymentType` default/configurable on the dashboard; ALCOA+ activity log chain verification |
+| Checks API surface | `Messaging/ChecksRouteSurfaceTests` | The canonical `/api/checks` routes are mapped and every `/api/spokes` alias (including legacy `/{spoke}` routes) remains |
 | Insufficiency plan | `Domain/InsufficiencyPlanTests` | Attempt schedule, follow-up numbering, escalation to unsuccessful |
 | Passport MRZ parser | `Domain/PassportMrzTests` | OCR noise (lower case, spaces inside the zone) normalised away, a welded one-line zone chunked at its own length, text without a zone is `mrz_unreadable`, a non-passport first line is `mrz_invalid`, a tampered document-number or date check digit is `mrz_invalid` **naming the field**, an impossible calendar date is refused, an expired document says so against a given day, and a zone built with the check-digit helper reads expiry + sex |
 | Insufficiency clock | `Insufficiencies/InsufficiencyClockTests` | Working-day elapsed/remaining, weekend does not consume time, band per customer thresholds, pause on corrections + resume, expiry, next-attempt scheduling, once-only due notices |

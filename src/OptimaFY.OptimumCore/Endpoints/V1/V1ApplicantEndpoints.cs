@@ -144,6 +144,10 @@ public static class V1ApplicantEndpoints
             .RequireAuthorization(Policies.Applicant)
             .WithName("V1ApplicantDashboard");
 
+        endpoints.MapV1ApplicantPortalEndpoints();
+        endpoints.MapV1ApplicantDraftEndpoints();
+        endpoints.MapV1ApplicantCaseEndpoints();
+
         return endpoints;
     }
 

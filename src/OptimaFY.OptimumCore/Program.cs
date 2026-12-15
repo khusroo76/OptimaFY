@@ -97,6 +97,48 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.Applicant
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantPasswords>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantAuthentication>();
 
+// Applicant case creation: package discovery, per-check documents with OCR, drafts, payment, submission,
+// case view, activity log and the draft reminder sweep.
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Applicants.OcrOptions>()
+    .Bind(builder.Configuration.GetSection(OptimaFY.OptimumCore.Application.Applicants.OcrOptions.SectionName));
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Applicants.PaymentOptions>()
+    .Bind(builder.Configuration.GetSection(OptimaFY.OptimumCore.Application.Applicants.PaymentOptions.SectionName));
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Applicants.ApplicantDraftReminderOptions>()
+    .Bind(builder.Configuration.GetSection(OptimaFY.OptimumCore.Application.Applicants.ApplicantDraftReminderOptions.SectionName));
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Applicants.NotificationEngineOptions>()
+    .Bind(builder.Configuration.GetSection(OptimaFY.OptimumCore.Application.Applicants.NotificationEngineOptions.SectionName));
+
+if (string.Equals(builder.Configuration["Ocr:Provider"], "Http", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<
+        OptimaFY.OptimumCore.Application.Applicants.IDocumentOcrEngine,
+        OptimaFY.OptimumCore.Application.Applicants.HttpDocumentOcrEngine>();
+}
+else
+{
+    builder.Services.AddScoped<
+        OptimaFY.OptimumCore.Application.Applicants.IDocumentOcrEngine,
+        OptimaFY.OptimumCore.Application.Applicants.StubDocumentOcrEngine>();
+}
+
+builder.Services.AddSingleton<
+    OptimaFY.OptimumCore.Application.Applicants.ILoaPdfRenderer,
+    OptimaFY.OptimumCore.Application.Applicants.SimpleLoaPdfRenderer>();
+builder.Services.AddHttpClient<
+        OptimaFY.OptimumCore.Application.Applicants.IApplicantNotificationGateway,
+        OptimaFY.OptimumCore.Application.Applicants.NotificationEngineApplicantNotifications>(
+    client => client.Timeout = TimeSpan.FromSeconds(5));
+
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantActivities>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantPackageCatalog>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantCaseDocuments>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantDrafts>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantPayments>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantCaseSubmission>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantCaseService>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantDraftReminderJob>();
+builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Applicants.ApplicantDraftReminderHostedService>();
+
 builder.Services.AddHostedService<AccessBootstrap>();
 
 // The country and currency masters ship with the platform: seeded idempotently so a fresh database can

@@ -30,13 +30,16 @@ interface the request shape, the success payload and every failure path.
 | POST | `/api/cases/` | Applicant | Submit a case |
 | POST | `/api/cases/intake` | Applicant | 1..N intake: base64 documents, validated, pinned and dispatched |
 | GET | `/api/cases/{caseId}` | BusinessUser | Read one case with its checks |
-| GET | `/api/cases/by-reference/{reference}` | BusinessUser | Read by `FY-YYMMDD-NNNNN` |
+| GET | `/api/cases/by-reference/{reference}` | BusinessUser | Read by `MMYYYY-{SHORT}-NNNNNN` (customer short name = `Client.ClientCode`, or `GEN`; sequence resets on 1 January) |
 | GET | `/api/cases/` | ValidationAgent | Paged list (`stage`, `ownerAgentId`, `applicantId`, `open`, `page`, `pageSize`) |
 | POST | `/api/cases/{caseId}/assign` | ValidationAgent | Assign or reassign an owner |
 | POST | `/api/cases/{caseId}/activate` | ValidationAgent | Shortcut for the `Activate` transition |
 | POST | `/api/cases/{caseId}/transitions/{trigger}` | BusinessUser | Any legal transition |
 | POST | `/internal/cases/{caseId}/checks/{checkCode}/result` | InternalService | A check reports a terminal result |
 | POST | `/internal/cases/{caseId}/spokes/{spoke}/result` | InternalService | Legacy alias: `spoke` is mapped onto its check code |
+| POST | `/internal/cases/intake` | InternalService | Same pipeline as `/api/cases/intake`, called by OptimumCore on the applicant's behalf |
+| GET | `/internal/cases/by-applicant/{applicantId}/by-reference/{referenceNumber}` | InternalService | One case of one applicant; another applicant's reference answers 404 |
+| GET | `/internal/cases/by-applicant/{applicantId}` | InternalService | The applicant's case list for the dashboard and profile lock |
 
 ```bash
 curl -X POST http://localhost:5081/api/cases/ \
@@ -88,17 +91,22 @@ The pipeline is **resolve → validate → create → pin → dispatch**:
 A refusal writes nothing: every failure above is answered before the case row exists. The acknowledgement to
 the applicant is a `notification.requested` in the same outbox transaction (`case.intake-received`).
 
-## SpokeEngine — `:5082`
+## Checks (`SpokeEngine` host) — `:5082`
+
+The host keeps its project name (`OptimaFY.SpokeEngine`), its classes and its error codes, while the API
+surface speaks **checks**: the canonical prefix is `/api/checks`. The old `/api/spokes/**` paths and the
+`/{spoke}` legacy routes remain as deprecated aliases with identical handlers.
 
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
-| GET | `/api/spokes/case/{caseId}` | BusinessUser | Every check of a case (1..N) |
-| POST | `/api/spokes/{caseId}/checks/{checkCode}/mlr-gap` | ValidationAgent | Record an MRL gap reason |
-| POST | `/api/spokes/{caseId}/checks/{checkCode}/mlr-met` | ValidationAgent | Record that the MRL was met |
-| POST | `/api/spokes/{caseId}/checks/{checkCode}/corrections` | ValidationAgent | Attach corrections |
-| POST | `/api/spokes/{caseId}/checks/{checkCode}/verify` | InternalService | Mark verified |
-| POST | `/api/spokes/{caseId}/checks/{checkCode}/complete` | InternalService | Complete the check and report the result |
-| POST | `/api/spokes/{caseId}/{spoke}/…` | as above | Legacy aliases for the six routes above (`Education`/`Employment`/`Certification`) |
+| GET | `/api/checks/case/{caseId}` | BusinessUser | Every check of a case (1..N) |
+| POST | `/api/checks/{caseId}/checks/{checkCode}/mlr-gap` | ValidationAgent | Record an MRL gap reason |
+| POST | `/api/checks/{caseId}/checks/{checkCode}/mlr-met` | ValidationAgent | Record that the MRL was met |
+| POST | `/api/checks/{caseId}/checks/{checkCode}/corrections` | ValidationAgent | Attach corrections |
+| POST | `/api/checks/{caseId}/checks/{checkCode}/verify` | InternalService | Mark verified |
+| POST | `/api/checks/{caseId}/checks/{checkCode}/complete` | InternalService | Complete the check and report the result |
+| `/api/spokes/**` | as above | as above | Deprecated aliases: same six routes under the old prefix |
+| POST | `/api/spokes/{caseId}/{spoke}/…` | as above | Deprecated legacy aliases (`Education`/`Employment`/`Certification`) |
 
 ## InsuffEngine — `:5083`
 
@@ -444,6 +452,7 @@ Producers name the notification **type** and supply the token data; the engine o
 | POST | `/api/notifications/` | InternalService | Send: resolve template → render → persist → dispatch |
 | GET | `/api/notifications/{notificationId}` | BusinessUser | One message with its status and provider id |
 | GET | `/api/notifications/case/{caseId}` | BusinessUser | Notifications for a case |
+| GET | `/internal/notifications/by-recipient?recipient=` | InternalService | One recipient's notification history, newest first (the applicant portal's `/notifications` reads this) |
 | POST | `/api/notifications/{notificationId}/retry` | ValidationAgent | Retry a failed notification |
 | GET | `/api/notification-templates/` | BusinessUser | List templates (`?key=`, `?channel=`, `?includeInactive=`) |
 | GET | `/api/notification-templates/{templateId}` | BusinessUser | One template |
@@ -543,11 +552,13 @@ so there is no introspection round trip on the hot path.
 |---|---|---|---|
 | GET | `/gateway/routes` | Anonymous | Runtime route table (`name → path → cluster`) |
 
-Only nine path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/spokes/**` → `spoke-engine`,
-`/api/insufficiencies/**` and `/api/insufficiency-sla-profiles/**` → `insuff-engine`, `/api/sla/**` →
-`sla-engine`, `/api/notifications/**` → `notification-engine`, `/api/auth/**`, `/api/agents/**` and
-`/api/core/**` → `optimum-core`. `/api/notification-templates/**` and `/internal/cases/**` have **no**
-route, so they only work on the owning service's port (see the *Gateway* section of the contract detail below).
+Twelve path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/checks/**` and `/api/spokes/**` →
+`spoke-engine`, `/api/insufficiencies/**` and `/api/insufficiency-sla-profiles/**` → `insuff-engine`,
+`/api/sla/**` → `sla-engine`, `/api/notifications/**` → `notification-engine`, `/api/auth/**`,
+`/api/agents/**`, `/api/core/**` and `/api/v1/**` → `optimum-core` (plus `/api/applicant/**` → `case-engine`
+and the two `/api/v1/**`-style prefixes listed in the proxy-route table). `/api/notification-templates/**`
+and `/internal/**` have **no** route, so they only work on the owning service's port (see the *Gateway*
+section of the contract detail below).
 The gateway forwards headers untouched — including `Authorization` and `X-Internal-Api-Key` — and enforces
 no policy of its own, so authorisation stays with the owning service. `GET /gateway/routes` is generated
 from `ReverseProxy:Routes`, so it lists exactly the eight above.
@@ -800,9 +811,10 @@ the same family are two rows; `checkCode` is the identity (see
 [Packages and check intake](15-Packages-and-Check-Intake)). `PagedResult<T>` for the list route adds
 `totalPages` (`pageSize <= 0` → `0`); `page < 1` reads as `1` and a `pageSize` outside `1…200` reads as `25`.
 
-## SpokeEngine — `:5082` · every interface
+## Checks (`SpokeEngine` host) — `:5082` · every interface
 
-`SpokeCheckResponse` is the payload of every mutating route below:
+Canonical routes live under `/api/checks`; every `/api/spokes/...` path below is a deprecated alias with the
+same handler. `SpokeCheckResponse` is the payload of every mutating route below:
 
 ```json
 { "caseId": "…", "referenceNumber": "FY-260302-00001", "checkCode": "EDUCATION",
@@ -814,13 +826,13 @@ the same family are two rows; `checkCode` is the identity (see
 
 | Interface | Request | Success | Failures |
 |---|---|---|---|
-| `GET /api/spokes/case/{caseId}` · BusinessUser | — | 200 bare `SpokeCheckResponse[]` ordered by `family`, then `checkCode` — empty array for an unknown case, never a 404 | none |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/mlr-gap` · ValidationAgent | `{ "reason": "Bank statement unreadable" }` | 200 `SpokeCheckResponse` | `400 validation_failed` · `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/mlr-met` · ValidationAgent | — (send no body) | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/corrections` · ValidationAgent | — | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/verify` · InternalService | — | 200 `SpokeCheckResponse` carrying the gateway's result | `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/complete` · InternalService | `{ "result": "Positive" }` | 200 `SpokeCheckResponse` | `400 spoke_result_required` · `404` · `409 spoke_result_immutable` |
-| `POST /api/spokes/{caseId}/{spoke}/*` · as above | same body | same payload | legacy alias: `Education`/`Employment`/`Certification` resolve to their check codes |
+| `GET /api/checks/case/{caseId}` · BusinessUser | — | 200 bare `SpokeCheckResponse[]` ordered by `family`, then `checkCode` — empty array for an unknown case, never a 404 | none |
+| `POST /api/checks/{caseId}/checks/{checkCode}/mlr-gap` · ValidationAgent | `{ "reason": "Bank statement unreadable" }` | 200 `SpokeCheckResponse` | `400 validation_failed` · `404` · `409 spoke_result_immutable` |
+| `POST /api/checks/{caseId}/checks/{checkCode}/mlr-met` · ValidationAgent | — (send no body) | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/checks/{caseId}/checks/{checkCode}/corrections` · ValidationAgent | — | 200 `SpokeCheckResponse` | `404` · `409 spoke_result_immutable` |
+| `POST /api/checks/{caseId}/checks/{checkCode}/verify` · InternalService | — | 200 `SpokeCheckResponse` carrying the gateway's result | `404` · `409 spoke_result_immutable` |
+| `POST /api/checks/{caseId}/checks/{checkCode}/complete` · InternalService | `{ "result": "Positive" }` | 200 `SpokeCheckResponse` | `400 spoke_result_required` · `404` · `409 spoke_result_immutable` |
+| `POST /api/spokes/{caseId}/{spoke}/*` · as above | same body | same payload | deprecated legacy alias: `Education`/`Employment`/`Certification` resolve to their check codes |
 
 | Situation | Code · HTTP | Message |
 |---|---|---|
@@ -1381,6 +1393,61 @@ New error codes: `duplicate_applicant` (409), `applicant_not_found` (404), `appl
 `case_in_progress` (409), `mrz_unreadable` / `mrz_invalid` (400), `mrz_ocr_unavailable` (503),
 `identity_document_type_not_allowed` (400), `identity_document_not_found` (404).
 
+### v1 applicant case creation — `/api/v1/core/applicant`
+
+Every route below requires `policy.applicant` and is scoped to the token's `sub`; none takes an applicant id
+from the body. All answer the v1 envelope.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/packages` | Active packages the applicant's client has adopted, with required/optional members and prices |
+| GET | `/packages/{packageCode}` | One package with its checks' frozen field definitions (`fields[]`, `documentTypes[]`) |
+| POST | `/case-documents` | **201** upload a check document `{ applicationNumber, checkReference, checkCode, fileName, contentType, contentBase64 }`; stores the bytes, hashes them and runs OCR (detected type, flagged type, extracted fields, OCR flags) |
+| GET | `/case-documents` | Metadata list (`?applicationNumber=`) |
+| GET | `/case-documents/{documentId}` | One owned document **with** `contentBase64`; another applicant's id answers 404 |
+| POST | `/drafts` | Auto-save: creates (answers `DRF-MMYYYY-{SHORT}-NNNNNN`, **201**) when `draftNumber` is omitted, updates in place otherwise; a submitted draft is read-only (409) |
+| GET | `/drafts` | The applicant's drafts, newest first |
+| GET | `/drafts/{draftNumber}` | Full draft data `{ persona, identity, checks: [{ checkReference, checkCode, values, documentIds[] }] }` |
+| POST | `/drafts/{draftNumber}/validate` | Validates values against the frozen check schema and requires ≥1 document per check; returns `errors`, checks and the resolved quote |
+| GET | `/drafts/{draftNumber}/acknowledgment` | Only when valid: applicant, client, checks, quote, declaration text |
+| GET | `/drafts/{draftNumber}/loa` | Letter of Authorisation HTML (unsigned or signed) |
+| POST | `/drafts/{draftNumber}/signature` | `{ signerName, signatureImageBase64?, signatureImageContentType? }` (JPEG up to 1 MB or a typed name) → renders and stores the signed LOA PDF; answers its sha256 + base64 |
+| GET | `/drafts/{draftNumber}/loa.pdf` | The stored signed LOA PDF (`409 conflict` before signing) |
+| POST | `/cases` | Submit a validated, signed draft `{ draftNumber, subjectName?, payment? }` → **201** case created in CaseEngine (`032026-ACME-000001` style reference) |
+| GET | `/cases/{referenceNumber}` | Case view: status, checks, package/quote, payment summary, documents, insufficiency state |
+| POST | `/cases/{referenceNumber}/insufficiencies/{checkCode}/documents` | Attach an additional document to an open insufficiency (**409**/404 when none is open; `intake_check_unresolved` for an unknown check); queues `case.insufficiency-document-uploaded` |
+| GET | `/notifications` | Notification history; delivery states mapped `Sent → Delivered`, `Failed/Abandoned → Failed`, `Pending → Pending` |
+| GET | `/activity` | The applicant's ALCOA+ activity log page (`?page=&pageSize=`) with `chainValid` and per-row sequence/hash chain |
+
+**Payment.** For a `B2C` client the submit body must carry the details of a payment the frontend already
+completed: `{ paymentReference, paidAt, amount }` plus optional itemisation (`currency`, `packageCode`,
+`packageCost`, `additionalChecks[]`, `checkCount`, `total`). The backend validates it against the resolved
+quote (amount = package + selected optional checks, currency/package/cost/check count consistent), refuses a
+future or stale `paidAt` (7-day capture window), and stores one `ApplicantPayments` row per reference
+(`409 conflict` on reuse by an active record; a `Rejected` row from a refused case is retried with the same
+reference). For a `B2B` client payment is skipped and no row is written. Clients default to `B2B`; staff switch
+a client with `PUT /api/v1/core/clients/{clientId}/payment-type` (`{ "paymentType": "B2C" }`, permission
+`clients.write`). The dashboard (`GET /dashboard`) carries `paymentType`.
+
+**OCR.** Every case-document upload runs `IDocumentOcrEngine`: the shipped `StubDocumentOcrEngine` is
+deterministic and parses MRZ zone text with `PassportMrz` (detected type `PASSPORT`, extracted fields); setting
+`Ocr:Provider=Http` with `Ocr:Endpoint`/`Ocr:ApiKey` swaps in `HttpDocumentOcrEngine`. A detected type outside
+the check definition's expected `documentTypes` (an optional `ocrExtract` object in the frozen check body;
+defaults to `PASSPORT`, `NATIONAL_ID`, `RESIDENCE_PERMIT`) sets `documentTypeFlagged: true`.
+
+**Draft reminders.** `ApplicantDraftReminders` (`Enabled`, `IntervalMinutes`, `ReminderAfterHours`,
+`ReminderIntervalHours`, `MaxReminders`, `ResumeBaseUrl`) drives a hosted sweep: an untouched draft gets one
+`case.draft-reminder` email per interval (up to the maximum) with a deep link `{ResumeBaseUrl}/{draftNumber}`;
+the next auto-save resets the reminder window.
+
+**Activity log.** Every document upload, draft save/validation, acknowledgment, signature, payment,
+submission, insufficiency upload and reminder appends a row to `ApplicantActivities` with actor, server UTC
+timestamp, correlation id, per-applicant gap-free sequence, previous hash and hash. The log has no update or
+delete path; `GET /activity` recomputes the chain and reports `chainValid`.
+
+**Case references.** `MMYYYY-{SHORT}-{000001}` where `SHORT` is the customer's `Client.ClientCode` (or `GEN`),
+from a year-scoped counter that resets on 1 January.
+
 ### v1 client management
 
 The client master, its configuration and the two design catalogues. All of these answer the v1 envelope
@@ -1618,6 +1685,7 @@ against it stay valid for their full lifetime.
 | `* /api/cases/{**catch-all}` | the caller's own body | case-engine · `:5081` | forwarded |
 | `* /api/applicant/{**catch-all}` | the applicant's own bearer | case-engine · `:5081` | forwarded |
 | `* /api/spokes/{**catch-all}` | — | spoke-engine · `:5082` | forwarded |
+| `* /api/checks/{**catch-all}` | — | spoke-engine · `:5082` | forwarded (canonical alias of `/api/spokes/**`) |
 | `* /api/insufficiencies/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
 | `* /api/insufficiency-sla-profiles/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
 | `* /api/sla/{**catch-all}` | — | sla-engine · `:5084` | forwarded |
@@ -1627,7 +1695,7 @@ against it stay valid for their full lifetime.
 | `* /api/core/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 | `* /api/v1/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 
-Those eleven prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
+Those twelve prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
 the two can never drift. Two path families that **exist on the services but have no gateway route** are worth
 knowing when you integrate through `:5080`:
 

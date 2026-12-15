@@ -21,8 +21,21 @@ public static class SpokeEndpoints
 {
     public static IEndpointRouteBuilder MapSpokeEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/api/spokes").WithTags("Spoke checks");
+        // Canonical surface: the module speaks checks, so the routes do too.
+        var checks = endpoints.MapGroup("/api/checks").WithTags("Checks");
+        MapCheckRoutes(checks);
 
+        // Deprecated aliases: the pre-checks prefix with identical handlers, and the pre-check-code
+        // /{spoke} routes that map the three-value enum onto its check code.
+        var legacy = endpoints.MapGroup("/api/spokes").WithTags("Spoke checks");
+        MapCheckRoutes(legacy);
+        MapLegacySpokeRoutes(legacy);
+
+        return endpoints;
+    }
+
+    private static void MapCheckRoutes(RouteGroupBuilder group)
+    {
         group.MapGet("/case/{caseId:guid}", async (
                 Guid caseId,
                 SpokeCheckService service,
@@ -71,10 +84,6 @@ public static class SpokeEndpoints
                 CancellationToken cancellationToken) =>
                 service.CompleteAsync(caseId, checkCode, request.Result, cancellationToken).ToApiResultAsync())
             .RequireAuthorization(Policies.InternalService);
-
-        MapLegacySpokeRoutes(group);
-
-        return endpoints;
     }
 
     /// <summary>

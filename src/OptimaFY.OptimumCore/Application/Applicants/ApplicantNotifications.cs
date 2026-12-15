@@ -17,6 +17,8 @@ public sealed class ApplicantNotifications
     public const string OtpTemplate = "auth.otp";
     public const string TemporaryPasswordTemplate = "auth.temporary-password";
     public const string PasswordChangedTemplate = "auth.password-changed";
+    public const string DraftReminderTemplate = "case.draft-reminder";
+    public const string InsufficiencyDocumentTemplate = "case.insufficiency-document-uploaded";
 
     /// <summary>The email channel byte, matching <c>NotificationChannel.Email</c> in the notification engine.</summary>
     private const byte EmailChannel = 1;
@@ -61,6 +63,25 @@ public sealed class ApplicantNotifications
         {
             ["applicantName"] = applicant.FullName,
             ["changedAt"] = _clock.UtcNow.ToString("u", CultureInfo.InvariantCulture),
+        });
+
+    /// <summary>The draft reminder: the reference, the package and the deep link the applicant resumes from.</summary>
+    public void DraftReminder(Applicant applicant, string draftNumber, string packageCode, string resumeUrl) =>
+        Enqueue(applicant, DraftReminderTemplate, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["applicantName"] = applicant.FullName,
+            ["draftNumber"] = draftNumber,
+            ["packageCode"] = packageCode,
+            ["resumeUrl"] = resumeUrl,
+        });
+
+    /// <summary>Confirms an insufficiency document upload to the applicant.</summary>
+    public void InsufficiencyDocumentUploaded(Applicant applicant, string referenceNumber, string checkCode) =>
+        Enqueue(applicant, InsufficiencyDocumentTemplate, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["applicantName"] = applicant.FullName,
+            ["referenceNumber"] = referenceNumber,
+            ["checkCode"] = checkCode,
         });
 
     private void Enqueue(Applicant applicant, string templateKey, Dictionary<string, string?> data) =>

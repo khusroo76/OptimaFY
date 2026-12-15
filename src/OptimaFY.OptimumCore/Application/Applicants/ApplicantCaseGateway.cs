@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OptimaFY.Core.Common.Errors;
@@ -41,17 +42,93 @@ public sealed record ApplicantCases(IReadOnlyList<ApplicantCase> Cases)
     public bool HasOpenCase => Cases.Any(item => item.IsOpen);
 }
 
+/// <summary>One document as OptimumCore sends it to CaseEngine's internal intake.</summary>
+public sealed record ApplicantIntakeDocument(
+    string CheckCode,
+    string FileName,
+    string ContentType,
+    string ContentBase64,
+    Dictionary<string, System.Text.Json.JsonElement>? Values = null);
+
+/// <summary>The internal intake request: a validated draft assembled into what CaseEngine accepts.</summary>
+public sealed record ApplicantIntakeRequest(
+    string ApplicantId,
+    string ApplicantName,
+    string ApplicantEmail,
+    string ClientCode,
+    string? SubjectName = null,
+    string? ApplicantPhone = null,
+    string? PackageCode = null,
+    IReadOnlyList<string>? SelectedOptionalChecks = null,
+    IReadOnlyList<ApplicantIntakeDocument>? Documents = null);
+
+/// <summary>Mirror of one check on a case detail.</summary>
+public sealed record ApplicantCaseCheck(
+    string CheckCode,
+    string Family,
+    string Stage,
+    string Status,
+    string Result,
+    string? MlrGapReason,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt);
+
+/// <summary>Mirror of CaseEngine's case response for the applicant's case view.</summary>
+public sealed record ApplicantCaseDetail(
+    Guid CaseId,
+    string ReferenceNumber,
+    string ApplicantId,
+    string ApplicantName,
+    string ApplicantEmail,
+    string? SubjectName,
+    string Stage,
+    string Status,
+    string PortalStatus,
+    string? OwnerAgentId,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset? ActivatedAt,
+    DateTimeOffset LastTransitionAt,
+    DateTimeOffset? ClosedAt,
+    string? InsufficiencyReason,
+    string? CustomerId,
+    string? PackageCode,
+    decimal? QuoteTotal,
+    string? PackageCurrency,
+    IReadOnlyList<ApplicantCaseCheck> Checks);
+
+/// <summary>The subset of the created case the portal answers with.</summary>
+public sealed record ApplicantCaseCreated(
+    Guid CaseId,
+    string ReferenceNumber,
+    string ApplicantId,
+    string Stage,
+    string Status,
+    string PortalStatus,
+    string? PackageCode,
+    decimal? QuoteTotal,
+    string? PackageCurrency,
+    DateTimeOffset SubmittedAt);
+
 /// <summary>
-/// OptimumCore's window onto an applicant's cases in CaseEngine. Two things need it: the dashboard (list the
-/// cases and their current status) and the profile lock (refuse an edit while a case is in flight).
+/// OptimumCore's window onto an applicant's cases in CaseEngine: the dashboard list and profile lock, the
+/// validated application submission (internal intake) and the case view.
 /// </summary>
 public interface IApplicantCaseGateway
 {
     Task<Result<ApplicantCases>> GetAsync(Guid applicantId, CancellationToken cancellationToken = default);
+
+    Task<Result<ApplicantCaseCreated>> SubmitIntakeAsync(
+        ApplicantIntakeRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ApplicantCaseDetail>> GetCaseAsync(
+        Guid applicantId,
+        string referenceNumber,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Reads the internal by-applicant surface over the internal API key. Fails closed.</summary>
-public sealed class CaseEngineApplicantCases : IApplicantCaseGateway
+public sealed partial class CaseEngineApplicantCases : IApplicantCaseGateway
 {
     private readonly HttpClient _http;
     private readonly CaseEngineOptions _options;

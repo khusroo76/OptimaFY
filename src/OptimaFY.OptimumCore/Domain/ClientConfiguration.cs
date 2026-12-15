@@ -76,6 +76,12 @@ public sealed class Client
 
     public ClientStatus Status { get; private set; } = ClientStatus.Active;
 
+    /// <summary>
+    /// B2B (default) or B2C. A B2C client's applicants pay before the case is created; a B2B client's
+    /// applicants submit without a payment step. Configurable per client, existing clients stay B2B.
+    /// </summary>
+    public string PaymentType { get; private set; } = PaymentTypes.B2B;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? UpdatedAt { get; private set; }
@@ -196,6 +202,18 @@ public sealed class Client
     public void AssignKam(Guid? kamAgentId, DateTimeOffset now)
     {
         KamAgentId = kamAgentId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Switches how this client's applicants pay: <c>B2B</c> (no upfront payment) or <c>B2C</c>.</summary>
+    public void ConfigurePaymentType(string paymentType, DateTimeOffset now)
+    {
+        if (!PaymentTypes.IsValid(paymentType))
+        {
+            throw new ArgumentException("Payment type must be B2B or B2C.", nameof(paymentType));
+        }
+
+        PaymentType = PaymentTypes.Normalize(paymentType);
         UpdatedAt = now;
     }
 

@@ -162,6 +162,91 @@ internal sealed class TestApplicantCases : IApplicantCaseGateway
         return Task.FromResult(Result<ApplicantCases>.Ok(new ApplicantCases(
             _cases.Where(item => item.ClientCode is not null).ToArray())));
     }
+
+    public List<ApplicantIntakeRequest> Intakes { get; } = [];
+
+    /// <summary>Simulates CaseEngine refusing the intake (for example an unready client).</summary>
+    public bool RefuseIntake { get; set; }
+
+    /// <summary>The case detail the internal lookup answers with.</summary>
+    public ApplicantCaseDetail? Detail { get; set; }
+
+    private int _references;
+
+    public Task<Result<ApplicantCaseCreated>> SubmitIntakeAsync(
+        ApplicantIntakeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        Intakes.Add(request);
+
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<ApplicantCaseCreated>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        if (RefuseIntake)
+        {
+            return Task.FromResult(Result<ApplicantCaseCreated>.Fail(
+                AppError.Validation("intake", "CaseEngine refused the intake.")));
+        }
+
+        _references++;
+        var reference = $"032026-{request.ClientCode}-{_references:D6}";
+        var created = new ApplicantCaseCreated(
+            Guid.NewGuid(), reference, request.ApplicantId, "Submitted", "None", "InProgress",
+            request.PackageCode, null, null, OptimumCoreHarness.Now);
+
+        _cases.Add(new ApplicantCase(
+            created.CaseId, reference, request.ClientCode, "Submitted", "None", "InProgress",
+            request.PackageCode, OptimumCoreHarness.Now, OptimumCoreHarness.Now, null));
+
+        return Task.FromResult(Result<ApplicantCaseCreated>.Ok(created));
+    }
+
+    public Task<Result<ApplicantCaseDetail>> GetCaseAsync(
+        Guid applicantId,
+        string referenceNumber,
+        CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<ApplicantCaseDetail>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        var detail = Detail;
+
+        return detail is not null
+               && string.Equals(detail.ReferenceNumber, referenceNumber, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(detail.ApplicantId, applicantId.ToString("D"), StringComparison.Ordinal)
+            ? Task.FromResult(Result<ApplicantCaseDetail>.Ok(detail))
+            : Task.FromResult(Result<ApplicantCaseDetail>.Fail(
+                ErrorCodes.NotFound, $"Case '{referenceNumber}' does not exist."));
+    }
+}
+
+/// <summary>Stands in for the notification engine's recipient history.</summary>
+internal sealed class TestNotifications : IApplicantNotificationGateway
+{
+    public List<ApplicantNotificationRecord> Records { get; } = [];
+
+    public bool Unavailable { get; set; }
+
+    public Task<Result<IReadOnlyList<ApplicantNotificationRecord>>> ListForRecipientAsync(
+        string recipient,
+        CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<IReadOnlyList<ApplicantNotificationRecord>>.Fail(
+                ErrorCodes.DependencyUnavailable, "The notification engine is not reachable."));
+        }
+
+        return Task.FromResult(Result<IReadOnlyList<ApplicantNotificationRecord>>.Ok(
+            Records.Where(record => string.Equals(record.Recipient, recipient, StringComparison.OrdinalIgnoreCase))
+                .ToArray()));
+    }
 }
 
 /// <summary>
@@ -179,12 +264,14 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         ServiceProvider provider,
         FixedSystemClock clock,
         TestInFlightCases inFlight,
-        TestApplicantCases applicantCases)
+        TestApplicantCases applicantCases,
+        TestNotifications notifications)
     {
         _provider = provider;
         Clock = clock;
         InFlight = inFlight;
         ApplicantCases = applicantCases;
+        Notifications = notifications;
     }
 
     /// <summary>The clock every service reads, so a test can advance past an OTP expiry or a lock window.</summary>
@@ -196,6 +283,9 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
     /// <summary>The case engine's by-applicant state as the applicant portal sees it.</summary>
     public TestApplicantCases ApplicantCases { get; }
 
+    /// <summary>The notification engine's recipient history as the applicant portal sees it.</summary>
+    public TestNotifications Notifications { get; }
+
     public static async Task<OptimumCoreHarness> CreateAsync(
         ICurrentUser? actor = null,
         DateTimeOffset? now = null,
@@ -206,13 +296,27 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         var clock = new FixedSystemClock(now ?? Now);
         var inFlight = new TestInFlightCases();
         var applicantCases = new TestApplicantCases();
+        var notifications = new TestNotifications();
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
         services.AddSingleton<IInFlightCaseGateway>(inFlight);
         services.AddSingleton<IApplicantCaseGateway>(applicantCases);
+        services.AddSingleton<IApplicantNotificationGateway>(notifications);
         services.AddSingleton<IMrzReader, PassportMrzReader>();
+        services.AddSingleton<IDocumentOcrEngine, StubDocumentOcrEngine>();
+        services.AddSingleton<ILoaPdfRenderer, SimpleLoaPdfRenderer>();
+        services.AddSingleton<IOptions<PaymentOptions>>(Options.Create(new PaymentOptions()));
+        services.AddSingleton<IOptions<ApplicantDraftReminderOptions>>(Options.Create(new ApplicantDraftReminderOptions()));
+        services.AddScoped<ApplicantActivities>();
+        services.AddScoped<ApplicantPackageCatalog>();
+        services.AddScoped<ApplicantCaseDocuments>();
+        services.AddScoped<ApplicantDrafts>();
+        services.AddScoped<ApplicantPayments>();
+        services.AddScoped<ApplicantCaseSubmission>();
+        services.AddScoped<ApplicantCaseService>();
+        services.AddScoped<ApplicantDraftReminderJob>();
         services.AddScoped<ApplicantDirectory>();
         services.AddScoped<ApplicantCredentials>();
         services.AddScoped<ApplicantNotifications>();
@@ -281,7 +385,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
         }
 
-        return new OptimumCoreHarness(provider, clock, inFlight, applicantCases);
+        return new OptimumCoreHarness(provider, clock, inFlight, applicantCases, notifications);
     }
 
     public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)

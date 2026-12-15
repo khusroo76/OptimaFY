@@ -14,6 +14,9 @@ public sealed class CaseDbContext : ServiceDbContext
 
     public DbSet<CaseFile> Cases => Set<CaseFile>();
 
+    /// <summary>Year-scoped reference counter behind <c>MMYYYY-{SHORT}-{000001}</c>.</summary>
+    public DbSet<CaseReferenceCounter> CaseReferenceCounters => Set<CaseReferenceCounter>();
+
     /// <summary>Intake evidence: metadata and content hashes of the documents an applicant submitted.</summary>
     public DbSet<CaseDocument> CaseDocuments => Set<CaseDocument>();
 
@@ -26,6 +29,14 @@ public sealed class CaseDbContext : ServiceDbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<CaseReferenceCounter>(entity =>
+        {
+            entity.ToTable("CaseReferenceCounters");
+            entity.HasKey(counter => counter.Year);
+            entity.Property(counter => counter.Year).ValueGeneratedNever();
+            entity.Property(counter => counter.RowVersion).IsRowVersion();
+        });
 
         modelBuilder.Entity<CaseDocument>(entity =>
         {

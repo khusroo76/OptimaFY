@@ -168,6 +168,35 @@ CaseEngine then runs **resolve → validate → create → pin → dispatch** at
 
 A resolve that fails closed is a refusal to start the case — never a case that runs with no checks.
 
+## Applicant case creation *(implemented)*
+
+The applicant portal drives the same pipeline from OptimumCore (`/api/v1/core/applicant`):
+
+1. **Discover** — `GET /packages` and `GET /packages/{packageCode}` expose only the packages and frozen check
+   schemas the applicant's own client has adopted.
+2. **Upload per check** — `POST /case-documents` stores the bytes in `ApplicantCaseDocuments` (applicant +
+   application number + check reference), hashes them and runs `IDocumentOcrEngine`. The stub parses MRZ zone
+   text (`PassportMrz`) deterministically; an HTTP provider is configured with `Ocr:Provider|Endpoint|ApiKey`.
+   A detected document type outside the check's expected `documentTypes` (optional `ocrExtract` object; MRZ
+   types by default) is flagged.
+3. **Draft + reminder** — `POST /drafts` auto-saves `{ persona, identity, checks: [{ checkReference, checkCode,
+   values, documentIds[] }] }` under a `DRF-MMYYYY-{SHORT}-NNNNNN` number; untouched drafts get a
+   `case.draft-reminder` email with a resume deep link, and saving resets the reminder window.
+4. **Validate → acknowledge → LOA → sign** — validation runs the frozen schema and requires a document per
+   check; the acknowledgment, LOA HTML, signature (JPEG ≤1 MB or typed name) and signed LOA PDF
+   (`SimpleLoaPdfRenderer`, dependency-free `%PDF-1.4`) follow in order.
+5. **Payment** — `B2C` clients submit details of a payment already completed on the frontend (reference,
+   `paidAt`, amount, optional itemisation); the backend validates it against the resolved quote and stores one
+   `ApplicantPayments` row per reference (`409` on reuse; a rejected row is retryable). `B2B` clients skip
+   payment. Nothing calls a payment gateway.
+6. **Create** — submission calls CaseEngine's internal intake; the case reference is
+   `MMYYYY-{SHORT}-{000001}` (customer short name = `Client.ClientCode`, yearly reset). Documents and payment
+   are attached to that reference, the draft becomes `Submitted`, and the acknowledgement carries the
+   reference and case date.
+7. **After creation** — case view, insufficiency document upload (for a check the case runs, while an
+   insufficiency is open), notification history and the ALCOA+ activity log are all served from the applicant
+   vertical.
+
 ## Deliberate gaps on the record
 
 | Gap | Why it is acceptable now | What closes it |

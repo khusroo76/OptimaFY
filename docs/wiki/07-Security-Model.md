@@ -171,6 +171,36 @@ from `text/*` (OCR in the browser) or an explicit `mrzText`, and verifies every 
 a host registers an OCR-backed `IMrzReader` — the seam exists so adding Tesseract later is a DI registration,
 not a route change.
 
+### Applicant case creation
+
+Every route of the applicant case-creation surface (`/api/v1/core/applicant/packages`, `/case-documents`,
+`/drafts`, `/drafts/{draftNumber}/…`, `/cases`, `/cases/{referenceNumber}`, `/notifications`, `/activity`)
+requires `policy.applicant` and derives the applicant from the token's `sub`; ownership is checked on every
+read (another applicant's draft, document or case reference answers 404, never 403). Documents are stored in
+OptimumCore (`ApplicantCaseDocuments`) and never travel to CaseEngine as bytes on the wire — the internal
+intake receives base64 only server-to-server over `policy.internal-service` with the internal API key.
+
+**Payment is validated, never charged.** For a `B2C` client the submit request carries details of a payment
+already completed on the frontend; the backend validates the reference, amount, currency, itemisation and
+`paidAt` against the resolved quote and stores an `ApplicantPayments` row. No gateway credential or call exists
+in this flow. A payment reference is unique (`409 conflict` when active); a case refused by CaseEngine marks
+the recorded payment `Rejected`, and retrying with the same reference is allowed. `B2B` clients never write a
+payment row.
+
+**OCR is a server-side seam.** Uploads run `IDocumentOcrEngine` (deterministic `StubDocumentOcrEngine` by
+default; `HttpDocumentOcrEngine` with `Ocr:Provider=Http`, `Ocr:Endpoint`, `Ocr:ApiKey`). The provider answer
+is stored with the document; a failure never blocks the upload, and a detected type outside the check's expected
+types is flagged rather than refused.
+
+**The applicant activity log is append-only.** `ApplicantActivities` rows carry actor, server UTC timestamp,
+correlation id, a per-applicant gap-free sequence, the previous hash and a SHA-256 hash over the canonical row;
+there is no update or delete path. `GET /api/v1/core/applicant/activity` returns the page plus `chainValid`
+(recomputed over the applicant's whole chain) and `chainBrokenAtSequence` when tampering is detected. The log
+is scoped to the token's applicant like every other route.
+
+**Client payment type** is staff configuration: `PUT /api/v1/core/clients/{clientId}/payment-type` requires
+`clients.write`, is audited on the client timeline, and defaults every existing client to `B2B`.
+
 ## Policies
 
 | Policy | Rule |

@@ -139,6 +139,32 @@ public sealed class NotificationService
     }
 
     /// <summary>
+    /// The applicant's notification history: every message addressed to one recipient, newest first.
+    /// OptimumCore maps the delivery states before showing them (Sent means delivered).
+    /// </summary>
+    public async Task<IReadOnlyList<NotificationResponse>> ListForRecipientAsync(
+        string recipient,
+        int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = (recipient ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (normalized.Length == 0)
+        {
+            return [];
+        }
+
+        var messages = await _db.Messages
+            .AsNoTracking()
+            .Where(message => message.Recipient.ToLower() == normalized)
+            .OrderByDescending(message => message.CreatedAt)
+            .Take(limit is < 1 or > 500 ? 100 : limit)
+            .ToArrayAsync(cancellationToken);
+
+        return messages.Select(NotificationResponse.From).ToArray();
+    }
+
+    /// <summary>
     /// Retries a failed message. A row that never reached a provider because its template did not exist is
     /// re-rendered from the stored token data; one the provider rejected is simply dispatched again, because
     /// its text was already final.

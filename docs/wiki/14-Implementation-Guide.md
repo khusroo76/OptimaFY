@@ -29,7 +29,7 @@ error codes and a typed client you can paste. The chapters below are the busines
 |---|---|---|---|
 | 01 | Staff, roles, organisation (departments → offices → teams), office calendar, audit, sign-in | OptimumCore | [User Management](14-Implementation-Guide/01-User-Management) |
 | 02 | Client submits; case file opened, assigned, activated | CaseEngine | [Client Module](14-Implementation-Guide/02-Client-Module) |
-| 03 | The checks are created and worked | SpokeEngine | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
+| 03 | The checks are created and worked | Checks (`SpokeEngine` host), `/api/checks` (alias `/api/spokes`) | [Check Creation](14-Implementation-Guide/03-Check-Creation) |
 | 04 | Landing screen per role, composed of read calls | all of the above | [Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) |
 | 05 | Validation decisions and the insufficiency worklist | InsuffEngine | [Validation](14-Implementation-Guide/05-Validation) |
 | 06 | The applicant correction loop and evidence | InsuffEngine | [Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) |
@@ -39,6 +39,7 @@ error codes and a typed client you can paste. The chapters below are the busines
 | 10 | Packages, per-currency prices, keywords, and the pinned intake | OptimumCore + CaseEngine | [Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) |
 | 11 | The onboarding ladder that releases a client's configuration | OptimumCore | [Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) |
 | 12 | The master data every screen borrows from, FX history, and checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
+| 13 | Applicant portal: package discovery, per-check documents + OCR, draft, LOA signature, payment, case view | OptimumCore (+ CaseEngine internal intake) | [Applicant Case Creation](14-Implementation-Guide/13-Applicant-Case-Creation) |
 
 Almost every screen needs chapter **01** first — it is where sign-in, the permission claim and the org tree
 come from. Read chapter **04** when you need the landing screen of one role: it is a recipe of the read calls

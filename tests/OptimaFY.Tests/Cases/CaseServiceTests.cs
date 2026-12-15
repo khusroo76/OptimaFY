@@ -98,7 +98,7 @@ public sealed class CaseServiceTests
         Assert.True(result.IsSuccess, result.Error?.Message);
 
         var response = result.Value;
-        Assert.StartsWith("FY-260302-", response.ReferenceNumber);
+        Assert.StartsWith("032026-GEN-", response.ReferenceNumber);
         Assert.Equal("agent-7", response.OwnerAgentId);
         Assert.Equal(CaseStage.Submitted, response.Stage);
 
@@ -177,15 +177,42 @@ public sealed class CaseServiceTests
     }
 
     [Fact]
-    public async Task Reference_numbers_increase_per_day()
+    public async Task Reference_numbers_increase_per_year_and_carry_the_customer_short_name()
     {
         var (service, _) = Create();
 
         var first = await service.SubmitAsync(Request());
+        var second = await service.SubmitAsync(Request(customerId: "ACM001"));
+
+        Assert.Equal("032026-GEN-000001", first.Value.ReferenceNumber);
+        Assert.Equal("032026-ACM001-000002", second.Value.ReferenceNumber);
+    }
+
+    [Fact]
+    public async Task The_reference_counter_resets_on_a_new_calendar_year()
+    {
+        var clock = new FixedSystemClock(Now);
+        var options = new DbContextOptionsBuilder<CaseDbContext>()
+            .UseInMemoryDatabase($"case-engine-{Guid.NewGuid():N}")
+            .Options;
+        var service = new CaseService(
+            new CaseDbContext(options),
+            clock,
+            SystemCurrentUser.Instance,
+            new NoOpWorkflowOrchestrator(),
+            new StubDirectory("agent-7"),
+            new StubConfigurations(),
+            Options.Create(new AssignmentOptions { AutoAssign = true }),
+            NullLogger<CaseService>.Instance);
+
+        var first = await service.SubmitAsync(Request());
+
+        clock.UtcNow = new DateTimeOffset(2027, 1, 2, 9, 0, 0, TimeSpan.Zero);
+
         var second = await service.SubmitAsync(Request());
 
-        Assert.Equal("FY-260302-00001", first.Value.ReferenceNumber);
-        Assert.Equal("FY-260302-00002", second.Value.ReferenceNumber);
+        Assert.Equal("032026-GEN-000001", first.Value.ReferenceNumber);
+        Assert.Equal("012027-GEN-000001", second.Value.ReferenceNumber);
     }
 
     [Fact]

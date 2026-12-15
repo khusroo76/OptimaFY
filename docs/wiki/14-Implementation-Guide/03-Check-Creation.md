@@ -1,6 +1,7 @@
 # 03 · Check Creation — the N parallel checks, keyed by check code
 
-> **Engine:** `OptimaFY.SpokeEngine` · **Gateway prefix:** `/api/spokes` · **Direct host (internal):**
+> **Engine:** `OptimaFY.SpokeEngine` (the **checks** host — its classes keep their historical `Spoke*` names) ·
+> **Gateway prefix:** `/api/checks` (deprecated alias `/api/spokes`) · **Direct host (internal):**
 > `http://127.0.0.1:5082` · **Swagger:** `/swagger`
 >
 > Business flow: activating a case **creates its checks** — whatever the client's package contains, 1..N of
@@ -18,12 +19,15 @@
 
 | Method | Path | Policy | For |
 |---|---|---|---|
-| `GET` | `/api/spokes/case/{caseId}` | any authenticated user | the check panel on the case screen |
-| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/mlr-gap` | `validation_agent` | record a minimum-requirement-level gap |
-| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/mlr-met` | `validation_agent` | the documents meet the MRL |
-| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/corrections` | `validation_agent` | the applicant supplied fixes; back to validation |
-| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/verify` | `internal` key | **services only** — provider verification |
-| `POST` | `/api/spokes/{caseId}/checks/{checkCode}/complete` | `internal` key | **services only** — terminal result |
+| `GET` | `/api/checks/case/{caseId}` | any authenticated user | the check panel on the case screen |
+| `POST` | `/api/checks/{caseId}/checks/{checkCode}/mlr-gap` | `validation_agent` | record a minimum-requirement-level gap |
+| `POST` | `/api/checks/{caseId}/checks/{checkCode}/mlr-met` | `validation_agent` | the documents meet the MRL |
+| `POST` | `/api/checks/{caseId}/checks/{checkCode}/corrections` | `validation_agent` | the applicant supplied fixes; back to validation |
+| `POST` | `/api/checks/{caseId}/checks/{checkCode}/verify` | `internal` key | **services only** — provider verification |
+| `POST` | `/api/checks/{caseId}/checks/{checkCode}/complete` | `internal` key | **services only** — terminal result |
+
+`/api/spokes/**` still answers every one of these routes with the same handler: it is the deprecated prefix
+alias for callers that predate the `checks` surface.
 
 `{checkCode}` is the code the case was pinned to — the one in `case.checks[].checkCode` and in
 `configurationCheckCodes[]`. Send it exactly as it appears; matching is case-insensitive but the panel keys on
@@ -39,11 +43,11 @@ take the code instead and are the form to build against.
 
 ## Read the panel
 
-`GET /api/spokes/case/{caseId}` returns a **bare array** (no envelope, no paging), one row per check the case
+`GET /api/checks/case/{caseId}` returns a **bare array** (no envelope, no paging), one row per check the case
 runs — as many rows as the package holds:
 
 ```http
-GET /api/spokes/case/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
+GET /api/checks/case/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d
 Authorization: Bearer eyJ...
 ```
 
@@ -120,7 +124,7 @@ is the field that tells you a check is terminal — the case engine uses exactly
 ## Record an MRL gap
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/mlr-gap
+POST /api/checks/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/mlr-gap
 Authorization: Bearer eyJ...
 Content-Type: application/json
 ```
@@ -164,7 +168,7 @@ write it for them.
 ## Record the MRL as met
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/DEGREE_ATTESTATION/mlr-met
+POST /api/checks/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/DEGREE_ATTESTATION/mlr-met
 Authorization: Bearer eyJ...
 ```
 
@@ -199,7 +203,7 @@ panel or the case rather than expecting the response to be terminal. Codes: `404
 ## Applicant supplied the fixes
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/corrections
+POST /api/checks/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/EMPLOYMENT_LETTER/corrections
 Authorization: Bearer eyJ...
 ```
 
@@ -216,7 +220,7 @@ Both require the `internal` scheme (`X-Internal-Api-Key` + the `internal` role c
 call them; they are listed so a front-end developer recognises them in the Swagger page and does not try.
 
 ```http
-POST /api/spokes/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/SALARY/complete
+POST /api/checks/5f1c8b2a-3d4e-4a6b-9c7d-8e9f0a1b2c3d/checks/SALARY/complete
 X-Internal-Api-Key: <InternalAuth:ApiKey>
 Content-Type: application/json
 
@@ -246,8 +250,8 @@ Content-Type: application/json
 
 | Route | Body | Effect |
 |---|---|---|
-| `POST /api/spokes/{caseId}/checks/{checkCode}/verify` | — | asks the provider (simulated in this release) for a result; stays `VerificationInProgress`, same response shape |
-| `POST /api/spokes/{caseId}/checks/{checkCode}/complete` | `{ "result": "Positive" }` | terminal result: `stage: Completed`, `status: VerificationComplete`, `completedAt` set |
+| `POST /api/checks/{caseId}/checks/{checkCode}/verify` | — | asks the provider (simulated in this release) for a result; stays `VerificationInProgress`, same response shape |
+| `POST /api/checks/{caseId}/checks/{checkCode}/complete` | `{ "result": "Positive" }` | terminal result: `stage: Completed`, `status: VerificationComplete`, `completedAt` set |
 
 `result` accepts `Positive`, `Negative`, `Utv`. `None` is rejected:
 
@@ -270,7 +274,7 @@ Two consequences for the UI:
 
 - The case response may lag the check response by a moment (one event hop). After an MRL action, update
   the check panel from the response you got, and refetch the case on the next poll.
-- `case.checks[]` and `GET /api/spokes/case/{id}` must agree. If they disagree for more than a few
+- `case.checks[]` and `GET /api/checks/case/{id}` must agree. If they disagree for more than a few
   seconds while the bus is in-memory (`Kafka:Enabled=false`), the consumer is not running — see
   [Operations](../08-Operations).
 

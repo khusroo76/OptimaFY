@@ -358,6 +358,40 @@ public sealed class ClientAdmin
     }
 
     /// <summary>
+    /// Switches how this client's applicants pay: <c>B2B</c> (no upfront payment) or <c>B2C</c> (payment
+    /// validated and recorded before a case is created). Recorded on the client's timeline.
+    /// </summary>
+    public async Task<Result<ClientResponse>> SetPaymentTypeAsync(
+        Guid clientId,
+        string? paymentType,
+        CancellationToken cancellationToken = default)
+    {
+        var client = await _db.Clients.FirstOrDefaultAsync(entity => entity.Id == clientId, cancellationToken);
+
+        if (client is null)
+        {
+            return ClientDirectory.NotFound(clientId);
+        }
+
+        if (!PaymentTypes.IsValid(paymentType))
+        {
+            return Result<ClientResponse>.Fail(
+                AppError.Validation("paymentType", "Payment type must be B2B or B2C."));
+        }
+
+        client.ConfigurePaymentType(paymentType!, _clock.UtcNow);
+
+        var summary = $"{client.ClientCode} payment type set to {client.PaymentType}.";
+
+        _audit.Record(UserAuditActions.ClientUpdated, AuditEntityTypes.Client, client.Id, summary);
+        RecordTimeline(client, summary);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<ClientResponse>.Ok((await _directory.ProjectAsync([client], cancellationToken))[0]);
+    }
+
+    /// <summary>
     /// Why a client may not be left without its key account manager, or null when it may. An unreachable
     /// case engine fails closed: the client keeps its owner until the engine can say nothing is in flight.
     /// </summary>
