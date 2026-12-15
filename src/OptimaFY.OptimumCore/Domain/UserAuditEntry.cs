@@ -6,6 +6,12 @@ namespace OptimaFY.OptimumCore.Domain;
 /// </summary>
 public sealed class UserAuditEntry
 {
+    /// <summary>
+    /// What the <c>Summary</c> column holds. A caller that writes a longer sentence would lose the insert to
+    /// SQL Server, so the clamp lives here instead of asking every call site to remember it (G12).
+    /// </summary>
+    public const int MaxSummaryLength = 1000;
+
     public Guid Id { get; private set; } = Guid.NewGuid();
 
     public DateTimeOffset OccurredAt { get; private set; }
@@ -38,8 +44,20 @@ public sealed class UserAuditEntry
         Action = action,
         EntityType = entityType,
         EntityId = entityId,
-        Summary = summary,
+        Summary = Clamp(summary),
     };
+
+    /// <summary>
+    /// Truncates a summary to <see cref="MaxSummaryLength"/>. The column is <c>nvarchar(1000)</c>; a summary
+    /// built from user input (a name, a reason) can exceed it, and an audit row is worth more than the tail
+    /// of the sentence.
+    /// </summary>
+    public static string Clamp(string? summary)
+    {
+        var value = (summary ?? string.Empty).Trim();
+
+        return value.Length <= MaxSummaryLength ? value : value[..MaxSummaryLength];
+    }
 }
 
 /// <summary>Stable audit action names; clients and reports branch on these.</summary>
@@ -98,6 +116,13 @@ public static class UserAuditActions
     // Client-scoped check keywords (D5)
     public const string CheckKeywordAdded = "client.check-keyword-added";
     public const string CheckKeywordRemoved = "client.check-keyword-removed";
+
+    // Applicant self-service. The applicant is the actor of its own rows, so these are written through
+    // UserAuditLog.RecordFor rather than Record.
+    public const string ApplicantRegistered = "applicant.registered";
+    public const string ApplicantProfileUpdated = "applicant.profile-updated";
+    public const string ApplicantPasswordChanged = "applicant.password-changed";
+    public const string ApplicantDocumentUploaded = "applicant.document-uploaded";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>
@@ -111,4 +136,5 @@ public static class AuditEntityTypes
     public const string WorkflowDefinition = "workflow-definition";
     public const string CheckDefinition = "check-definition";
     public const string CheckPackage = "check-package";
+    public const string Applicant = "applicant";
 }

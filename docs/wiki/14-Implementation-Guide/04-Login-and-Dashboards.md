@@ -45,10 +45,11 @@ The screen is **three inputs**: user type, identifier (the employee code for sta
 else mints a token. `POST /api/auth/agent-token` is the old code-only route and answers **403** unless the
 host turns `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` back on — do not ship a form against it.
 
-Applicants use `POST /api/auth/applicant-token` with `{ "externalId", "email", "fullName" }` and receive
-`roles: ["applicant"]` with no permissions. `Pro`/`Applicant` through the password route answer
-**501 `not_implemented`** — that answer comes back before the `isDev` gate, so a caller is told the flow is
-missing rather than that a host setting is off.
+Applicants sign in through their own two-step flow under `/api/v1/core/applicant` (see
+[Recipe 7](#recipe-7--applicant-sign-up-sign-in-and-the-dashboard)) and receive `roles: ["applicant"]` with no
+permissions; the legacy `POST /api/auth/applicant-token` is off by default. `Pro`/`Applicant` through the
+shared password route answer **501 `not_implemented`** — that answer comes back before the `isDev` gate, so a
+caller is told the flow is missing rather than that a host setting is off.
 
 ### The second step (optional in this build)
 
@@ -257,8 +258,14 @@ insufficiency worklist, `clients.reports.read` for the onboarding tile), so the 
 
 ## Recipe 6 — applicant: "my application"
 
-There is **no applicant case list** (`GET /api/cases` requires `validation_agent`). The portal reaches a
-case from the reference number in the notification:
+An applicant token has its own case list now — `GET /api/applicant/cases` (gateway route `/api/applicant/**`,
+CaseEngine, `policy.applicant`), always filtered to the token's `sub`. The list is the same for every caller;
+a case can still be opened from the reference number in the notification:
+
+```http
+GET /api/applicant/cases
+Authorization: Bearer eyJ...            # applicant token
+```
 
 ```http
 GET /api/cases/by-reference/PSV-2026-000148
@@ -295,6 +302,51 @@ Authorization: Bearer eyJ...
   }
 ]
 ```
+
+## Recipe 7 — applicant: sign-up, sign-in and the dashboard
+
+The applicant portal has its own thirteen routes under `/api/v1/core/applicant`; the sign-up screen and the
+sign-in screen are the two entry points.
+
+**Sign-up.** `GET /clients` fills the client picker (only active `Published` clients). `GET
+/identity-document-types` fills the document picker (`PASSPORT`, `NATIONAL_ID`, `RESIDENCE_PERMIT`).
+`POST /identity-documents/scan` takes the zone text the browser read (`text/plain` base64, or `mrzText`) and
+answers the form fields — it refuses an image with `503 mrz_ocr_unavailable` (no OCR engine ships). `POST
+/register` creates the account and answers **201**; a `password` is optional, and without one the response
+carries `mustChangePassword: true` (the temporary password goes by email, and is echoed only on a host with
+`AllowDevOtpResponse` when the form sends `isDev: 1`). `warnings[]` names every difference between the typed
+fields and the MRZ — they never block.
+
+**Sign-in is always two steps.** `POST /sign-in { customerId, email, password }` answers a challenge, never a
+token; `POST /verify-otp { challengeId, otp }` answers the access token, the refresh pair and the whole
+dashboard. On a host that exposes codes, send `isDev: 1` to receive the code in the challenge. A
+`mustChangePassword: true` on either step routes the portal straight to the change form
+(`POST /password/change/request` with the current password → code → `POST /password/change/confirm`). A
+forgotten password is `POST /password/forgot { customerId, email }` → the same confirm route.
+
+**The dashboard.** `data.dashboard` (and `GET /api/v1/core/applicant/dashboard`) is:
+
+```json
+{
+  "profile": { "id": "…", "customerId": "ACME", "email": "applicant@example.com",
+               "fullName": "ANNA MARIA ERIKSSON", "dateOfBirth": "1990-01-01",
+               "identityDocumentType": "PASSPORT", "identityDocumentNumber": "X1234567" },
+  "hasCaseInProgress": true,
+  "casesUnavailable": false,
+  "cases": [ { "caseId": "…", "referenceNumber": "PSV-2026-000148", "stage": "InProgress",
+               "status": "InProgress", "portalStatus": "ApplicationInProgress",
+               "packageCode": "PACK_STANDARD", "submittedAt": "…", "lastTransitionAt": "…",
+               "closedAt": null, "isOpen": true } ],
+  "documents": [ { "id": "…", "documentType": "PASSPORT", "fileName": "passport.pdf",
+                   "contentType": "application/pdf", "sizeBytes": 1024,
+                   "sha256": "…", "uploadedAt": "…" } ]
+}
+```
+
+`casesUnavailable: true` means CaseEngine could not be read: show the profile and an inline "case status
+unavailable, retry" notice rather than an empty list. `PUT /profile` is locked while `hasCaseInProgress`
+(`409 case_in_progress`) and also answers `503 dependency_unavailable` when CaseEngine is unreachable —
+disable the edit form when either applies. `POST /identity-documents` takes base64 PDF/JPEG/PNG up to 5 MB.
 
 ## Rules that apply to every recipe
 

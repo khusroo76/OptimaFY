@@ -26,6 +26,17 @@ public static class ReferenceDataSeed
         ("OTHER", "Other", "أخرى", 100),
     ];
 
+    /// <summary>
+    /// What an applicant may present as proof of identity. Separate from <see cref="DocumentTypes"/> on purpose:
+    /// a case document may be a pay slip or a bank statement, an identity document may not.
+    /// </summary>
+    public static readonly (string Code, string LabelEn, string? LabelAr, int Order)[] IdentityDocumentTypes =
+    [
+        ("PASSPORT", "Passport", "جواز السفر", 10),
+        ("NATIONAL_ID", "National ID", "الهوية الوطنية", 20),
+        ("RESIDENCE_PERMIT", "Residence permit (Iqama)", "الإقامة (إقامة)", 30),
+    ];
+
     public static readonly (string Code, string LabelEn, string? LabelAr, int Order)[] Genders =
     [
         ("MALE", "Male", "ذكر", 10),

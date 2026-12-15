@@ -45,13 +45,17 @@ public sealed class LegacyTokenPolicyTests
     }
 
     [Fact]
-    public void Applicant_tokens_stay_available_because_ims_owns_their_identity()
+    public void Applicant_tokens_are_closed_by_default_now_that_applicants_sign_in_themselves()
     {
         var options = new AuthOptions();
 
-        Assert.True(options.AllowApplicantExternalIdTokens);
+        Assert.False(options.AllowApplicantExternalIdTokens);
         Assert.False(options.AllowLegacyEmployeeCodeTokens);
-        Assert.Null(LegacyTokenPolicy.Evaluate(
-            options.AllowApplicantExternalIdTokens, "POST /api/auth/applicant-token", options, null));
+
+        var error = LegacyTokenPolicy.Evaluate(
+            options.AllowApplicantExternalIdTokens, "POST /api/auth/applicant-token", options, null);
+
+        Assert.NotNull(error);
+        Assert.Equal(ErrorCodes.Forbidden, error!.Code);
     }
 }

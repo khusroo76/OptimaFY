@@ -111,7 +111,7 @@ OptimumCore seeds one administrator (`OptimumCore:Bootstrap`), including a sign-
 "OptimumCore": {
   "Auth": {
     "AllowLegacyEmployeeCodeTokens": false,
-    "AllowApplicantExternalIdTokens": true,
+    "AllowApplicantExternalIdTokens": false,
     "AllowDevOtpResponse": true,
     "OtpExpirySeconds": 300,
     "OtpMaxAttempts": 5,

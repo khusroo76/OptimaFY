@@ -7,6 +7,7 @@ using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.Applicants;
 using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Domain;
@@ -120,6 +121,50 @@ internal sealed class TestInFlightCases : IInFlightCaseGateway
 }
 
 /// <summary>
+/// Stands in for CaseEngine's by-applicant surface: the dashboard's case list and the profile lock are the only
+/// things OptimumCore asks of it, so a list of cases is all a test needs.
+/// </summary>
+internal sealed class TestApplicantCases : IApplicantCaseGateway
+{
+    private readonly List<ApplicantCase> _cases = [];
+
+    /// <summary>Simulates an unreachable CaseEngine: the dashboard degrades and the profile edit fails closed.</summary>
+    public bool Unavailable { get; set; }
+
+    public TestApplicantCases Open(
+        Guid applicantId,
+        string stage = "InProgress",
+        string? packageCode = "PACK_STANDARD")
+    {
+        _cases.Add(new ApplicantCase(
+            Guid.NewGuid(),
+            $"FY-APP-{_cases.Count + 1:D5}",
+            "ACME",
+            stage,
+            stage == "Finalised" ? "Finalised" : "InProgress",
+            stage,
+            packageCode,
+            OptimumCoreHarness.Now,
+            OptimumCoreHarness.Now,
+            stage is "Finalised" or "HandedToQa" or "Cancelled" ? OptimumCoreHarness.Now : null));
+
+        return this;
+    }
+
+    public Task<Result<ApplicantCases>> GetAsync(Guid applicantId, CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<ApplicantCases>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        return Task.FromResult(Result<ApplicantCases>.Ok(new ApplicantCases(
+            _cases.Where(item => item.ClientCode is not null).ToArray())));
+    }
+}
+
+/// <summary>
 /// In-memory OptimumCore: the real services over an InMemory database, so the tests exercise the
 /// validators, the audit trail and the caseload ledger rather than a stub of them. Creating the
 /// database also applies the <c>HasData</c> catalogue, exactly like a migration would.
@@ -130,11 +175,16 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
 
     private readonly ServiceProvider _provider;
 
-    private OptimumCoreHarness(ServiceProvider provider, FixedSystemClock clock, TestInFlightCases inFlight)
+    private OptimumCoreHarness(
+        ServiceProvider provider,
+        FixedSystemClock clock,
+        TestInFlightCases inFlight,
+        TestApplicantCases applicantCases)
     {
         _provider = provider;
         Clock = clock;
         InFlight = inFlight;
+        ApplicantCases = applicantCases;
     }
 
     /// <summary>The clock every service reads, so a test can advance past an OTP expiry or a lock window.</summary>
@@ -142,6 +192,9 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
 
     /// <summary>The case engine's in-flight state as the client master sees it.</summary>
     public TestInFlightCases InFlight { get; }
+
+    /// <summary>The case engine's by-applicant state as the applicant portal sees it.</summary>
+    public TestApplicantCases ApplicantCases { get; }
 
     public static async Task<OptimumCoreHarness> CreateAsync(
         ICurrentUser? actor = null,
@@ -152,11 +205,22 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         var database = $"optimum-core-{Guid.NewGuid():N}";
         var clock = new FixedSystemClock(now ?? Now);
         var inFlight = new TestInFlightCases();
+        var applicantCases = new TestApplicantCases();
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
         services.AddSingleton<IInFlightCaseGateway>(inFlight);
+        services.AddSingleton<IApplicantCaseGateway>(applicantCases);
+        services.AddSingleton<IMrzReader, PassportMrzReader>();
+        services.AddScoped<ApplicantDirectory>();
+        services.AddScoped<ApplicantCredentials>();
+        services.AddScoped<ApplicantNotifications>();
+        services.AddScoped<ApplicantRegistration>();
+        services.AddScoped<ApplicantProfiles>();
+        services.AddScoped<ApplicantDocuments>();
+        services.AddScoped<ApplicantPasswords>();
+        services.AddScoped<ApplicantAuthentication>();
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<UserAdmin>();
@@ -217,7 +281,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
         }
 
-        return new OptimumCoreHarness(provider, clock, inFlight);
+        return new OptimumCoreHarness(provider, clock, inFlight, applicantCases);
     }
 
     public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)
@@ -373,4 +437,72 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _provider.DisposeAsync();
+
+    /// <summary>
+    /// A client an applicant can sign up against: the onboarding fixture's runnable record walked through
+    /// submit → approve → publish, exactly as an operator would, so publication is proven not assumed.
+    /// </summary>
+    public async Task<Client> CreatePublishedClientAsync(string clientCode = "ACME")
+    {
+        var client = await ClientOnboardingFixture.PrepareAsync(this, clientCode);
+
+        return await PublishAsync(client);
+    }
+
+    /// <summary>
+    /// A second published client on the same global catalogue: the onboarding fixture creates the global
+    /// workflow and check, which only one test client per harness can do.
+    /// </summary>
+    public async Task<Client> CreateAdditionalPublishedClientAsync(string clientCode)
+    {
+        var client = await CreateClientAsync(clientCode);
+        await SetClientCountryAsync(client.Id, "SA");
+
+        var checkId = await ReadAsync(services => services
+            .GetRequiredService<OptimumCoreDbContext>()
+            .CheckDefinitions
+            .Where(definition => definition.CheckCode == "SALARY")
+            .Select(definition => definition.Id)
+            .SingleAsync());
+
+        await WriteAsync(services => services.GetRequiredService<ClientConfigurationAdmin>()
+            .AdoptCaseflowAsync(client.Id, new AdoptCaseflowRequest(ClientOnboardingFixture.DefinitionId)));
+        await WriteAsync(services => services.GetRequiredService<ClientConfigurationAdmin>()
+            .AdoptCheckAsync(client.Id, new AdoptCheckRequest(checkId)));
+        await WriteAsync(services => services.GetRequiredService<ClientPackageAdmin>()
+            .AuthorAsync(client.Id, new AuthorClientPackageRequest(
+                "PACK_STANDARD",
+                "Standard package",
+                ["SALARY"],
+                [new ClientPackagePriceRequest("SAR", 500m), new ClientPackagePriceRequest("KWD", 40m)])));
+        await WriteAsync(services => services.GetRequiredService<ClientPersonalDataAdmin>()
+            .AddAsync(client.Id, new AddPersonalDataFieldRequest("APPLICANT_NAME", "Applicant name", "Text")));
+
+        return await PublishAsync(client);
+    }
+
+    private async Task<Client> PublishAsync(Client client)
+    {
+        foreach (var step in new Func<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin, Task<OptimaFY.Core.Common.Results.Result<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingResponse>>>[]
+                 {
+                     admin => admin.SubmitAsync(client.Id),
+                     admin => admin.ApproveAsync(client.Id),
+                 })
+        {
+            var result = await WriteAsync(services => step(
+                services.GetRequiredService<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>()));
+
+            Assert.True(result.IsSuccess, result.Error?.Message);
+        }
+
+        var published = await WriteAsync(services => services
+            .GetRequiredService<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>()
+            .PublishAsync(client.Id));
+
+        Assert.True(published.IsSuccess, published.Error?.Message);
+
+        return await ReadAsync(services => services
+            .GetRequiredService<OptimumCoreDbContext>()
+            .Clients.SingleAsync(entity => entity.Id == client.Id));
+    }
 }

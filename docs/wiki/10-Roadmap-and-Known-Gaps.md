@@ -323,6 +323,26 @@ one call each.
 Also outstanding here: the reference-data **screens** are documented, not built — the SPA chapter describes the
 six routes a set editor needs, but no React page consumes them yet.
 
+## 16. Applicant self-service shipped; three follow-ups remain
+
+**Now:** applicants sign up against a published client (`POST /api/v1/core/applicant/register`), sign in in
+two steps (password → code → token + dashboard), change or reset a password through a one-time code, edit their
+profile while no case is in flight, upload identity documents and follow their cases on the dashboard. The
+anonymous `POST /api/auth/applicant-token` is off by default (`AllowApplicantExternalIdTokens: false`).
+See [API reference](04-API-Reference#v1-applicant-self-service--apiv1coreapplicant) and
+[Security model](07-Security-Model#applicant-sign-in).
+
+| Follow-up | Now | Closes when |
+|---|---|---|
+| MRZ OCR | `POST /identity-documents/scan` parses `text/*` or `mrzText` (ICAO 9303 TD1/TD2/TD3 with every check digit) and refuses images with `503 mrz_ocr_unavailable` | a host registers an OCR-backed `IMrzReader` (Tesseract or a document service) — the seam is a DI registration, not a route change |
+| Email delivery | the four `auth.*` templates are seeded and dispatch goes through the same `SimulatedNotificationSender` as every other channel; a real applicant cannot receive a code until an SMTP sender lands | the notification engine's channel adapter (roadmap item 3) is wired |
+| Rate limiting | sign-in has the lockout ladder and one-time codes have `OtpMaxAttempts`, but no route in the solution is rate limited — sign-up and forgot-password are open to a scripted flood | a rate limiter is added at the gateway or per host |
+| No durable case history | the dashboard prints the **current** status of each case (G14) | CaseEngine records stage transitions as history rows |
+
+Two earlier gaps closed on the way: `UserAuditEntry.Summary` is clamped to the 1000-character column in the
+entity (G12), and `UserAuditLog.RecordFor` finally has call sites — every applicant flow writes its audit row
+with the applicant as the actor.
+
 ## Priority order
 
 The order that matters is the phased roadmap in

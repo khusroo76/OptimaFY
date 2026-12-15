@@ -44,7 +44,8 @@ public sealed class TokenService
         IReadOnlyCollection<string> roles,
         IReadOnlyCollection<string> permissions,
         CaseActor actor,
-        string? branch = null)
+        string? branch = null,
+        string? customerId = null)
     {
         var tokenId = Guid.NewGuid().ToString();
 
@@ -63,6 +64,11 @@ public sealed class TokenService
         if (!string.IsNullOrWhiteSpace(branch))
         {
             claims.Add(new Claim(OptimaFyClaims.Branch, branch));
+        }
+
+        if (!string.IsNullOrWhiteSpace(customerId))
+        {
+            claims.Add(new Claim(OptimaFyClaims.CustomerId, customerId));
         }
 
         var now = _clock.UtcNow;

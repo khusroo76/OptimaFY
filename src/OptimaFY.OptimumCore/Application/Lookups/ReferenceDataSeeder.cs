@@ -72,6 +72,9 @@ public sealed class ReferenceDataSeeder : IHostedService
             db, ReferenceDataSets.DocumentTypes, ReferenceDataSeed.DocumentTypes, now, cancellationToken);
 
         seeded += await SeedSetAsync(
+            db, ReferenceDataSets.IdentityDocumentTypes, ReferenceDataSeed.IdentityDocumentTypes, now, cancellationToken);
+
+        seeded += await SeedSetAsync(
             db, ReferenceDataSets.Genders, ReferenceDataSeed.Genders, now, cancellationToken);
 
         seeded += await SeedSetAsync(

@@ -201,3 +201,28 @@ public sealed record ClientDeactivationResult(string ClientCode, int Cancelled, 
 
 /// <summary>Optional body of the deactivation route: the reason recorded on every cancelled case.</summary>
 public sealed record DeactivateClientCasesRequest(string? Reason = null);
+
+/// <summary>
+/// One case of an applicant as the applicant portal lists it: the current stage and status (G14 - there is no
+/// durable per-case history yet), the package it was pinned to, and the timestamps the dashboard prints.
+/// </summary>
+public sealed record ApplicantCaseItem(
+    Guid CaseId,
+    string ReferenceNumber,
+    string? ClientCode,
+    CaseStage Stage,
+    CaseStatusId Status,
+    PortalStatus PortalStatus,
+    string? PackageCode,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset LastTransitionAt,
+    DateTimeOffset? ClosedAt);
+
+/// <summary>
+/// Every case of one applicant, newest first. OptimumCore reads it for the dashboard and for the profile lock
+/// (any case that has not reached a terminal stage locks the profile).
+/// </summary>
+public sealed record ApplicantCasesResult(string ApplicantId, IReadOnlyList<ApplicantCaseItem> Cases)
+{
+    public int Count => Cases.Count;
+}

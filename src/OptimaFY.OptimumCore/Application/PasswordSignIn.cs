@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Domain.Cases;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Domain;
@@ -295,8 +296,14 @@ public sealed class PasswordSignIn
         RefreshedSession rotated,
         CancellationToken cancellationToken = default)
     {
-        // A guard rather than a flow: only staff sign-in exists, so no session row of another type can be
-        // minted yet, and answering "not built" is truer than inventing a PRO refresh contract.
+        // The applicant portal signs in through its own two-step flow but refreshes here, on the shared route.
+        if (rotated.UserType == UserType.Applicant)
+        {
+            return await RefreshApplicantAsync(rotated, cancellationToken);
+        }
+
+        // A guard rather than a flow: no PRO sign-in exists, so no session row of that type can be minted yet,
+        // and answering "not built" is truer than inventing a PRO refresh contract.
         if (rotated.UserType != UserType.Internal)
         {
             return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
@@ -313,6 +320,51 @@ public sealed class PasswordSignIn
         }
 
         return Result<SignInResult>.Ok(await ComposeAsync(agent, rotated.Grant, cancellationToken));
+    }
+
+    /// <summary>
+    /// Rebuilds the claims for a rotated applicant session: the applicant row is the record of truth for the
+    /// name and customer, the role is always <c>applicant</c>, and the session row was already written by the
+    /// rotation.
+    /// </summary>
+    private async Task<Result<SignInResult>> RefreshApplicantAsync(
+        RefreshedSession rotated,
+        CancellationToken cancellationToken)
+    {
+        var applicant = await _db.Applicants
+            .FirstOrDefaultAsync(item => item.Id == rotated.SubjectId, cancellationToken);
+
+        if (applicant is null || !applicant.IsActive)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive,
+                "This account is deactivated. Contact your client administrator.");
+        }
+
+        var token = _tokens.Issue(
+            UserType.Applicant,
+            applicant.Id,
+            applicant.FullName,
+            [Roles.Applicant],
+            [],
+            CaseActor.Applicant,
+            customerId: applicant.CustomerId);
+
+        return Result<SignInResult>.Ok(new SignInResult(
+            token.AccessToken,
+            token.TokenType,
+            token.ExpiresAt,
+            new SignInUser(
+                applicant.Id,
+                nameof(UserType.Applicant),
+                IsSuperAdmin: false,
+                EmployeeCode: null,
+                applicant.FullName,
+                [Roles.Applicant],
+                [],
+                OrgUnitId: null),
+            rotated.Grant.SessionId,
+            rotated.Grant.RefreshToken,
+            rotated.Grant.RefreshExpiresAt));
     }
 
     /// <summary>The token plus the session it belongs to; the one place the two are put together.</summary>

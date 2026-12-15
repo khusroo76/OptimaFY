@@ -506,7 +506,7 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 | PUT | `/api/v1/core/roles/{code}` | `roles.write` | Create a role or replace its bundle |
 | GET | `/api/v1/core/audit` | `audit.read` | Paged audit trail (`?entityType=&entityId=&action=&pageNumber=&pageSize=`) |
 | POST | `/api/auth/agent-token` | Anonymous, **403 by default** | Legacy employee-code token — only answers with `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens: true` |
-| POST | `/api/auth/applicant-token` | Anonymous | Token for `{ "externalId", "email", "fullName" }` (gated by `AllowApplicantExternalIdTokens`, default on) |
+| POST | `/api/auth/applicant-token` | Anonymous, **403 by default** | Legacy IMS token — only answers with `OptimumCore:Auth:AllowApplicantExternalIdTokens: true`; applicants sign in under `/api/v1/core/applicant` |
 | POST | `/api/agents/` | Administrator | Register or update an agent |
 | GET | `/api/agents/` | BusinessUser | List (`?role=`, `?includeInactive=`) |
 | POST | `/api/agents/{agentId}/deactivate` | Administrator | Deactivate |
@@ -1186,7 +1186,7 @@ SMS template. Transports are simulated: `SimulatedNotificationSender` logs the m
 | `POST /api/v1/core/auth/verify-otp` | `{ "challengeId": "otp_1f3a9c2d", "otp": "605714" }` | 200 the same `SignInResult` (no `otp`) | **Anonymous** |
 | `GET /api/v1/core/auth/password-policy` | — | 200 `{ success, message, data: { "minLength": 10 } }` | **Anonymous** |
 | `POST /api/auth/agent-token` | `{ "employeeCode": "EMP-1001" }` | **403 `forbidden`** unless `AllowLegacyEmployeeCodeTokens` | **Anonymous** |
-| `POST /api/auth/applicant-token` | `{ "externalId": "APP-1001", "email": "k@example.com", "fullName": "Katherine Johnson" }` | 200 `TokenResponse` | **Anonymous** |
+| `POST /api/auth/applicant-token` | `{ "externalId": "APP-1001", "email": "k@example.com", "fullName": "Katherine Johnson" }` | **403 `forbidden`** unless `AllowApplicantExternalIdTokens` | **Anonymous** |
 | `POST /api/agents/` | the registration body below | **201** `AgentResponse` | Administrator |
 | `GET /api/agents/?role=&includeInactive=` | — | 200 bare `AgentResponse[]`, lowest caseload first | BusinessUser |
 | `POST /api/agents/{agentId}/deactivate` | — (no body) | 200 `AgentResponse` with `isActive: false` | Administrator |
@@ -1255,11 +1255,11 @@ challenge, step 2 returns the token) needs a delivery channel first and is
   "roles": ["validation_agent"], "isActive": true, "openCaseload": 7 }
 ```
 
-A token is also minted from an existing agent record (`POST /api/agents/`) or from an applicant's external id
-(`POST /api/auth/applicant-token`), and it is re-issued by calling the same route again — those two legacy
-routes predate password sign-in. There is still **no refresh route**: a token is renewed by signing in again.
-An applicant is registered on first use (`externalId` is the key) and always receives the single role
-`applicant`.
+A token is also minted from an existing agent record (`POST /api/agents/`), and it is re-issued by calling the
+same route again — the legacy route predates password sign-in. Both legacy routes (`agent-token`,
+`applicant-token`) are closed by default. Applicants sign in themselves through the two-step flow under
+`/api/v1/core/applicant` (see [v1 applicant self-service](#v1-applicant-self-service--apiv1coreapplicant)) and
+always receive the single role `applicant`; a session is renewed by `POST /api/v1/core/auth/refresh`.
 
 ### v1 user management
 
@@ -1309,6 +1309,77 @@ GET /api/v1/core/users?pageSize=2&status=Active&sortBy=employeeCode&sortDirectio
 ignored parameter. `password` is honoured on **create only** — later changes go through
 `PUT /api/v1/core/users/{id}/password`, which is audited as `user.password-changed`.
 
+
+### v1 applicant self-service — `/api/v1/core/applicant`
+
+Thirteen routes for the applicant portal, all in the v1 envelope. The sign-up form is anonymous; everything
+else is either the two-step sign-in or is scoped to the `sub` of the applicant token (never an id from the
+body).
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/clients` | Anonymous | The picker: active clients whose onboarding status is `Published` |
+| GET | `/identity-document-types` | Anonymous | Active rows of the `identity-document-types` reference-data set (`PASSPORT`, `NATIONAL_ID`, `RESIDENCE_PERMIT`) |
+| POST | `/identity-documents/scan` | Anonymous | `{ "contentBase64": "...", "contentType": "text/plain" }` or `{ "mrzText": "P<UTO...\nL8989..." }` → `MrzScanResponse` |
+| POST | `/register` | Anonymous | Sign-up against a published client; **201** `ApplicantRegisterResponse` |
+| POST | `/sign-in` | Anonymous | Step 1: `{ customerId, email, password, isDev? }` → `ApplicantChallengeResponse` (never a token) |
+| POST | `/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `ApplicantSessionResponse` with the token **and** the dashboard |
+| POST | `/password/change/request` | `policy.applicant` | `{ currentPassword, isDev? }` → code for the password change |
+| POST | `/password/change/confirm` | Anonymous (the code is the credential) | `{ challengeId, otp, newPassword, confirmPassword? }` → `ApplicantPasswordChangedResponse` |
+| POST | `/password/forgot` | Anonymous | `{ customerId, email, isDev? }` → code for a forgotten password (same confirm route consumes it) |
+| GET | `/profile` | `policy.applicant` | `ApplicantProfileResponse` |
+| PUT | `/profile` | `policy.applicant` | Partial edit; **409 `case_in_progress`** while a case is in flight |
+| POST | `/identity-documents` | `policy.applicant` | `{ documentType, fileName, contentType, contentBase64 }` → **201** `ApplicantDocumentResponse` |
+| GET | `/dashboard` | `policy.applicant` | Profile + cases (current status only) + document metadata |
+
+**The identifier is composite.** An applicant signs in with `customerId` + `email`; the credential row is keyed
+by `{CLIENTCODE}:{email}` (`Applicant.ComposeExternalId`), so one mailbox may be an applicant of two clients
+and a duplicate is only a duplicate **within** one client (`409 duplicate_applicant`, checked on both email and
+identity-document number).
+
+**Sign-up.** Required: `customerId`, `email`, `firstName`, `lastName`, `dateOfBirth`, `nationality`,
+`identityDocumentType`, `identityDocumentNumber`, `identityDocumentExpiry`. `password` is optional: when it is
+omitted the platform generates a temporary one, emails it (`auth.temporary-password`) and marks the credential
+`MustSetPassword`, so the next sign-in answers `mustChangePassword: true`. On a host with
+`AllowDevOtpResponse` the caller may send `isDev: 1` to have the temporary password echoed in the response.
+An optional `mrzText` is parsed and compared with the typed fields; every difference is a **warning**, never a
+refusal (the form is the declaration, the scan is a convenience). An expired document, an unknown type or a
+draft client is refused before a row exists.
+
+**The scan.** The parser is ICAO 9303 (`PassportMrz.Parse`, TD1/TD2/TD3) and verifies every check digit: an
+unreadable payload is `400 mrz_unreadable`, a bad check digit or an impossible date is `400 mrz_invalid`. This
+build ships no OCR engine: a `text/*` payload (OCR in the browser) or an explicit `mrzText` is parsed, and an
+image payload is `503 mrz_ocr_unavailable` until a host registers an OCR-backed `IMrzReader`.
+
+**Sign-in is always two steps.** Step 1 verifies the password and answers
+`{ challengeId, expiresAt, expiresInSeconds, purpose: "sign-in", mustChangePassword, otp? }` — never a token.
+Step 2 redeems the code for the access token, the refresh pair and the dashboard:
+
+```json
+{ "success": true, "message": "Authentication successful.",
+  "data": { "accessToken": "eyJhbGci…", "tokenType": "Bearer", "expiresAt": "2026-12-01T19:25:20+00:00",
+            "user": { "applicantId": "…", "customerId": "ACME", "email": "applicant@example.com",
+                      "fullName": "ANNA MARIA ERIKSSON", "roles": ["applicant"] },
+            "sessionId": "sess_…", "refreshToken": "rt_…", "refreshExpiresAt": "2026-12-02T03:25:20+00:00",
+            "mustChangePassword": false,
+            "dashboard": { "profile": { … }, "hasCaseInProgress": false, "casesUnavailable": false,
+                           "cases": [], "documents": [] } } }
+```
+
+The access token carries `user_type: "Applicant"`, the single role `applicant`, `actor: "Applicant"` and the
+`customer_id` claim. The shared `POST /api/v1/core/auth/refresh` rotates the session and rebuilds those claims.
+
+**The profile lock and the dashboard.** `PUT /profile` asks CaseEngine for the applicant's cases; any case
+that has not reached a terminal stage (`Finalised`, `HandedToQa`, `Cancelled`) locks the edit with
+`409 case_in_progress`, and an unreachable CaseEngine refuses the edit (`503 dependency_unavailable`). The
+dashboard degrades instead: `casesUnavailable: true` with an empty list, so an outage next door never locks an
+applicant out of their own page. `POST /identity-documents` accepts PDF/JPEG/PNG up to 5 MB
+(`400 document_type_not_allowed`, `400 document_too_large`), stores the bytes with their SHA-256 in
+`ApplicantDocuments`, and lists metadata only.
+
+New error codes: `duplicate_applicant` (409), `applicant_not_found` (404), `applicant_inactive` (403),
+`case_in_progress` (409), `mrz_unreadable` / `mrz_invalid` (400), `mrz_ocr_unavailable` (503),
+`identity_document_type_not_allowed` (400), `identity_document_not_found` (404).
 
 ### v1 client management
 

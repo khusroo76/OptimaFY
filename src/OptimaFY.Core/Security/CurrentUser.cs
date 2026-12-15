@@ -19,6 +19,13 @@ public static class OptimaFyClaims
     public const string EmployeeCode = "employee_code";
 
     /// <summary>
+    /// The client (customer) code an applicant belongs to. Set only on applicant tokens: it is the second
+    /// half of the sign-in identifier (<c>{CLIENTCODE}:{email}</c>), so the portal can show the right client
+    /// without asking for the code again.
+    /// </summary>
+    public const string CustomerId = "customer_id";
+
+    /// <summary>
     /// <c>Internal</c>, <c>Pro</c> or <c>Applicant</c>. A token that omits it is read elsewhere as
     /// <c>Internal</c>, which is why every issuer must set it.
     /// </summary>

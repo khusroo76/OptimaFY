@@ -43,6 +43,7 @@ public static class ReferenceDataSets
     public const string Countries = "countries";
     public const string Currencies = "currencies";
     public const string DocumentTypes = "document-types";
+    public const string IdentityDocumentTypes = "identity-document-types";
     public const string Genders = "genders";
     public const string MaritalStatuses = "marital-statuses";
     public const string Languages = "languages";
@@ -57,6 +58,9 @@ public static class ReferenceDataSets
             IsTyped: true, IsSystem: true, AllowsDelete: false),
         new(DocumentTypes, "Document types", "أنواع المستندات",
             "What a case document may be. A type carries the MIME list and the size cap intake enforces.",
+            IsTyped: false, IsSystem: true, AllowsDelete: true),
+        new(IdentityDocumentTypes, "Identity document types", "أنواع إثبات الهوية",
+            "What an applicant may register and upload as proof of identity (passport, national ID, residence permit).",
             IsTyped: false, IsSystem: true, AllowsDelete: true),
         new(Genders, "Genders", "الجنس",
             "The gender vocabulary a personal-data field or a staff record picks from.",

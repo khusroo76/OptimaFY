@@ -97,6 +97,22 @@ notification_not_retryable` when it is not `Failed`/`Abandoned`; `404 notificati
 
 ## Templates
 
+The seeder ships the case lifecycle templates (`case.submitted`, `case.assigned`,
+`case.checks-started`, `case.intake-received`, `case.intake-rejected`, `case.insufficiency-raised`,
+`insufficiency.attempt-*`, `insuff.window-expired`, `case.corrections-*`, `case.marked-sufficient`,
+`case.finalised`, `case.handed-to-qa`, `sla.breach`, `spoke.mlr-gap`) plus the four applicant-account
+templates the applicant portal relies on:
+
+| Key | Channel | Tokens |
+|---|---|---|
+| `auth.applicant-welcome` | Email | `applicantName`, `customerName` |
+| `auth.otp` | Email | `applicantName`, `otpCode`, `expiresInMinutes`, `purpose` (`sign-in`, `password-change`, `password-reset`) |
+| `auth.temporary-password` | Email | `applicantName`, `email`, `temporaryPassword` |
+| `auth.password-changed` | Email | `applicantName`, `changedAt` |
+
+Seeding is insert-if-missing, so an existing database picks the four rows up on the next start without
+overwriting an edited template.
+
 ### List
 
 ```http

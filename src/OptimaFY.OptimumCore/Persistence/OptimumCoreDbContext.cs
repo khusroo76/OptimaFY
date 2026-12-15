@@ -20,6 +20,8 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<Applicant> Applicants => Set<Applicant>();
 
+    public DbSet<ApplicantDocument> ApplicantDocuments => Set<ApplicantDocument>();
+
     public DbSet<Role> Roles => Set<Role>();
 
     public DbSet<Permission> Permissions => Set<Permission>();
@@ -133,10 +135,40 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         {
             entity.ToTable("Applicants");
             entity.HasKey(applicant => applicant.Id);
-            entity.Property(applicant => applicant.ExternalId).HasMaxLength(100).IsRequired();
+            entity.Property(applicant => applicant.ExternalId).HasMaxLength(340).IsRequired();
             entity.Property(applicant => applicant.Email).HasMaxLength(320).IsRequired();
             entity.Property(applicant => applicant.FullName).HasMaxLength(200).IsRequired();
+            entity.Property(applicant => applicant.CustomerId).HasMaxLength(10);
+            entity.Property(applicant => applicant.PhoneNumber).HasMaxLength(32);
+            entity.Property(applicant => applicant.FirstName).HasMaxLength(100);
+            entity.Property(applicant => applicant.LastName).HasMaxLength(100);
+            entity.Property(applicant => applicant.FatherName).HasMaxLength(100);
+            entity.Property(applicant => applicant.Gender).HasMaxLength(1);
+            entity.Property(applicant => applicant.Nationality).HasMaxLength(3);
+            entity.Property(applicant => applicant.IdentityDocumentType).HasMaxLength(50);
+            entity.Property(applicant => applicant.IdentityDocumentNumber).HasMaxLength(50);
+            entity.Property(applicant => applicant.MrzText).HasMaxLength(200);
+            entity.Property(applicant => applicant.RowVersion).IsRowVersion();
             entity.HasIndex(applicant => applicant.ExternalId).IsUnique();
+            entity.HasIndex(applicant => new { applicant.CustomerId, applicant.Email });
+            entity.HasIndex(applicant => new { applicant.CustomerId, applicant.IdentityDocumentNumber });
+        });
+
+        modelBuilder.Entity<ApplicantDocument>(entity =>
+        {
+            entity.ToTable("ApplicantDocuments");
+            entity.HasKey(document => document.Id);
+            entity.Property(document => document.DocumentType).HasMaxLength(50).IsRequired();
+            entity.Property(document => document.FileName).HasMaxLength(200).IsRequired();
+            entity.Property(document => document.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(document => document.Sha256).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.Content).HasColumnType("varbinary(max)").IsRequired();
+            entity.Property(document => document.RowVersion).IsRowVersion();
+            entity.HasIndex(document => new { document.ApplicantId, document.DocumentType });
+            entity.HasOne<Applicant>()
+                .WithMany()
+                .HasForeignKey(document => document.ApplicantId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         ConfigureAccess(modelBuilder);

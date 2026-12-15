@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -99,20 +100,64 @@ public static class CaseEndpoints
             .WithTags("Internal")
             .WithName("DeactivateClientCases");
 
+        // Machine-to-machine, the other way round again: OptimumCore reads one applicant's cases for the
+        // applicant dashboard and for the profile lock that refuses an edit while a case is in flight.
+        endpoints.MapGet("/internal/cases/by-applicant/{applicantId}", async (
+                string applicantId,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await service.GetForApplicantAsync(applicantId, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("GetApplicantCases");
+
+        // The applicant portal's own case list. The applicant id comes from the token, never from the query.
+        endpoints.MapGet("/api/applicant/cases", async (
+                ClaimsPrincipal principal,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await service.GetForApplicantAsync(ApplicantSubject(principal) ?? string.Empty, cancellationToken)))
+            .RequireAuthorization(Policies.Applicant)
+            .WithTags("Applicant")
+            .WithName("ListApplicantCases");
+
         return endpoints;
     }
 
     private static Task<IResult> SubmitAsync(
+        ClaimsPrincipal principal,
         SubmitCaseRequest request,
         CaseService service,
         CancellationToken cancellationToken) =>
-        service.SubmitAsync(request, cancellationToken).ToApiResultAsync(StatusCodes.Status201Created);
+        service.SubmitAsync(WithTokenApplicant(request, principal), cancellationToken)
+            .ToApiResultAsync(StatusCodes.Status201Created);
 
     private static Task<IResult> IntakeAsync(
+        ClaimsPrincipal principal,
         IntakeCaseRequest request,
         CaseService service,
         CancellationToken cancellationToken) =>
-        service.IntakeAsync(request, cancellationToken).ToApiResultAsync(StatusCodes.Status201Created);
+        service.IntakeAsync(WithTokenApplicant(request, principal), cancellationToken)
+            .ToApiResultAsync(StatusCodes.Status201Created);
+
+    /// <summary>
+    /// An applicant token names the applicant; the body is not trusted to. A staff caller (admin) keeps the id
+    /// the body carries, because staff submit on the applicant's behalf.
+    /// </summary>
+    private static SubmitCaseRequest WithTokenApplicant(SubmitCaseRequest request, ClaimsPrincipal principal) =>
+        principal.IsInRole(Roles.Applicant) && ApplicantSubject(principal) is { } subject
+            ? request with { ApplicantId = subject }
+            : request;
+
+    private static IntakeCaseRequest WithTokenApplicant(IntakeCaseRequest request, ClaimsPrincipal principal) =>
+        principal.IsInRole(Roles.Applicant) && ApplicantSubject(principal) is { } subject
+            ? request with { ApplicantId = subject }
+            : request;
+
+    private static string? ApplicantSubject(ClaimsPrincipal principal) =>
+        Guid.TryParse(principal.FindFirst(OptimaFyClaims.Subject)?.Value, out var subject)
+            ? subject.ToString()
+            : null;
 
     private static async Task<IResult> GetAsync(
         Guid caseId,

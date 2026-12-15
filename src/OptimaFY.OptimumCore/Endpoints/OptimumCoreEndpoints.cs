@@ -33,6 +33,7 @@ public static class OptimumCoreEndpoints
         endpoints.MapV1LookupEndpoints();
         endpoints.MapV1ReferenceDataEndpoints();
         endpoints.MapV1DefinitionEndpoints();
+        endpoints.MapV1ApplicantEndpoints();
 
         return endpoints;
     }

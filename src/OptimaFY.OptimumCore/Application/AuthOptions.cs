@@ -16,10 +16,10 @@ public sealed class AuthOptions
     public bool AllowLegacyEmployeeCodeTokens { get; set; }
 
     /// <summary>
-    /// <c>POST /api/auth/applicant-token</c>. On by default: an applicant has no password in this
-    /// build and IMS remains the system of record for their identity.
+    /// <c>POST /api/auth/applicant-token</c>. Off by default now that applicants sign in themselves: an IMS
+    /// external id alone is no longer a credential (see <c>/api/v1/core/applicant/sign-in</c>).
     /// </summary>
-    public bool AllowApplicantExternalIdTokens { get; set; } = true;
+    public bool AllowApplicantExternalIdTokens { get; set; }
 
     /// <summary>
     /// When set, even an enabled legacy route requires this shared secret in

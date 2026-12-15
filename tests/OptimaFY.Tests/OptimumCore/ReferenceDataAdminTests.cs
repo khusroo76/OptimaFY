@@ -106,7 +106,8 @@ public sealed class ReferenceDataAdminTests
         var first = await harness.SeedReferenceDataAsync();
 
         Assert.Equal(
-            ReferenceDataSeed.DocumentTypes.Length + ReferenceDataSeed.Genders.Length
+            ReferenceDataSeed.DocumentTypes.Length + ReferenceDataSeed.IdentityDocumentTypes.Length
+            + ReferenceDataSeed.Genders.Length
             + ReferenceDataSeed.MaritalStatuses.Length + ReferenceDataSeed.Languages.Length,
             first);
 

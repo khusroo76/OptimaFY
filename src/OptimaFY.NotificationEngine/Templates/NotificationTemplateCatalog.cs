@@ -253,6 +253,53 @@ public static class NotificationTemplateCatalog
 
             Review the gap and raise an insufficiency if the applicant must supply more evidence.
             """),
+
+        // applicant self-service: sign-up, the one-time code, a temporary password and a password change
+        new("auth.applicant-welcome", NotificationChannel.Email,
+            "OptimaFY: welcome to your applicant account",
+            """
+            Dear {{applicantName}},
+
+            Your applicant account for {{customerName}} has been created.
+
+            Sign in with your email address and the password you chose. We will email you a one-time code
+            each time you sign in.
+
+            You can follow the progress of your cases from your applicant dashboard.
+            """),
+
+        new("auth.otp", NotificationChannel.Email,
+            "OptimaFY: your one-time code",
+            """
+            Dear {{applicantName}},
+
+            Your OptimaFY one-time code for {{purpose}} is {{otpCode}}.
+
+            It expires in {{expiresInMinutes}} minute(s). If you did not ask for this code, do not share it
+            and sign in to review your account.
+            """),
+
+        new("auth.temporary-password", NotificationChannel.Email,
+            "OptimaFY: your temporary password",
+            """
+            Dear {{applicantName}},
+
+            Your applicant account has a temporary password: {{temporaryPassword}}
+
+            Sign in with {{email}} and this password. You will be asked to choose a new password before you
+            can continue.
+            """),
+
+        new("auth.password-changed", NotificationChannel.Email,
+            "OptimaFY: your password was changed",
+            """
+            Dear {{applicantName}},
+
+            Your applicant account password was changed on {{changedAt}} and every signed-in session was
+            signed out.
+
+            If this was not you, reset your password immediately and contact your client administrator.
+            """),
     ];
 
     /// <summary>

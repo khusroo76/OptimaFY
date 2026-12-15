@@ -121,6 +121,56 @@ The list is filtered on `CaseFile.CustomerId`, and the detail routes answer **40
 KAM cannot confirm that a case outside its clients exists. An empty code set means "see nothing", never
 "see everything". See [OptimumCore](13-OptimumCore#a-key-account-manager-sees-its-own-clients-cases-and-nothing-else).
 
+## Applicant sign-in
+
+An applicant is a first-class principal with its own credential row (`UserType.Applicant`) and its own
+two-step flow under `/api/v1/core/applicant`:
+
+| Step | What proves what |
+|---|---|
+| `POST /sign-in` | The password proves the credential; the response is a **challenge**, never a token |
+| `POST /verify-otp` | The code proves the mailbox; only now is an access token plus refresh pair minted |
+
+The credential identifier is composite — `{CLIENTCODE}:{email}` (`Applicant.ComposeExternalId`) — so the
+unique `(UserType, Identifier)` index makes "one email per client" real in the database: the same mailbox may
+be an applicant of two clients, never twice of one. The same decoy-hash timing guard, lockout ladder and
+`account_inactive` rule as staff sign-in apply; an inactive client locks its applicants out too.
+
+A code issued for a staff sign-in (`UserType.Internal`) cannot open an applicant session, and the reverse is
+refused by the purpose check on the staff flow. A temporary password issued at sign-up marks the credential
+`MustSetPassword`; the sign-in challenge and the session both carry `mustChangePassword`, and the password is
+only cleared by a one-time-code confirmed change (`POST /password/change/confirm`), which also revokes every
+live session of that applicant (`reason: "password-changed"`).
+
+**The anonymous `POST /api/auth/applicant-token` is now off by default.** An IMS external id alone is no
+longer a credential: `OptimumCore:Auth:AllowApplicantExternalIdTokens` flipped to `false`. A host that still
+needs the legacy route can opt in, with the same shared-key gate the staff route carries.
+
+**Token claims.** An applicant token carries exactly one role, `applicant`, `user_type: "Applicant"`,
+`actor: "Applicant"` and the new `customer_id` claim (`OptimaFyClaims.CustomerId`,
+`{"customer_id": "ACME"}`). The role satisfies `policy.applicant` (`applicant` or `admin`) and nothing else —
+the `applicant` role holds **zero** permissions, so every permission-gated staff route refuses it at the
+claim check. `POST /api/v1/core/auth/refresh` rotates the applicant session and rebuilds those claims from the
+`Applicants` row.
+
+**Row-level scoping.** Applicant routes take the applicant id from the token's `sub`, never from the body. The
+intake route (`POST /api/cases/intake` and `POST /api/cases/`) overwrites `applicantId` with `sub` when the
+caller holds the `applicant` role, and the applicant case list lives at `GET /api/applicant/cases` (CaseEngine,
+`policy.applicant`) filtered on the same `sub`. OptimumCore reads an applicant's cases only through the
+internal route `GET /internal/cases/by-applicant/{applicantId}` (`policy.internal-service`).
+
+**The profile lock fails closed; the dashboard degrades.** `PUT /api/v1/core/applicant/profile` refuses the
+edit (`409 case_in_progress`) while any case is in flight, and refuses it too (`503 dependency_unavailable`)
+when CaseEngine cannot be read — a guard that cannot see the cases it protects is not a guard. The dashboard
+deliberately does the opposite: it answers with `casesUnavailable: true` and an empty list, so a neighbour's
+outage never locks an applicant out of their own page.
+
+**MRZ scanning has no OCR engine in this build.** `POST /identity-documents/scan` parses the ICAO 9303 zone
+from `text/*` (OCR in the browser) or an explicit `mrzText`, and verifies every check digit
+(`400 mrz_unreadable` / `400 mrz_invalid`). An image payload is refused with `503 mrz_ocr_unavailable` until
+a host registers an OCR-backed `IMrzReader` — the seam exists so adding Tesseract later is a DI registration,
+not a route change.
+
 ## Policies
 
 | Policy | Rule |
@@ -161,6 +211,9 @@ authorisation and business authorisation are separate checks on purpose.
   "aud": "optima-fy"
 }
 ```
+
+An applicant token carries `"user_type": "Applicant"`, `"role": ["applicant"]`, `"actor": "Applicant"` and
+`"customer_id": "ACME"` instead of `branch` and any permission claims.
 
 `Jwt:SigningKey` must be at least 32 bytes; `JwtOptions.Validate` refuses to start otherwise. The
 development default is a placeholder — override it per environment (`Jwt__SigningKey`) before any

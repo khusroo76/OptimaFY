@@ -111,8 +111,9 @@ The employee code alone mints nothing. `POST /api/auth/agent-token` still exists
 predate the change but answers **403 `forbidden`** unless the host sets
 `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens: true`; read
 [Legacy staff route](#legacy-staff-route--closed-by-default) before turning it back on.
-`POST /api/auth/applicant-token` stays open (`AllowApplicantExternalIdTokens`) because IMS owns
-applicant identity and applicants hold no password in this build.
+`POST /api/auth/applicant-token` is **closed by default too** (`AllowApplicantExternalIdTokens: false`):
+applicants now register and sign in themselves through the two-step flow under `/api/v1/core/applicant`
+(see [the applicant path — shipped](#the-applicant-path--shipped)).
 
 Passwords live in `CoreCredentials` (one row per principal, `{ userType, subjectId }`), hashed with
 PBKDF2-HMAC-SHA256 at 210 000 iterations, salt per row, and verified in constant time
@@ -159,7 +160,7 @@ Once enabled, the legacy answers are the v0 envelope:
   neither route now exists as a security boundary, so prefer the password route's single
   `invalid_credentials` answer.
 
-### Applicant: external id
+### Applicant: external id (legacy, closed by default)
 
 ```http
 POST /api/auth/applicant-token
@@ -170,10 +171,14 @@ Content-Type: application/json
 { "externalId": "APL-1", "email": "noor@example.com", "fullName": "Noor Al-Harbi" }
 ```
 
-Response: the same `TokenResponse`, with `roles: ["applicant"]` and `subject` = the internal applicant id.
-The token carries **no** `permission` claim, so every `/api/core/*` route answers 403 — that is by design,
-not a bug. The applicant row is created on first call (IMS stays the system of record); `fullName` is
-optional and falls back to the email. A missing `externalId` or `email` is **400**:
+> **Closed by default since applicant self-service shipped.** `AllowApplicantExternalIdTokens` is `false`,
+> so this route answers **403 `forbidden`** unless a host explicitly opts in. Applicants sign up and sign in
+> under `/api/v1/core/applicant` instead — see [the applicant path — shipped](#the-applicant-path--shipped).
+
+When a host does opt in, the response is the same `TokenResponse`, with `roles: ["applicant"]` and `subject`
+= the internal applicant id. The token carries **no** `permission` claim, so every `/api/core/*` route answers
+403 — that is by design, not a bug. The applicant row is created on first call (IMS stays the system of
+record); `fullName` is optional and falls back to the email. A missing `externalId` or `email` is **400**:
 
 ```json
 {
@@ -2031,9 +2036,10 @@ record breaks the tie). The SPA never calls it with a bearer token — it is ser
 
 - **No refresh token in this release.** Keep the access token in memory and the identifier in
   `sessionStorage`; on a 401 with a well-formed token, re-issue rather than retry.
-- **`Pro` and `Applicant` sign-in is not built.** `POST /api/v1/core/auth/login` answers
-  `501 not_implemented` for those `userType` values; applicants keep using
-  `POST /api/auth/applicant-token`.
+- **`Pro` sign-in is not built; `Applicant` sign-in has its own routes.** `POST /api/v1/core/auth/login`
+  still answers `501 not_implemented` for `userType: "Pro"` (and `Applicant`), because applicants sign in
+  through their own two-step flow under `/api/v1/core/applicant` — see
+  [the applicant path — shipped](#the-applicant-path--shipped).
 - **The legacy staff token is closed by default.** `POST /api/auth/agent-token` answers 403 unless the host
   turns `OptimumCore:Auth:AllowLegacyEmployeeCodeTokens` on. Do not build a screen against it.
 
@@ -2067,21 +2073,23 @@ gateway route is an extra entry, not a rewrite.
 | 6 | Does deactivating an office cascade to its teams, or block? | today it blocks (`org_unit_has_children`); a cascade would be silent data loss for the members |
 | 7 | Does `POST /api/auth/applicant-token` survive v1? | see below — it is the one genuinely breaking change in this chapter |
 
-### The applicant path is the breaking change
+### The applicant path — shipped
 
-Today `POST /api/auth/applicant-token` mints a token from an `externalId` and an email, with **no credential
-of any kind** — the portal's trust in the IMS reference is the whole proof. v1 replaces it with first
-contact: identifier + password, then an OTP, then a password of their own.
+`POST /api/auth/applicant-token` used to mint a token from an `externalId` and an email with **no credential
+of any kind**. It is now off by default (`OptimumCore:Auth:AllowApplicantExternalIdTokens: false`), and
+applicants have their own thirteen routes under `/api/v1/core/applicant`:
 
-| Step | Today | Target v1 |
-|---|---|---|
-| 1 | `POST /api/auth/applicant-token { externalId, email, fullName }` | `POST /api/v1/core/auth/login { userType: "Applicant", identifier, password }` |
-| 2 | — | OTP challenge (`data.otpRequired`) |
-| 3 | — | `POST /api/v1/core/auth/verify-otp { challengeId, otp }` |
-| 4 | — | `POST /api/v1/core/auth/first-login { challengeId, newPassword, confirmPassword }` |
-| 5 | — | `POST /api/v1/core/auth/login` again for the real token |
+| Step | Route |
+|---|---|
+| 1 | `POST /api/v1/core/applicant/register` — sign-up against a published client (email + identity document unique **per client**) |
+| 2 | `POST /api/v1/core/applicant/sign-in { customerId, email, password }` — a challenge, never a token |
+| 3 | `POST /api/v1/core/applicant/verify-otp { challengeId, otp }` — the token, the refresh pair and the dashboard |
+| 4 | `POST /api/v1/core/applicant/password/change/request` → `POST /api/v1/core/applicant/password/change/confirm` — the first-login/forced-change path, and the same pair for `password/forgot` |
+| 5 | `GET /api/v1/core/applicant/profile`, `PUT /profile`, `POST /identity-documents`, `GET /dashboard` — the signed-in surface |
 
-The row in `Applicants` is still created on first contact, because IMS remains the system of record — but it
-now hangs off a credential, and `POST /api/auth/applicant-token` must be disabled the day v1 goes live, or it
-is a permanent bypass of the OTP.
+The credential identifier is composite — `{CLIENTCODE}:{email}` — so one mailbox may be an applicant of two
+clients, never twice of one. The flow, the profile lock and the MRZ scan are described in
+[API reference](../04-API-Reference#v1-applicant-self-service--apiv1coreapplicant),
+[Security model](../07-Security-Model#applicant-sign-in) and the SPA recipe in
+[04 · Login and Dashboards](04-Login-and-Dashboards#recipe-7--applicant-sign-up-sign-in-and-the-dashboard).
 

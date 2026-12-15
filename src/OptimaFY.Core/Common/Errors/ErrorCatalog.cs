@@ -221,6 +221,17 @@ public static class ErrorCatalog
         new(ErrorCodes.IntakeDuplicateCheck, "Duplicate check in intake", "The intake names the same check twice."),
         new(ErrorCodes.IntakeCheckUnresolved, "Intake check unresolved", "A requested check is neither in the package nor adopted by the client."),
         new(ErrorCodes.IntakeDocumentMissing, "Intake document missing", "A dispatched check has no submitted document."),
+
+        // Applicant self-service (`/api/v1/core/applicant`)
+        new(ErrorCodes.DuplicateApplicant, "Duplicate applicant", "The email or identity document is already registered against this customer."),
+        new(ErrorCodes.ApplicantNotFound, "Applicant not found", "No applicant account exists for that customer and email."),
+        new(ErrorCodes.ApplicantInactive, "Applicant inactive", "The applicant account is deactivated."),
+        new(ErrorCodes.CaseInProgress, "Case in progress", "A case is in flight, so the profile details are locked until it is finalised."),
+        new(ErrorCodes.MrzUnreadable, "MRZ unreadable", "No machine-readable zone the parser recognises was found in the payload."),
+        new(ErrorCodes.MrzInvalid, "MRZ invalid", "An MRZ line was found but a check digit or a date fails validation."),
+        new(ErrorCodes.MrzOcrUnavailable, "MRZ OCR unavailable", "The payload is an image and this host has no OCR engine configured to read it."),
+        new(ErrorCodes.IdentityDocumentTypeNotAllowed, "Identity document type not allowed", "The type is not in the identity-document-types reference-data set."),
+        new(ErrorCodes.IdentityDocumentNotFound, "Identity document not found", "The applicant has no uploaded document with that id."),
     ];
 
     private static readonly Dictionary<string, ErrorCodeInfo> ByCode =

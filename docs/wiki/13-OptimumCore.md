@@ -586,6 +586,37 @@ The pre-existing `/api/auth/*` and `/api/agents*` contracts are unchanged, inclu
 `GET /api/agents`; the richer records live under `/api/core`. Full request and response samples:
 [API reference](04-API-Reference#v1-user-management).
 
+## Applicant self-service
+
+OptimumCore owns the applicant's own account: `Applicants` grew from an IMS projection into a full record
+(`CustomerId`, names, father name, date of birth, gender, nationality, identity-document type/number/expiry,
+`MrzText`, `IsActive`), and a new `ApplicantDocuments` table stores the uploaded bytes (`varbinary(max)`, ≤5 MB)
+with their SHA-256 — CaseEngine is metadata-only by design, so the bytes need a home of their own.
+
+| Route group | Service (`Application/Applicants`) | What it owns |
+|---|---|---|
+| `/clients`, `/identity-document-types` | `ApplicantDirectory` | The pickers: active `Published` clients and the seeded `identity-document-types` set |
+| `/identity-documents/scan` | `ApplicantDirectory` + `IMrzReader` | `PassportMrz.Parse` (ICAO 9303 TD1/TD2/TD3, every check digit) |
+| `/register` | `ApplicantRegistration` | The published-client guard, uniqueness per client, the policy, the temporary password, welcome email |
+| `/sign-in`, `/verify-otp` | `ApplicantAuthentication` | Two-step sign-in; the token + dashboard only after the code |
+| `/password/change/*`, `/password/forgot` | `ApplicantPasswords` | `PasswordReset` one-time codes; confirm revokes every session |
+| `/profile`, `/dashboard` | `ApplicantProfiles` | The case-in-progress lock and the dashboard composition |
+| `/identity-documents` | `ApplicantDocuments` | Base64 upload, MIME allow-list, 5 MB cap, SHA-256 |
+
+Supporting pieces: `ApplicantCredentials` (the composite identifier, password policy rules, the temporary
+password generator), `ApplicantNotifications` (the four `auth.*` commands on the notification outbox),
+`IApplicantCaseGateway` / `CaseEngineApplicantCases` (the HTTP client onto
+`GET /internal/cases/by-applicant/{applicantId}`), and the `OptimumCore:Auth` switch
+`AllowApplicantExternalIdTokens`, now `false`.
+
+Reference data gained one set: `identity-document-types` (`PASSPORT`, `NATIONAL_ID`, `RESIDENCE_PERMIT`),
+seeded insert-if-missing like the other flat sets. The migration is `AddApplicantSignUp`; it also carries the
+C9 tables (`CoreUserSessions`, `CoreTokenDenylist`, `Pros`) the snapshot had not picked up yet. The audit
+trail gained `applicant.registered`, `applicant.profile-updated`, `applicant.password-changed` and
+`applicant.document-uploaded`, all written through `UserAuditLog.RecordFor` with the applicant as the actor;
+`UserAuditEntry.Summary` is clamped at 1000 characters in the entity, so a long name cannot fail an insert
+(G12 closed).
+
 ## Schema and migrations
 
 OptimumCore is the first service with **real EF migrations** and no `EnsureCreated`:

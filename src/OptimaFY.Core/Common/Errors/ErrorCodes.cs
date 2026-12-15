@@ -235,6 +235,31 @@ public static class ErrorCodes
     public const string IntakeCheckUnresolved = "intake_check_unresolved";
     public const string IntakeDocumentMissing = "intake_document_missing";
 
+    // Applicant self-service (`/api/v1/core/applicant`): sign-up, sign-in, password, profile, documents
+    /// <summary>The email or identity document is already registered against this customer (client).</summary>
+    public const string DuplicateApplicant = "duplicate_applicant";
+    public const string ApplicantNotFound = "applicant_not_found";
+    public const string ApplicantInactive = "applicant_inactive";
+
+    /// <summary>
+    /// The applicant has a case in flight, so the profile details the case was opened with are locked until
+    /// it is finalised (the case is the record of what was validated).
+    /// </summary>
+    public const string CaseInProgress = "case_in_progress";
+
+    /// <summary>The submitted payload carries no machine-readable zone (MRZ) the parser can recognise.</summary>
+    public const string MrzUnreadable = "mrz_unreadable";
+
+    /// <summary>An MRZ line was found but a check digit or a date fails, so the read is not trusted.</summary>
+    public const string MrzInvalid = "mrz_invalid";
+
+    /// <summary>The payload is an image and this host has no OCR engine configured to read it.</summary>
+    public const string MrzOcrUnavailable = "mrz_ocr_unavailable";
+
+    /// <summary>The identity-document type is not in the <c>identity-document-types</c> reference-data set.</summary>
+    public const string IdentityDocumentTypeNotAllowed = "identity_document_type_not_allowed";
+    public const string IdentityDocumentNotFound = "identity_document_not_found";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -255,10 +280,11 @@ public static class ErrorCodes
             or OrgUnitCalendarRequired or OrgUnitCalendarNotAllowed or OrgUnitCalendarInvalid
             or OrgUnitNotSeat or TeamMembershipRequired or TeamRoleInvalid or TeamReportsToInvalid
             or TeamNotInAgentUnit or PasswordPolicy or PasswordMismatch
-            or CurrentPasswordInvalid or InvalidRole => 400,
+            or CurrentPasswordInvalid or InvalidRole
+            or MrzUnreadable or MrzInvalid or IdentityDocumentTypeNotAllowed => 400,
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
-            or DevOtpNotEnabled => 403,
+            or DevOtpNotEnabled or ApplicantInactive => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound
@@ -267,7 +293,7 @@ public static class ErrorCodes
             or PackageDefinitionNotFound or CheckKeywordNotFound
             or ClientPackageNotFound or ClientCheckNotFound
             or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
-            or LookupItemNotFound => 404,
+            or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -290,13 +316,14 @@ public static class ErrorCodes
             or PersonalDataFieldExists or CountryCodeExists or CurrencyCodeExists
             or CheckKeywordExists
             or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
-            or DuplicateProCode => 409,
+            or DuplicateProCode
+            or DuplicateApplicant or CaseInProgress => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,
         // "conflict" means the item is not in the state the request assumes (nothing marked to clear,
         // a duplicate handover…), so it answers 409 like the concurrency path in ApiExceptionMiddleware.
         Conflict => 409,
-        NoAgentAvailable or DependencyUnavailable => 503,
+        NoAgentAvailable or DependencyUnavailable or MrzOcrUnavailable => 503,
         NotImplemented => 501,
         _ => 422,
     };

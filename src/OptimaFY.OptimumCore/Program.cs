@@ -79,6 +79,24 @@ builder.Services.AddHttpClient<
         OptimaFY.OptimumCore.Application.Clients.CaseEngineInFlightCases>(client =>
     client.Timeout = TimeSpan.FromSeconds(5));
 
+// The applicant portal's own window on CaseEngine: the dashboard's case list and the profile lock.
+builder.Services.AddHttpClient<
+        OptimaFY.OptimumCore.Application.Applicants.IApplicantCaseGateway,
+        OptimaFY.OptimumCore.Application.Applicants.CaseEngineApplicantCases>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5));
+
+// Applicant self-service: sign-up, the two-step sign-in, password change/reset, profile, documents.
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.IMrzReader,
+    OptimaFY.OptimumCore.Application.Applicants.PassportMrzReader>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantDirectory>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantCredentials>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantNotifications>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantRegistration>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantProfiles>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantDocuments>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantPasswords>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantAuthentication>();
+
 builder.Services.AddHostedService<AccessBootstrap>();
 
 // The country and currency masters ship with the platform: seeded idempotently so a fresh database can

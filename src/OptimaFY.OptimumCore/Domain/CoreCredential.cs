@@ -131,6 +131,16 @@ public sealed class CoreCredential
         MustSetPassword = false;
     }
 
+    /// <summary>
+    /// Marks the password as one the principal did not choose (a temporary password issued by the platform),
+    /// so the next sign-in carries <c>mustChangePassword</c> and the portal routes to the change flow.
+    /// </summary>
+    public void RequirePasswordChange(DateTimeOffset now)
+    {
+        MustSetPassword = true;
+        PasswordChangedAt = now;
+    }
+
     /// <summary>Follows an employee code / PRO code rename, so the sign-in identifier stays current.</summary>
     public void Rename(string identifier) => Identifier = Normalise(identifier);
 
