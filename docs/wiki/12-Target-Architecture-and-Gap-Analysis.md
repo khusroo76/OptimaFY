@@ -357,7 +357,7 @@ projection-per-store design would have needed, and the webhook decision removes 
 | `OptimaFY.Gateway` | — (routing only) | — | — | `/gateway/routes` |
 | `OptimaFY.OptimumCore` | User directory (users, roles, permissions, org hierarchy), client and agreement configuration, check catalogue, token issuance, assignment lookup | `identity.agent-upserted`, `identity.agent-deactivated` | — | `/api/auth/*`, `/api/agents`, `/api/core/*` |
 | `OptimaFY.CaseEngine` | Case aggregate, state machine, spoke projection, finalisation | `fy.case.events` (15 types) | `fy.spoke.events` | `/api/cases/*` |
-| `OptimaFY.SpokeEngine` | Education / employment / certification checks | `fy.spoke.events` | `fy.spoke.commands` | `/api/spokes/*` |
+| `OptimaFY.SpokeEngine` | Education / employment / certification checks | `fy.spoke.events` | `fy.spoke.commands` | `/api/checks/*` (deprecated alias `/api/spokes/*`) |
 | `OptimaFY.InsuffEngine` | Insufficiency aggregate, follow-up plan, evidence metadata, audit trail | `fy.insuff.events` (11 types) | `fy.case.events`, `fy.notification.events` | `/api/insufficiencies/*` |
 | `OptimaFY.CaseSlaEngine` | SLA clocks, bands, breach record | `fy.sla.events` | `fy.case.events` | `/api/sla/*` |
 | `OptimaFY.NotificationEngine` | Templates, rendered messages, delivery attempts | `fy.notification.events` | `fy.notification.commands` | `/api/notifications/*` |

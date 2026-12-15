@@ -135,7 +135,7 @@ Bare `PagedResponse` (no envelope), newest activity first:
 Then, for the row the agent opens, `GET /api/cases/{caseId}` (full `CaseResponse`), then
 `GET /api/sla/{caseId}` for the rings and `GET /api/notifications/case/{caseId}` for the message history.
 Those three are the only calls the detail pane needs — the check panel comes from `case.checks` or
-`GET /api/spokes/case/{caseId}`.
+`GET /api/checks/case/{caseId}` (deprecated alias `/api/spokes/case/{caseId}`).
 
 ## Recipe 2 — the badge counts: insufficiencies in one call
 

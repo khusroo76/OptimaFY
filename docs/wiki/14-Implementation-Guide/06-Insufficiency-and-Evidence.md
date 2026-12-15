@@ -17,7 +17,7 @@
 | 2. The applicant is told | system | NotificationEngine sends step 1 of the seven-step plan (`insufficiency.raised`) |
 | 3. The applicant opens the portal | applicant | `GET /api/cases/by-reference/{reference}` → `portalStatus: "PendingActionRequired"` and `insufficiencyReason` |
 | 4. The applicant reports back | applicant | `POST /api/insufficiencies/{id}/return` — "I uploaded the documents" → `status: Returned` |
-| 5. The agent re-validates | agent | `POST /api/spokes/{caseId}/{spoke}/corrections`, then `mlr-gap` / `mlr-met` ([03](03-Check-Creation)) |
+| 5. The agent re-validates | agent | `POST /api/checks/{caseId}/checks/{checkCode}/corrections`, then `mlr-gap` / `mlr-met` ([03](03-Check-Creation)) |
 | 6. Either side closes it | agent | `POST /api/insufficiencies/{id}/resolve` → `Resolved`; or the clock closes it → `HandedToQa` / `FulfilmentUnsuccessful` |
 
 While the loop is open, the clock keeps running on the **working** calendar ([07](07-Timers-and-SLA)), and

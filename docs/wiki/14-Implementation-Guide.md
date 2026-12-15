@@ -81,7 +81,8 @@ forwards to the engine that owns the prefix:
 |---|---|---|
 | `/api/cases/{**catch-all}` | CaseEngine | 5081 |
 | `/api/applicant/{**catch-all}` | CaseEngine | 5081 |
-| `/api/spokes/{**catch-all}` | SpokeEngine | 5082 |
+| `/api/checks/{**catch-all}` | SpokeEngine | 5082 |
+| `/api/spokes/{**catch-all}` | SpokeEngine (deprecated alias) | 5082 |
 | `/api/insufficiencies/{**catch-all}` | InsuffEngine | 5083 |
 | `/api/insufficiency-sla-profiles/{**catch-all}` | InsuffEngine | 5083 |
 | `/api/sla/{**catch-all}` | CaseSlaEngine | 5084 |
@@ -140,7 +141,7 @@ not a reason to blank the page:
 ```ts
 const [caseFile, spokes, insufficiencies, timers, messages] = await Promise.all([
   command<CaseResponse>(`/api/cases/${caseId}`, token),
-  list<unknown>(`/api/spokes/case/${caseId}`, token).catch(() => []),
+  list<unknown>(`/api/checks/case/${caseId}`, token).catch(() => []),
   list<unknown>(`/api/insufficiencies/case/${caseId}`, token).catch(() => []),
   list<unknown>(`/api/sla/${caseId}`, token).catch(() => []),
   list<unknown>(`/api/notifications/case/${caseId}`, token).catch(() => []),

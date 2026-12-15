@@ -552,16 +552,15 @@ so there is no introspection round trip on the hot path.
 |---|---|---|---|
 | GET | `/gateway/routes` | Anonymous | Runtime route table (`name → path → cluster`) |
 
-Twelve path prefixes are proxied — `/api/cases/**` → `case-engine`, `/api/checks/**` and `/api/spokes/**` →
-`spoke-engine`, `/api/insufficiencies/**` and `/api/insufficiency-sla-profiles/**` → `insuff-engine`,
-`/api/sla/**` → `sla-engine`, `/api/notifications/**` → `notification-engine`, `/api/auth/**`,
-`/api/agents/**`, `/api/core/**` and `/api/v1/**` → `optimum-core` (plus `/api/applicant/**` → `case-engine`
-and the two `/api/v1/**`-style prefixes listed in the proxy-route table). `/api/notification-templates/**`
-and `/internal/**` have **no** route, so they only work on the owning service's port (see the *Gateway*
-section of the contract detail below).
+Twelve path prefixes are proxied — `/api/cases/**` and `/api/applicant/**` → `case-engine`, `/api/checks/**`
+and `/api/spokes/**` → `spoke-engine`, `/api/insufficiencies/**` and `/api/insufficiency-sla-profiles/**` →
+`insuff-engine`, `/api/sla/**` → `sla-engine`, `/api/notifications/**` → `notification-engine`,
+`/api/auth/**`, `/api/agents/**`, `/api/core/**` and `/api/v1/**` → `optimum-core`.
+`/api/notification-templates/**` and `/internal/**` have **no** route, so they only work on the owning
+service's port (see the *Gateway* section of the contract detail below).
 The gateway forwards headers untouched — including `Authorization` and `X-Internal-Api-Key` — and enforces
 no policy of its own, so authorisation stays with the owning service. `GET /gateway/routes` is generated
-from `ReverseProxy:Routes`, so it lists exactly the eight above.
+from `ReverseProxy:Routes`, so it lists exactly the twelve above.
 
 ---
 
@@ -624,7 +623,7 @@ Those return the bare payload on success (failures still use the envelope):
 | Endpoint | Bare payload |
 |---|---|
 | `GET /api/cases/` | `{ items, page, pageSize, totalCount, totalPages }` |
-| `GET /api/spokes/case/{caseId}` | `SpokeCheckResponse[]` |
+| `GET /api/checks/case/{caseId}` (deprecated alias `/api/spokes/case/{caseId}`) | `SpokeCheckResponse[]` |
 | `GET /api/sla/{caseId}` | `SlaTimerResponse[]` |
 | `GET /api/insufficiencies/case/{caseId}`, `/clocks`, `/` | array / `InsufficiencyListResponse` |
 | `GET /api/insufficiencies/{id}/attempts/{n}/evidence/{evidenceId}` | the file itself (`Content-Type` of the stored file) |
@@ -697,7 +696,7 @@ Those return the bare payload on success (failures still use the envelope):
 | `spoke_already_started` | 404 | — | reserved (note its mapping is 404, not 409) |
 | `spoke_not_terminal` | 409 | — | reserved, no handler returns it today |
 | `spoke_result_immutable` | 409 | `The '{spoke}' check is already complete; its result cannot change.` · `The '{type}' check is already terminal; its result cannot change.` · `The '{type}' check is terminal and cannot report an MRL gap.` · `The check is completed; its result can no longer change.` | a late command on a completed check |
-| `spoke_result_required` | 400 | `A terminal result (Positive, Negative or UTV) is required.` | `POST /api/spokes/{caseId}/{spoke}/complete` with no `result` |
+| `spoke_result_required` | 400 | `A terminal result (Positive, Negative or UTV) is required.` | `POST /api/checks/{caseId}/checks/{checkCode}/complete` with no `result` |
 | `delivery_not_found` | 404 | — | reserved by the retired integration engine |
 | `invalid_signature` | 403 | — | reserved by the retired webhook |
 | `notification_not_found` | 404 | `Notification {id} does not exist.` | notification read or retry |

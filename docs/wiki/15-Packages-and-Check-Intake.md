@@ -65,7 +65,7 @@ executor **and** the validator of a case; it does not call back into OptimumCore
 | `CaseAggregation.Aggregate((SpokeType, CheckResult)[])` | `Aggregate((string CheckCode, CheckResult)[])` |
 | `CaseResponse.SpokeChecks[] { spoke }` | `CaseResponse.Checks[] { checkCode, family }` |
 | `/internal/cases/{id}/spokes/{spoke}/result` | `/internal/cases/{id}/checks/{checkCode}/result` |
-| `/api/spokes/{id}/{spoke}/…` | `/api/spokes/{id}/checks/{checkCode}/…` |
+| `/api/spokes/{id}/{spoke}/…` | `/api/checks/{id}/checks/{checkCode}/…` |
 
 **Families are data.** `CheckFamily` (in `OptimaFY.Core.Domain.Spokes`) seeds `Education`, `Employment`,
 `Certification` and treats any other value as valid (trimmed, `Other` when empty). A definition that
