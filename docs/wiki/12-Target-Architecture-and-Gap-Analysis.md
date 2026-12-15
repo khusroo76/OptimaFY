@@ -147,7 +147,7 @@ why absence here is checkable in `grants.sql` rather than a matter of review dis
 
 | Target box | Where it lives | State |
 |---|---|---|
-| API Gateway | `src/OptimaFY.Gateway` (YARP, 9 routes including `/api/insufficiencies/{**catch-all}`, `/api/v1/{**catch-all}`, `/gateway/routes`) | **Built**, not hardened |
+| API Gateway | `src/OptimaFY.Gateway` (YARP, 11 routes including `/api/applicant/{**catch-all}`, `/api/insufficiencies/{**catch-all}`, `/api/v1/{**catch-all}`, `/gateway/routes`) | **Built**, not hardened |
 | Elsa BPM | `OptimaFY.Core/Workflows` (`AddOptimaFyWorkflows`, definitions `optimafy-case-lifecycle`, `-insufficiency-escalation`, `-qa-handover`) | **Wired, disabled by default, never run** |
 | CaseEngine, SpokeEngine, InsuffEngine, CaseSlaEngine, NotificationEngine | one web host each, ports 5081–5085 | **Built** |
 | OptimaQB — Optima Query Broker | **New host** `src/OptimaFY.QueryBroker` — Kafka consumer, ODS view reads, payload preparation, webhook egress with retries and a delivery ledger, cache projection | **Missing** (R13 store, R14 engine) |
@@ -240,7 +240,7 @@ container pods depending on load.
 | Workflow | Elsa 3.10.2 (`Elsa`, `.Http`, `.Scheduling`, `.Workflows.Api`, `.Persistence.EFCore.SqlServer`), optional behind `Workflows:Enabled` | `WorkflowExtensions` |
 | Gateway | YARP 2.3.0, config-driven routes and clusters, `/gateway/routes` introspection | `OptimaFY.Gateway` |
 | Security | HS256 JWT issued by OptimumCore, PBKDF2 password sign-in with lockout and a single-use OTP challenge, policy-based authorization, internal API key handler | `OptimaFY.Core/Security`, `OptimaFY.OptimumCore/Application` |
-| Tests | xUnit 2.9.3 + EF Core InMemory provider, 489 tests in 13 folders | `tests/OptimaFY.Tests` |
+| Tests | xUnit 2.9.3 + EF Core InMemory provider, 592 tests in 13 folders | `tests/OptimaFY.Tests` |
 | Local infrastructure | `docker-compose.yml` — SQL Server 2022 (14334), Kafka 3.9.1 KRaft (29092), Kafka UI (8090) | `docker-compose.yml` |
 | Tooling | `scripts/dev-up.sh` (picks the arm64 overlay on Apple Silicon), `scripts/smoke.sh` (lifecycle against real SQL) | `scripts/` |
 
@@ -600,7 +600,7 @@ Recorded so the next reviewer does not relitigate them:
 
 Rules for every phase:
 
-- The build and the 489 tests stay green at the end of the increment, or the increment is not done.
+- The build and the 592 tests stay green at the end of the increment, or the increment is not done.
 - A phase is finished when its exit criterion is **observable in a running environment**, not when the
   code merges.
 - No phase silently changes an API or event contract; a contract change ships with the consumer that

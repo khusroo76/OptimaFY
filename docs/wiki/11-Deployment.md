@@ -157,7 +157,7 @@ Get-WebGlobalModule | Where-Object Name -eq 'AspNetCoreModuleV2'   # must return
 
 Framework-dependent by default (`-r win-x64 --self-contained false`) because the Hosting Bundle is a
 prerequisite; pass `-SelfContained` only if the server cannot have one. The script fails if the test
-run fails, so an artifact that exists is an artifact that passed `489` tests.
+run fails, so an artifact that exists is an artifact that passed `592` tests.
 
 **Exit criterion:** `D:\artifacts\OptimaFY\publish` holds seven host folders, plus `VERSION.txt` and
 `SHA256SUMS.txt`. Copy the whole `OptimaFY` folder to the server (e.g. `D:\artifacts\OptimaFY`).
@@ -227,7 +227,7 @@ Invoke-RestMethod 'http://localhost:5080/api/core/users?page=1&pageSize=25' `
 Start-Process http://localhost:5080/swagger
 ```
 
-**Exit criterion:** `routes` lists 9 routes; the token has `role` and `permission` claims (decode it at
+**Exit criterion:** `routes` lists 11 routes; the token has `role` and `permission` claims (decode it at
 `https://jwt.ms` if in doubt); `/api/core/users` returns `items`, `page`, `pageSize`, `totalCount`,
 `totalPages`. An applicant token on the same URL must answer **403** — that is the check that
 authorization, not just authentication, is working.
@@ -293,7 +293,7 @@ dotnet test  tests/OptimaFY.Tests -c Release
 ```
 
 **Exit criterion:** build has 0 errors / 0 warnings and the test run reports
-`Passed: 489, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
+`Passed: 592, Failed: 0`. If the count differs, the artifact is not the release the wiki documents —
 stop and ask.
 
 ### Step 2 — Publish the artifacts
@@ -644,7 +644,7 @@ keep working while those three operations answer `503 dependency_unavailable` an
 | 4 | InsuffEngine | 5083 | Healthy (evidence volume writable) |
 | 5 | CaseSlaEngine | 5084 | Healthy |
 | 6 | NotificationEngine | 5085 | Healthy (templates seeded) |
-| 7 | Gateway | 5080 | Healthy, `/gateway/routes` lists 9 routes |
+| 7 | Gateway | 5080 | Healthy, `/gateway/routes` lists 11 routes |
 
 A systemd unit per host (repeat with the right name, port and environment file):
 
@@ -880,7 +880,7 @@ that are specific to a first deployment:
 
 ## Go-live checklist
 
-- [ ] Release commit recorded; build clean; `489` tests passed.
+- [ ] Release commit recorded; build clean; `592` tests passed.
 - [ ] Six databases created, one least-privilege login each; connection strings verified from the app tier.
 - [ ] Schema decision recorded (migrations applied, **or** `EnsureCreated` accepted with its limits).
 - [ ] 18 Kafka topics exist with RF 3 and `min.insync.replicas=2`.
@@ -892,7 +892,7 @@ that are specific to a first deployment:
 - [ ] `ReverseProxy` cluster addresses point at real hosts, each ending with `/`.
 - [ ] Evidence volume mounted, writable by the service account, included in the backup job.
 - [ ] `WorkingDay` holidays for this year and next loaded; `TimeZoneId` resolves on the host.
-- [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 9 routes.
+- [ ] All seven `/health/ready` Healthy; `/gateway/routes` lists 11 routes.
 - [ ] Windows: Hosting Bundle installed, seven sites + pools running ("No Managed Code"), only the gateway port exposed.
 - [ ] HTTPS binding on the gateway with a valid certificate; `/swagger` blocked from outside.
 - [ ] `_config\secrets.json` backed up into the secret store (signing key + SQL passwords).

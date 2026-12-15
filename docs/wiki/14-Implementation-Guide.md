@@ -79,8 +79,10 @@ forwards to the engine that owns the prefix:
 | Path prefix | Engine | Port |
 |---|---|---|
 | `/api/cases/{**catch-all}` | CaseEngine | 5081 |
+| `/api/applicant/{**catch-all}` | CaseEngine | 5081 |
 | `/api/spokes/{**catch-all}` | SpokeEngine | 5082 |
 | `/api/insufficiencies/{**catch-all}` | InsuffEngine | 5083 |
+| `/api/insufficiency-sla-profiles/{**catch-all}` | InsuffEngine | 5083 |
 | `/api/sla/{**catch-all}` | CaseSlaEngine | 5084 |
 | `/api/notifications/{**catch-all}` | NotificationEngine | 5085 |
 | `/api/auth/{**catch-all}` | OptimumCore | 5087 |

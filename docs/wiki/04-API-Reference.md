@@ -491,7 +491,7 @@ The case now ends inside CaseEngine at `Finalise` → `Finalised`. Port 5086, th
 
 | Method | Path | Policy | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/core/auth/login` | Anonymous | Staff sign-in: `{ "userType": "Internal", "identifier": "EMP-1001", "password": "…" }` → 200 `{ success, message, data: { accessToken, tokenType, expiresAt, user, otp? } }`; `isDev: 1` adds `data.otp` when `OptimumCore:Auth:AllowDevOtpResponse` is on; `Pro`/`Applicant` answer 501 `not_implemented` |
+| POST | `/api/v1/core/auth/login` | Anonymous | Staff sign-in: `{ "userType": "Internal", "identifier": "EMP-1001", "password": "…" }` → 200 `{ success, message, data: { accessToken, tokenType, expiresAt, user, otp? } }`; `isDev: 1` adds `data.otp` when `OptimumCore:Auth:AllowDevOtpResponse` is on; `Pro` answers 501 `not_implemented`; applicants sign in under `/api/v1/core/applicant` |
 | POST | `/api/v1/core/auth/verify-otp` | Anonymous | Redeem a one-time code: `{ "challengeId": "otp_1f3a9c2d", "otp": "605714" }` → the same `SignInResult` envelope |
 | GET | `/api/v1/core/auth/password-policy` | Anonymous | `{ "minLength": 10 }` — what the sign-in screen validates against |
 | GET | `/api/v1/core/users` | `users.read` | Paged roster (`?search=&roleCode=&orgUnitId=&status=&sortBy=&sortDirection=&pageNumber=&pageSize=`) |
@@ -1557,7 +1557,7 @@ so the policy is always evaluated by the owning engine.
 | `login` on a deactivated agent | `account_inactive` · 403 | `This account is deactivated. Contact an administrator.` — the account state is checked **before** the password, so a disabled employee never reaches the hash |
 | `login` after 5 consecutive failures (`MaxFailedAttempts`) | `account_locked` · 403 | `Too many failed sign-in attempts. Try again after …` |
 | `login` without `userType`, or with an unknown one | `validation_failed` · 400 | `errors: [{ "field": "userType", "code": "validation_failed", "message": "A user type is required: Internal, Pro or Applicant." }]` |
-| `login` with `userType: Pro` or `Applicant` | `not_implemented` · **501** | `… sign-in ships with the OTP challenge, which is not built yet. …` |
+| `login` with `userType: Pro` or `Applicant` | `not_implemented` · **501** | `… sign-in ships with the OTP challenge, which is not built yet. …` — for `Applicant` the shared route is simply not theirs: use `/api/v1/core/applicant/sign-in` |
 | `login` with `isDev: 1` on a host without `AllowDevOtpResponse` | `dev_otp_not_enabled` · **403** | `This host does not return one-time codes. Set OptimumCore:Auth:AllowDevOtpResponse to true on a development host and send isDev: 1 again.` |
 | `verify-otp` with an unknown challenge id **or** a wrong code | `otp_invalid` · **400** | `The one-time code is not valid.` — one answer for both, so the route cannot probe which challenges exist |
 | `verify-otp` after the code was already redeemed | `otp_already_used` · **400** | `This one-time code has already been used. Sign in again for a new one.` |
@@ -1616,8 +1616,10 @@ against it stay valid for their full lifetime.
 |---|---|---|---|
 | `GET /gateway/routes` | — | 200 `{ "gateway": "OptimaFY", "routes": [{ "name": "cases", "path": "/api/cases/{**catch-all}", "cluster": "case-engine" }] }` | **Anonymous** |
 | `* /api/cases/{**catch-all}` | the caller's own body | case-engine · `:5081` | forwarded |
+| `* /api/applicant/{**catch-all}` | the applicant's own bearer | case-engine · `:5081` | forwarded |
 | `* /api/spokes/{**catch-all}` | — | spoke-engine · `:5082` | forwarded |
 | `* /api/insufficiencies/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
+| `* /api/insufficiency-sla-profiles/{**catch-all}` | — | insuff-engine · `:5083` | forwarded |
 | `* /api/sla/{**catch-all}` | — | sla-engine · `:5084` | forwarded |
 | `* /api/notifications/{**catch-all}` | — | notification-engine · `:5085` | forwarded |
 | `* /api/auth/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
@@ -1625,8 +1627,8 @@ against it stay valid for their full lifetime.
 | `* /api/core/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 | `* /api/v1/{**catch-all}` | — | optimum-core · `:5087` | forwarded |
 
-Those nine prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
-the two can never drift. Three path families that **exist on the services but have no gateway route** are worth
+Those eleven prefixes are the whole `ReverseProxy:Routes` map, and `/gateway/routes` is generated from it, so
+the two can never drift. Two path families that **exist on the services but have no gateway route** are worth
 knowing when you integrate through `:5080`:
 
 | Path | Reaches the gateway as | Where it actually lives |

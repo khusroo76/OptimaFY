@@ -110,7 +110,7 @@ reviewable copy — if the two disagree, the Mermaid version is the one that get
 
 ## Status
 
-- Build clean, 242 tests passing.
+- Build clean, 592 tests passing.
 - Schemas are created from the model (`Database:EnsureCreated=true`) — migrations are the next step,
   see the roadmap.
 - One **shared** `OptimaFY` database, which is also the operational data store, is the approved target
