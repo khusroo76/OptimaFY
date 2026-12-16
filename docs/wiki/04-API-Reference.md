@@ -1325,7 +1325,9 @@ ignored parameter. `password` is honoured on **create only** — later changes g
 
 Thirteen routes for the applicant portal, all in the v1 envelope. The sign-up form is anonymous; everything
 else is either the two-step sign-in or is scoped to the `sub` of the applicant token (never an id from the
-body).
+body). Every applicant route — these thirteen plus the portal flow below, 31 calls in all — has its full
+request, response and failure table in
+[14 · Applicant Website](14-Implementation-Guide/14-Applicant-Website).
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
@@ -1385,7 +1387,7 @@ that has not reached a terminal stage (`Finalised`, `HandedToQa`, `Cancelled`) l
 `409 case_in_progress`, and an unreachable CaseEngine refuses the edit (`503 dependency_unavailable`). The
 dashboard degrades instead: `casesUnavailable: true` with an empty list, so an outage next door never locks an
 applicant out of their own page. `POST /identity-documents` accepts PDF/JPEG/PNG up to 5 MB
-(`400 document_type_not_allowed`, `400 document_too_large`), stores the bytes with their SHA-256 in
+(`422 document_type_not_allowed`, `422 document_too_large`), stores the bytes with their SHA-256 in
 `ApplicantDocuments`, and lists metadata only.
 
 New error codes: `duplicate_applicant` (409), `applicant_not_found` (404), `applicant_inactive` (403),
@@ -1410,7 +1412,7 @@ from the body. All answer the v1 envelope.
 | POST | `/drafts/{draftNumber}/validate` | Validates values against the frozen check schema and requires ≥1 document per check; returns `errors`, checks and the resolved quote |
 | GET | `/drafts/{draftNumber}/acknowledgment` | Only when valid: applicant, client, checks, quote, declaration text |
 | GET | `/drafts/{draftNumber}/loa` | Letter of Authorisation HTML (unsigned or signed) |
-| POST | `/drafts/{draftNumber}/signature` | `{ signerName, signatureImageBase64?, signatureImageContentType? }` (JPEG up to 1 MB or a typed name) → renders and stores the signed LOA PDF; answers its sha256 + base64 |
+| POST | `/drafts/{draftNumber}/signature` | `{ signerName, signatureImageBase64?, signatureContentType? }` (JPEG up to 1 MB or a typed name) → renders and stores the signed LOA PDF; answers its sha256 + base64 (the image-type error still reports field `signatureImageContentType`) |
 | GET | `/drafts/{draftNumber}/loa.pdf` | The stored signed LOA PDF (`409 conflict` before signing) |
 | POST | `/cases` | Submit a validated, signed draft `{ draftNumber, subjectName?, payment? }` → **201** case created in CaseEngine (`032026-ACME-000001` style reference) |
 | GET | `/cases/{referenceNumber}` | Case view: status, checks, package/quote, payment summary, documents, insufficiency state |

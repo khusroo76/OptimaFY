@@ -2,6 +2,11 @@
 
 > **Engine:** OptimumCore (`/api/v1/core/applicant`) · **Gateway prefix:** `/api/v1/**` · **Direct host:**
 > `http://127.0.0.1:5087` · **Policy:** `policy.applicant` (token `sub` is the applicant; no applicant id in a body)
+>
+> **Full wire reference:** [14 · Applicant Website](14-Applicant-Website) lists every one of the 31
+> applicant endpoints (onboarding, sign-in, profile, dashboard, packages, documents, drafts, LOA, submit,
+> case view, insufficiency upload, notifications, activity) with its request, response and failure table.
+> This page tells the story of the flow; chapter 14 is the contract to build against.
 
 ## The flow
 
@@ -23,7 +28,7 @@
 6. **Acknowledge** and read the **LOA HTML**: `GET /drafts/{draftNumber}/acknowledgment`,
    `GET /drafts/{draftNumber}/loa`.
 7. **Sign**: `POST /drafts/{draftNumber}/signature { signerName, signatureImageBase64?,
-   signatureImageContentType? }` (JPEG ≤ 1 MB or a typed name) → signed LOA PDF (sha256 + base64); fetch later
+   signatureContentType? }` (JPEG ≤ 1 MB or a typed name) → signed LOA PDF (sha256 + base64); fetch later
    with `GET /drafts/{draftNumber}/loa.pdf`.
 8. **Submit**: `POST /cases { draftNumber, subjectName?, payment? }` → **201** case. For a `B2C` client
    `payment` is required: `{ paymentReference, paidAt, amount, currency?, packageCode?, packageCost?,

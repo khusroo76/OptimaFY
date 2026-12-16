@@ -305,8 +305,10 @@ Authorization: Bearer eyJ...
 
 ## Recipe 7 — applicant: sign-up, sign-in and the dashboard
 
-The applicant portal has its own thirteen routes under `/api/v1/core/applicant`; the sign-up screen and the
-sign-in screen are the two entry points.
+The applicant portal has its own routes under `/api/v1/core/applicant` (thirteen for sign-up/session/profile,
+plus the portal flow of chapter 13); the sign-up screen and the sign-in screen are the two entry points.
+Every call, with its request and response strings, is in
+[14 · Applicant Website](14-Applicant-Website).
 
 **Sign-up.** `GET /clients` fills the client picker (only active `Published` clients). `GET
 /identity-document-types` fills the document picker (`PASSPORT`, `NATIONAL_ID`, `RESIDENCE_PERMIT`).

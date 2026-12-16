@@ -2092,4 +2092,6 @@ clients, never twice of one. The flow, the profile lock and the MRZ scan are des
 [API reference](../04-API-Reference#v1-applicant-self-service--apiv1coreapplicant),
 [Security model](../07-Security-Model#applicant-sign-in) and the SPA recipe in
 [04 · Login and Dashboards](04-Login-and-Dashboards#recipe-7--applicant-sign-up-sign-in-and-the-dashboard).
+All **31** applicant endpoints (these thirteen plus packages, documents, drafts, LOA, submit and follow-up)
+are documented request-by-request in [14 · Applicant Website](14-Applicant-Website).
 
