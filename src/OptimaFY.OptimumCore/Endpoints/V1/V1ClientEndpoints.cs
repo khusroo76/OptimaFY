@@ -44,6 +44,8 @@ public static class V1ClientEndpoints
         MapKeyAccountManagers(endpoints);
         MapConfiguration(endpoints);
         MapKeywords(endpoints);
+        MapReferenceCodes(endpoints);
+        MapCounters(endpoints);
         MapTatAgreements(endpoints);
 
         return endpoints;
@@ -453,5 +455,66 @@ public static class V1ClientEndpoints
             })
             .RequirePermission(Permissions.ChecksWrite)
             .WithName("V1RemoveClientCheckKeyword");
+    }
+
+    /// <summary>
+    /// The client's reference codes (roadmap item 18): the codes its business partners type on the registration
+    /// form in place of picking the client from the list. Issuing and revoking are writes on the client, so
+    /// they carry <c>clients.write</c>; the code itself is generated when the caller leaves it empty.
+    /// </summary>
+    private static void MapReferenceCodes(IEndpointRouteBuilder endpoints)
+    {
+        var codes = endpoints.MapGroup("/api/v1/core/clients/{clientId:guid}/reference-codes")
+            .WithTags("Client reference codes (v1)");
+
+        codes.MapGet("/", async (
+                Guid clientId,
+                ClientReferenceCodeAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.ListAsync(clientId, cancellationToken)).Match(
+                    value => V1Response.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsRead)
+            .WithName("V1ListClientReferenceCodes");
+
+        codes.MapPost("/", async (
+                Guid clientId,
+                IssueReferenceCodeRequest request,
+                ClientReferenceCodeAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.IssueAsync(clientId, request, cancellationToken)).Match(
+                    created => V1Response.Created(created, $"Reference code '{created.Code}' issued."),
+                    error => V1Response.Fail(error, "code")))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1IssueClientReferenceCode");
+
+        codes.MapPost("/{codeId:guid}/revoke", async (
+                Guid clientId,
+                Guid codeId,
+                ClientReferenceCodeAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.RevokeAsync(clientId, codeId, cancellationToken)).Match(
+                    revoked => V1Response.Ok(revoked, $"Reference code '{revoked.Code}' revoked."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1RevokeClientReferenceCode");
+    }
+
+    /// <summary>
+    /// The eight List-client counters (roadmap item 18): one row per client, read on the client screen above
+    /// its sections. Reading them is part of reading the client.
+    /// </summary>
+    private static void MapCounters(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/v1/core/clients/{clientId:guid}/counters", async (
+                Guid clientId,
+                ClientCounters counters,
+                CancellationToken cancellationToken) =>
+                (await counters.GetAsync(clientId, cancellationToken)).Match(
+                    value => V1Response.Ok(value),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsRead)
+            .WithTags("Clients (v1)")
+            .WithName("V1GetClientCounters");
     }
 }

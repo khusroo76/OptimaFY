@@ -212,6 +212,12 @@ public sealed record InFlightCaseSummary(IReadOnlyList<InFlightCase> Cases)
     public int Count => Cases.Count;
 }
 
+/// <summary>
+/// The client's two case counters as OptimumCore's client screen shows them: every case the client has and
+/// the ones still in flight. One row per client, so the counters never pull the case list to count it.
+/// </summary>
+public sealed record ClientCaseCount(int Total, int InFlight);
+
 /// <summary>Outcome of cancelling every in-flight case of one client.</summary>
 public sealed record ClientDeactivationResult(string ClientCode, int Cancelled, IReadOnlyList<Guid> CaseIds);
 

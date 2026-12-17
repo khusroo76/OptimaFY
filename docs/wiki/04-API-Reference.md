@@ -1472,8 +1472,9 @@ failure tables live in
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/corporate/register` | Anonymous | Self registration → **201**; requires `clientCode` (roadmap item 18: the client must be active, published and have `enableBusinessPartners`; `403 corporate_registration_closed` otherwise); lands `Pending` - or `Active` with no payment method when the client's `autoApproveBusinessPartners` is on; registering person becomes the primary owner |
+| POST | `/corporate/register` | Anonymous | Self registration → **201**; requires `clientCode` (roadmap item 18: the client must be active, published and have `enableBusinessPartners`; `403 corporate_registration_closed` otherwise) — or a `referenceCode` issued by the client, which selects the client instead and requires `enableReferenceBasedRegistration` (`400 reference_code_invalid` for an unknown or revoked code, `validation_failed` on `referenceCode` when a `clientCode` sent alongside names another client); lands `Pending` - or `Active` with no payment method when the client's `autoApproveBusinessPartners` is on; registering person becomes the primary owner |
 | GET | `/corporate/clients` | Anonymous | The registration form's client picker: active, published clients with `enableBusinessPartners`, each with `autoApprove` |
+| POST | `/corporate/feedback` | `policy.corporate` | `{ rating, comment? }` → **201** `{ id, clientId, rating, comment, submittedAt }`; the client is the one the caller's corporate is bound to, never a value from the body; 1-5 and ≤1000 characters (`validation_failed` on `rating` / `comment`); `403 corporate_not_active` for a corporate that is not Active, `403 corporate_feedback_closed` while the client's `enableFeedback` switch is off |
 | POST | `/corporate/sign-in` | Anonymous | Step 1: `{ email, password, isDev? }` → `CorporateChallengeResponse` (never a token) |
 | POST | `/corporate/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `CorporateSessionResponse` (role `pro`, `user.permissions`, `profile`, refresh pair) |
 | POST | `/corporate/password/change/request` | `policy.corporate` | `{ currentPassword, isDev? }` → code for the password change |
@@ -1526,7 +1527,9 @@ Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `co
 `corporate_client_missing` (409), `corporate_review_invalid` (400),
 `corporate_payment_method_required` (409), `corporate_pending_submission_not_found` (404),
 `corporate_payment_reference_invalid` (400), `corporate_wallet_insufficient` (409),
-`corporate_wallet_currency_mismatch` (409), `corporate_demo_request_not_found` (404). The corporate portal's
+`corporate_wallet_currency_mismatch` (409), `corporate_demo_request_not_found` (404),
+`corporate_feedback_closed` (403), `reference_code_invalid` (400), `reference_code_exists` (409),
+`reference_code_not_found` (404). The corporate portal's
 emails use the corporate-worded templates `corporate.auth.otp`, `corporate.auth.password-changed` (slice 9)
 and `corporate.case.insufficiency-document-uploaded` (slice 10). Invoice generation is also run by the monthly
 sweep (`CorporateInvoices` settings, slice 11), which bills the previous UTC month for Active monthly-invoice
@@ -1545,6 +1548,9 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `POST` | `/api/v1/core/clients` | `clients.write` |
 | `GET` · `PUT` | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
 | `PUT` | `/api/v1/core/clients/{clientId}/profile` | `clients.write` (identity, service configuration, portal switches, descriptions, branding links — item 18) |
+| `GET` | `/api/v1/core/clients/{clientId}/counters` | `clients.read` (the eight List-client counters — item 18) |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/reference-codes` | `clients.read` · `clients.write` (item 18: `{ code?, label? }`, a generated `REF-XXXXXXXX` when `code` is omitted) |
+| `POST` | `/api/v1/core/clients/{clientId}/reference-codes/{codeId}/revoke` | `clients.write` (item 18: keeps the row, sets `revokedAt`) |
 | `PATCH` | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
 | `PUT` | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` |
 | `GET` | `/api/v1/core/key-account-managers` | `clients.kam` |
@@ -1668,6 +1674,7 @@ CaseEngine exposes the mirror image of the third guard, under the same internal 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/internal/cases/in-flight?clientCode=&definitionId=&checkCode=` | the cases still in flight, filtered |
+| `GET` | `/internal/cases/counts?clientCode=` | `{ total, inFlight }` for one client — what the client counters read |
 | `POST` | `/internal/cases/clients/{clientCode}/deactivate` | cancels every in-flight case of a deactivated client |
 | `POST` | `/internal/cases/{caseId}/spokes/{spoke}/result` | a spoke reporting a terminal result |
 

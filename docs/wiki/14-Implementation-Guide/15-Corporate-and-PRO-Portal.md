@@ -77,6 +77,15 @@ refused with `403 corporate_registration_closed`. When the client also has *Auto
 the corporate lands **Active** with no payment method (remark says it was auto-approved) and the response's
 `reviewStatus` reads `active` instead of `pending`.
 
+`referenceCode` is the alternative for a client that hands its partners a code: the code **is** the client
+selector, so the form may send it instead of `clientCode`. The code is canonicalised (trimmed, upper case) and
+must be a live code some client issued — an unknown or revoked code answers `400 reference_code_invalid`
+*before* the client's switches are read, so a caller cannot probe which clients exist. The client that issued
+the code must have *Reference-based registration* on (`403 corporate_registration_closed` otherwise), and a
+`clientCode` sent alongside the code must name the same client (`validation_failed` on `referenceCode`). A
+redemption (`useCount`, `lastUsedAt`) is recorded on the same save as the corporate it admitted, so a refused
+registration never uses a code up. Sending neither field is a `validation_failed` on `clientCode`.
+
 The registering person becomes the corporate's **primary owner**: a `Pro` row with `CorporateId` set and a
 credential under `userType = Pro` keyed by the email. Refusals: `validation_failed` (a missing field),
 `password_policy` (one error per unmet rule), `duplicate_corporate_email` (the mailbox already belongs to a
@@ -205,6 +214,7 @@ change, because the session that asked for it is revoked too.
 | `POST /api/v1/core/corporate/password/change/confirm` | anonymous | Change password, step 2: code + new password → every session revoked |
 | `POST /api/v1/core/corporate/password/forgot` | anonymous | Forgot password (also an invited user's first password): emails a code |
 | `POST /api/v1/core/corporate/demo-requests` | anonymous | "Request for demo" — `{ fullName, email, phoneNumber?, corporateName?, message? }` |
+| `POST /api/v1/core/corporate/feedback` | `pro` token | The feedback form: `{ rating, comment? }` → **201** `{ id, clientId, rating, comment, submittedAt }` for the client the caller's corporate is bound to |
 | `GET /api/v1/core/corporate/profile` | `pro` token | The corporate profile (see below) |
 | `PUT /api/v1/core/corporate/profile` | `pro` token | Partial edit of the profile; an omitted field keeps its value |
 | `GET /api/v1/core/corporate/wallet` | `pro` token | The wallet header and its entries |
@@ -487,6 +497,10 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `corporate_payment_reference_invalid` | 400 | The payment reference is missing or already settles another charge |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
 | `corporate_registration_closed` | 403 | The client named by `clientCode` is inactive, unpublished or does not enable business partners |
+| `corporate_feedback_closed` | 403 | The client's *Enable feedback* switch is off, so the portal's feedback form is closed |
+| `reference_code_invalid` | 400 | The registration's `referenceCode` is unknown or revoked |
+| `reference_code_exists` | 409 | An IMS issue named a code that is already issued (codes are unique platform-wide) |
+| `reference_code_not_found` | 404 | The client has no such reference code |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |
 | `corporate_wallet_insufficient` | 409 | A draw-down would take the balance below zero |
 | `corporate_demo_request_not_found` | 404 | No demo request with that id |

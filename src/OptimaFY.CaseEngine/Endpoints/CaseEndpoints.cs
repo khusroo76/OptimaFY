@@ -84,6 +84,15 @@ public static class CaseEndpoints
             .WithTags("Internal")
             .WithName("GetInFlightCases");
 
+        endpoints.MapGet("/internal/cases/counts", async (
+                string clientCode,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await service.GetClientCaseCountsAsync(clientCode, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("GetClientCaseCounts");
+
         endpoints.MapPost("/internal/cases/clients/{clientCode}/deactivate", async (
                 string clientCode,
                 DeactivateClientCasesRequest? request,

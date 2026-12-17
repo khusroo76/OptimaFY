@@ -387,4 +387,46 @@ public sealed class CaseServiceTests
         Assert.Equal(1, (await service.GetInFlightAsync(
             new InFlightCaseQuery(CheckCode: "CERTIFICATION"))).Count);
     }
+
+    [Fact]
+    public async Task The_client_case_counts_report_every_case_and_the_ones_still_in_flight()
+    {
+        var (service, _) = Create(configuration: ReadyClient());
+
+        var first = await service.SubmitAsync(Request(customerId: "ACM001"));
+        var second = await service.SubmitAsync(Request(customerId: "ACM001"));
+        await service.SubmitAsync(Request(customerId: "OTHER1"));
+
+        await service.TransitionAsync(first.Value.Id, CaseTransitionTrigger.Activate, null, CaseActor.System);
+        await service.TransitionAsync(second.Value.Id, CaseTransitionTrigger.Activate, null, CaseActor.System);
+
+        // The client code is matched without regard to case, the same fold the in-flight read applies.
+        var open = await service.GetClientCaseCountsAsync("acm001");
+
+        Assert.Equal(2, open.Total);
+        Assert.Equal(2, open.InFlight);
+
+        var deactivated = await service.DeactivateClientAsync(
+            "ACM001", "Client ACM001 was deactivated.", default);
+
+        Assert.True(deactivated.IsSuccess, deactivated.Error?.Message);
+
+        // A cancelled case still exists, so it stays in the total and leaves only the in-flight count.
+        var afterDeactivation = await service.GetClientCaseCountsAsync("ACM001");
+
+        Assert.Equal(2, afterDeactivation.Total);
+        Assert.Equal(0, afterDeactivation.InFlight);
+
+        await service.SubmitAsync(Request(customerId: "ACM001"));
+
+        var reopened = await service.GetClientCaseCountsAsync("ACM001");
+
+        Assert.Equal(3, reopened.Total);
+        Assert.Equal(1, reopened.InFlight);
+
+        var unknown = await service.GetClientCaseCountsAsync("NOPE");
+
+        Assert.Equal(0, unknown.Total);
+        Assert.Equal(0, unknown.InFlight);
+    }
 }

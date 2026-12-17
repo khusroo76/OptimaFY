@@ -117,6 +117,10 @@ public static class UserAuditActions
     public const string CheckKeywordAdded = "client.check-keyword-added";
     public const string CheckKeywordRemoved = "client.check-keyword-removed";
 
+    // Client reference codes: issued to business partners for reference-based registration (roadmap item 18)
+    public const string ClientReferenceCodeIssued = "client.reference-code-issued";
+    public const string ClientReferenceCodeRevoked = "client.reference-code-revoked";
+
     // Applicant self-service. The applicant is the actor of its own rows, so these are written through
     // UserAuditLog.RecordFor rather than Record.
     public const string ApplicantRegistered = "applicant.registered";
@@ -138,6 +142,7 @@ public static class UserAuditActions
     public const string CorporateInsufficiencyDocumentUploaded = "corporate.insufficiency-document-uploaded";
     public const string CorporateInvoiceIssued = "corporate.invoice-issued";
     public const string CorporateInvoicePaid = "corporate.invoice-paid";
+    public const string CorporateFeedbackSubmitted = "corporate.feedback-submitted";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>

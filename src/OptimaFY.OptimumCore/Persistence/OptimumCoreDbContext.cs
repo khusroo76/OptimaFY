@@ -90,6 +90,12 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<ClientCheckKeyword> ClientCheckKeywords => Set<ClientCheckKeyword>();
 
+    /// <summary>Registration codes a client issues to its business partners (roadmap item 18).</summary>
+    public DbSet<ClientReferenceCode> ClientReferenceCodes => Set<ClientReferenceCode>();
+
+    /// <summary>Feedback the partner portal collected for a client while its feedback switch was on.</summary>
+    public DbSet<ClientFeedback> ClientFeedback => Set<ClientFeedback>();
+
     public DbSet<ClientConfigurationHistory> ConfigurationHistory => Set<ClientConfigurationHistory>();
 
     public DbSet<CoreWorkflowDefinition> WorkflowDefinitions => Set<CoreWorkflowDefinition>();
@@ -803,6 +809,36 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             // D5: a keyword is unique inside its client, never across the platform.
             entity.HasIndex(row => new { row.ClientId, row.KeywordNormalized }).IsUnique();
             entity.HasIndex(row => new { row.ClientId, row.CheckCode });
+        });
+
+        modelBuilder.Entity<ClientReferenceCode>(entity =>
+        {
+            entity.ToTable("CoreClientReferenceCodes");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Code).HasMaxLength(ClientReferenceCode.MaxCodeLength).IsRequired();
+            entity.Property(row => row.Label).HasMaxLength(ClientReferenceCode.MaxLabelLength);
+            entity.Property(row => row.CreatedBy).HasMaxLength(200).IsRequired();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // The code is what answers "which client?" on the registration form, so it is unique platform-wide.
+            entity.HasIndex(row => row.Code).IsUnique();
+            entity.HasIndex(row => new { row.ClientId, row.IsActive });
+        });
+
+        modelBuilder.Entity<ClientFeedback>(entity =>
+        {
+            entity.ToTable("CoreClientFeedback");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Comment).HasMaxLength(Domain.ClientFeedback.MaxCommentLength);
+            entity.Property(row => row.RowVersion).IsRowVersion();
+
+            entity.HasOne<Client>().WithMany().HasForeignKey(row => row.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(row => new { row.ClientId, row.SubmittedAt });
         });
 
         modelBuilder.Entity<ClientConfigurationHistory>(entity =>

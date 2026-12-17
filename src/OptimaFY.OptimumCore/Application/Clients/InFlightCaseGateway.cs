@@ -40,6 +40,9 @@ public sealed record InFlightCases(IReadOnlyList<InFlightCase> Cases)
     public int Count => Cases.Count;
 }
 
+/// <summary>Mirror of CaseEngine's count-by-client answer: every case, and the in-flight ones among them.</summary>
+public sealed record ClientCaseCounts(int Total, int InFlight);
+
 /// <summary>
 /// The client master's window onto the case engine. Two guards and one command need it:
 /// <list type="number">
@@ -54,6 +57,12 @@ public sealed record InFlightCases(IReadOnlyList<InFlightCase> Cases)
 public interface IInFlightCaseGateway
 {
     Task<Result<InFlightCases>> GetAsync(InFlightCaseQuery query, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The client's case counts - every case it has, and how many are still in flight (roadmap item 18). One
+    /// number per row, so the client counters do not pull the case list to count it.
+    /// </summary>
+    Task<Result<ClientCaseCounts>> CountAsync(string clientCode, CancellationToken cancellationToken);
 
     Task<Result<int>> DeactivateClientAsync(
         string clientCode,
@@ -139,6 +148,45 @@ public sealed class CaseEngineInFlightCases : IInFlightCaseGateway
             _logger.LogWarning(exception, "CaseEngine in-flight lookup failed");
 
             return Unavailable();
+        }
+    }
+
+    public async Task<Result<ClientCaseCounts>> CountAsync(
+        string clientCode,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_options.BaseUrl))
+        {
+            return Result<ClientCaseCounts>.Fail(ErrorCodes.DependencyUnavailable,
+                "CaseEngine is not configured, so the client's cases cannot be counted.");
+        }
+
+        var url = $"/internal/cases/counts?clientCode={Uri.EscapeDataString(clientCode)}";
+
+        try
+        {
+            using var response = await _http.GetAsync(url, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return Result<ClientCaseCounts>.Fail(ErrorCodes.DependencyUnavailable,
+                    $"CaseEngine answered {(int)response.StatusCode}.");
+            }
+
+            var counts = await response.Content.ReadFromJsonAsync<ClientCaseCounts>(
+                EventSerializer.Options, cancellationToken);
+
+            return counts is null
+                ? Result<ClientCaseCounts>.Fail(ErrorCodes.DependencyUnavailable,
+                    "CaseEngine returned an empty count.")
+                : Result<ClientCaseCounts>.Ok(counts);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "CaseEngine case count failed for {ClientCode}", clientCode);
+
+            return Result<ClientCaseCounts>.Fail(ErrorCodes.DependencyUnavailable,
+                "CaseEngine is not reachable, so the client's cases cannot be counted.");
         }
     }
 

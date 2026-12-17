@@ -51,6 +51,9 @@ internal sealed class TestInFlightCases : IInFlightCaseGateway
 {
     private readonly List<InFlightCase> _cases = [];
 
+    /// <summary>Cases that reached a terminal stage: they still count toward the client's total, never as in flight.</summary>
+    private readonly List<InFlightCase> _closed = [];
+
     /// <summary>Simulates an unreachable CaseEngine: every call must fail closed.</summary>
     public bool Unavailable { get; set; }
 
@@ -59,6 +62,9 @@ internal sealed class TestInFlightCases : IInFlightCaseGateway
     /// <summary>A case reached a terminal stage: it must stop counting as in flight.</summary>
     public TestInFlightCases Close(string clientCode)
     {
+        _closed.AddRange(_cases.Where(item =>
+            string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase)));
+
         _cases.RemoveAll(item =>
             string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase));
 
@@ -99,6 +105,23 @@ internal sealed class TestInFlightCases : IInFlightCaseGateway
                 || item.CheckCodes.Contains(query.CheckCode, StringComparer.OrdinalIgnoreCase)));
 
         return Task.FromResult(Result<InFlightCases>.Ok(new InFlightCases(matches.ToArray())));
+    }
+
+    public Task<Result<ClientCaseCounts>> CountAsync(string clientCode, CancellationToken cancellationToken)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<ClientCaseCounts>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        var inFlight = _cases.Count(item =>
+            string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase));
+
+        var closed = _closed.Count(item =>
+            string.Equals(item.ClientCode, clientCode, StringComparison.OrdinalIgnoreCase));
+
+        return Task.FromResult(Result<ClientCaseCounts>.Ok(new ClientCaseCounts(closed + inFlight, inFlight)));
     }
 
     public Task<Result<int>> DeactivateClientAsync(
@@ -446,6 +469,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateBilling>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInbox>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateFeedback>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceSchedulerJob>();
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
@@ -461,6 +485,8 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCheckAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReferenceCodeAdmin>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCounters>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientTatAdmin>();
         services.AddSingleton<IWorkingDayCalendar>(new WorkingDayCalendar(new WorkingDayOptions

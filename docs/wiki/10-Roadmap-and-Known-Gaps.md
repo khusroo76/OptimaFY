@@ -372,7 +372,7 @@ design shows or cannot save it. The audit against the four screens found:
 | Description | Description (EN), Description (AR) | — |
 | Branding and links | Base URL, home page, support URL, about us URL, privacy policy URL, terms of use URL, pricing URL, YouTube URL | — |
 | Logo | Upload / replace / remove; the list shows the logo | — (no object store; item 3 covers evidence storage) |
-| Counters | Forms (= checks adopted by the client), applications, applications in progress, business partners, client users, reference codes, feedback, last reference code used at | one of the eight (client checks) |
+| Counters | Forms (= checks adopted by the client), applications, applications in progress, business partners, client users, reference codes, feedback, last reference code used at | built in slice 3 below (all eight, one read) |
 | List | Filter on the five service-configuration fields and the four portal flags; sort on client code, name, created, updated, service provider, payment gateway; export | built in slice 2 below (filters, six sorts, CSV export) |
 
 The Jira columns on the screen (`jiraIsDefault`, `jiraProjectKey`, `jiraId`) are dead: the solution has
@@ -410,18 +410,46 @@ service-configuration fields (`serviceProvider`, `serviceType`, `paymentGateway`
 client code so paging is stable), and `GET /api/v1/core/clients/export` (`clients.read`) downloads the same
 filtered, sorted rows unpaged as RFC 4180 CSV (`ClientListExport`, 20 columns).
 
-**Still open from the table above:** the logo (blocked on item 3 / R12 — no object store) and the eight
-counters. The counters are not started because five of the eight need surfaces that do not exist yet and
-were deliberately not invented: *Applications* (the total, not just in flight) needs a
-count-by-client-code route on CaseEngine beside the in-flight filter `IInFlightCaseGateway` reads today;
-*Client users* needs a staff-user→client link; *Reference codes*, *Feedback* and *Last reference code used
-at* need their stores (recorded in the "Done when" above as "the stores this item adds"). *Forms* (the
-client's adopted checks), *Applications in progress* (the in-flight count) and *Business partners*
-(`Corporate.ClientId`) are derivable from rows that already exist whenever the rest is taken up.
+**Built since (item 18, slice 3, migration `AddClientReferenceCodesAndFeedback`):** the *Counters* block in
+full, the reference-code store and the feedback table.
+
+- **Reference codes** — `CoreClientReferenceCodes` (`ClientReferenceCode`): the codes a client hands its
+  business partners for reference-based registration. `GET /api/v1/core/clients/{clientId}/reference-codes`
+  (`clients.read`) lists them active-first then newest-first;
+  `POST /api/v1/core/clients/{clientId}/reference-codes` (`clients.write`) issues one, generating
+  `REF-XXXXXXXX` when the caller sends no code, canonicalising a sent code (trimmed, upper case,
+  4–40 letters / digits / `-` / `_`), refusing a duplicate platform-wide as `409 reference_code_exists`,
+  and auditing `client.reference-code-issued`; `POST …/reference-codes/{codeId}/revoke` (`clients.write`)
+  flips `IsActive` with `RevokedAt` and audits `client.reference-code-revoked`. A revoked code is kept, not
+  deleted, so its redemptions stay explainable; revoking twice answers the unchanged row.
+  `POST /api/v1/core/corporate/register` now also accepts `referenceCode` — the code selects the client in
+  place of `clientCode` (an unknown or revoked code is `400 reference_code_invalid` **before** the client's
+  switches are read, so a caller cannot probe which clients exist), the client must have
+  `enableReferenceBasedRegistration` on (`403 corporate_registration_closed` otherwise), a `clientCode` sent
+  alongside it must name the same client (`validation_failed` on `referenceCode`), and the redemption
+  (`UseCount` / `LastUsedAt`) rides the same save as the corporate it admits, so a refused registration
+  never burns one.
+- **Feedback** — `CoreClientFeedback` (`ClientFeedback`): `POST /api/v1/core/corporate/feedback` (corporate
+  portal) stores a 1–5 rating plus an optional ≤1000-character comment against **the client its corporate is
+  bound to** (never a client from the body), gated by `CorporateGate.RequireActiveAsync` and then the
+  client's `enableFeedback` switch (`403 corporate_feedback_closed` until the client turns it on), auditing
+  `corporate.feedback-submitted`.
+- **Counters** — `GET /api/v1/core/clients/{clientId}/counters` (`clients.read`) answers the eight figures as a
+  standalone read beside the client (not inside the client row): `forms` (the client's active adopted checks),
+  `applications` / `applicationsInProgress` (CaseEngine's new `GET /internal/cases/counts?clientCode=`,
+  which shares the `in-flight` terminal-stage guard so the two can never disagree; an unreachable engine reads
+  0 + a warning rather than failing the row), `businessPartners` (`Corporate.ClientId`),
+  `clientUsers` (the `Pro` rows of those corporates — the only client-side users the solution has),
+  `referenceCodes` (**live** codes only), `feedback` (rows) and `lastReferenceCodeUsedAt` (the newest
+  `LastUsedAt` across **all** the client's codes, revoked included).
+
+**Still open from the table above:** the logo only — blocked on item 3 / R12 (no object store). The eight
+counters, reference codes and feedback are built; the *Client users* counter deliberately counts the
+corporate-portal users rather than a staff-user→client link, which does not exist.
 
 **Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
-it, the eight counters are derived from rows that already exist plus the stores this item adds (the
-user→client link, reference codes, feedback), and the list filters, sorts and export are covered by tests.
+it, the eight counters are derived from rows that already exist plus the stores this item adds (reference
+codes, feedback), and the list filters, sorts and export are covered by tests.
 
 ## 19. PRO / corporate portal: registration, review, B2B submission and wallet
 

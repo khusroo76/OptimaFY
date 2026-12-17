@@ -1423,6 +1423,44 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.ToTable("CoreClientConfigurationHistory", (string)null);
                 });
 
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientFeedback", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("CorporateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId", "SubmittedAt");
+
+                    b.ToTable("CoreClientFeedback", (string)null);
+                });
+
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientPackagePrice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1616,6 +1654,60 @@ namespace OptimaFY.OptimumCore.Migrations
                         .IsUnique();
 
                     b.ToTable("CoreClientPublications", (string)null);
+                });
+
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientReferenceCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("UseCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ClientId", "IsActive");
+
+                    b.ToTable("CoreClientReferenceCodes", (string)null);
                 });
 
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientTatAgreement", b =>
@@ -4066,6 +4158,15 @@ namespace OptimaFY.OptimumCore.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientFeedback", b =>
+                {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientPackagePrice", b =>
                 {
                     b.HasOne("OptimaFY.OptimumCore.Domain.ClientCheckPackage", null)
@@ -4094,6 +4195,15 @@ namespace OptimaFY.OptimumCore.Migrations
                 });
 
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientPublication", b =>
+                {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.ClientReferenceCode", b =>
                 {
                     b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
                         .WithMany()

@@ -135,6 +135,19 @@ public static class V1CorporateEndpoints
             .RequireAuthorization(Policies.Corporate)
             .WithName("V1CorporateWallet");
 
+        // The feedback form (roadmap item 18): a portal user rates the client its corporate is bound to. The
+        // client's EnableFeedback switch decides whether the form is open; the rows feed the client's counter.
+        corporate.MapPost("/feedback", async (
+                ClaimsPrincipal principal,
+                CorporateFeedbackRequest request,
+                CorporateFeedback feedback,
+                CancellationToken cancellationToken) =>
+                (await feedback.SubmitAsync(SubjectOf(principal), request, cancellationToken)).Match(
+                    submitted => V1Response.Created(submitted, "Thank you for the feedback."),
+                    error => V1Response.Fail(error, "rating")))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateSubmitFeedback");
+
         MapPortalUsers(corporate);
         MapCases(corporate);
         MapBilling(corporate);

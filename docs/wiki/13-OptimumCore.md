@@ -23,6 +23,8 @@ properties, and **no reference to Elsa**. One database per service still holds.
 | Client master | `CoreClients` | code 2-10 chars, `KamAgentId`, `Status`; unique on the case-folded code |
 | Client configuration | `CoreClientCaseflows`, `CoreClientCheckDefinitions` | **frozen copies** of published global versions - the isolation mechanism (§ below) |
 | Configuration history | `CoreClientConfigurationHistory` | append-only, carries the JSON that was in force |
+| Reference codes | `CoreClientReferenceCodes` | codes a client hands its partners; unique on the canonical upper-case `Code` platform-wide, revoked rows kept |
+| Client feedback | `CoreClientFeedback` | one row per portal feedback: the client, the corporate, the submitting `Pro`, 1-5 rating, optional comment |
 | Global design catalogues | `CoreWorkflowDefinitions` / `…Versions`, `CoreCheckDefinitions` / `…Versions` | the documents; `(Id, Version)` is the key and a version is never updated |
 | Messaging | `OutboxMessages`, `InboxMessages` | from `ServiceDbContext` |
 
@@ -503,6 +505,22 @@ the package. `QuoteAsync` is pure arithmetic: `price + Σ(selected optional unit
 
 `CheckKeywordAdmin` is the client's vocabulary (D5): adding a keyword proves the client runs that check, and
 `ResolveAsync` turns an applicant's free text into check codes — longest keyword first, one match per check.
+
+`ClientReferenceCodeAdmin` owns the codes a client issues to its business partners (item 18): `ListAsync`
+(active first, newest first), `IssueAsync` (canonicalises or generates `REF-XXXXXXXX`, unique platform-wide,
+`reference_code_exists` on a clash, `client.reference-code-issued` audit) and `RevokeAsync` (keeps the row so
+the counters can still explain it, `client.reference-code-revoked` audit). `CorporateRegistration` redeems
+the code on the same save that creates the corporate, so a refused registration never bumps `UseCount` /
+`LastUsedAt`.
+
+`ClientCounters` is the one read behind the eight List-client counters: the client's active adopted checks,
+CaseEngine's `total` / `inFlight` pair (through `IInFlightCaseGateway.CountAsync`, fail-soft to 0 + a warning
+when the engine is unreachable), the corporates bound to the client, their `Pro` rows, the client's **live**
+reference codes, the feedback rows and the newest `LastUsedAt` across **all** its codes.
+
+`CorporateFeedback` is the partner portal's form: active corporate (through `CorporateGate`), then the
+client's `EnableFeedback` switch (`corporate_feedback_closed`), then a 1-5 rating and an optional 1000-character
+comment; the client comes from the corporate's binding, never from the request.
 
 ### Reference and master data
 

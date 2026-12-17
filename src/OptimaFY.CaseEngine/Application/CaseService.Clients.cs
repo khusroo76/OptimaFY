@@ -85,6 +85,31 @@ public sealed partial class CaseService
         return new InFlightCaseSummary(cases.ToArray());
     }
 
+    /// <summary>
+    /// The client's case counts. Every case counts toward the total; in flight is the terminal-stage guard
+    /// <see cref="GetInFlightAsync"/> uses, so the two counters can never disagree about a case.
+    /// </summary>
+    public async Task<ClientCaseCount> GetClientCaseCountsAsync(
+        string clientCode,
+        CancellationToken cancellationToken = default)
+    {
+        var folded = clientCode.Trim().ToUpperInvariant();
+
+        var total = await _db.Cases.AsNoTracking()
+            .CountAsync(file => file.CustomerId != null && file.CustomerId.ToUpper() == folded, cancellationToken);
+
+        var inFlight = await _db.Cases.AsNoTracking()
+            .CountAsync(
+                file => file.CustomerId != null
+                    && file.CustomerId.ToUpper() == folded
+                    && file.Stage != CaseStage.Finalised
+                    && file.Stage != CaseStage.HandedToQa
+                    && file.Stage != CaseStage.Cancelled,
+                cancellationToken);
+
+        return new ClientCaseCount(total, inFlight);
+    }
+
     private static InFlightCase ToInFlight(OpenCaseRow row)
     {
         var pinned = CaseConfigurationSnapshot.FromJson(row.ConfigurationJson);

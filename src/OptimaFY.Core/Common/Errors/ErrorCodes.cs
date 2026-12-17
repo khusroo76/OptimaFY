@@ -184,6 +184,16 @@ public static class ErrorCodes
     public const string CheckKeywordExists = "check_keyword_exists";
     public const string CheckKeywordNotFound = "check_keyword_not_found";
 
+    // Client reference codes (roadmap item 18, reference-based registration)
+    /// <summary>No live reference code answers to the value given on the registration form.</summary>
+    public const string ReferenceCodeInvalid = "reference_code_invalid";
+
+    /// <summary>The reference code is already issued; codes are unique platform-wide.</summary>
+    public const string ReferenceCodeExists = "reference_code_exists";
+
+    /// <summary>No reference code with that id belongs to the client.</summary>
+    public const string ReferenceCodeNotFound = "reference_code_not_found";
+
     // Client onboarding (Stage 1): draft -> submitted -> approved/rejected -> published
     /// <summary>The action does not apply to the client's current onboarding status.</summary>
     public const string ClientOnboardingStateInvalid = "client_onboarding_state_invalid";
@@ -300,6 +310,9 @@ public static class ErrorCodes
     /// <summary>The payment reference is missing, already used, or the amount does not cover the price (slice 6).</summary>
     public const string CorporatePaymentReferenceInvalid = "corporate_payment_reference_invalid";
 
+    /// <summary>The client has the feedback switch off, so the portal does not collect feedback for it (item 18).</summary>
+    public const string CorporateFeedbackClosed = "corporate_feedback_closed";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -322,11 +335,12 @@ public static class ErrorCodes
             or TeamNotInAgentUnit or PasswordPolicy or PasswordMismatch
             or CurrentPasswordInvalid or InvalidRole
             or MrzUnreadable or MrzInvalid or IdentityDocumentTypeNotAllowed
-            or CorporateReviewInvalid or CorporatePaymentReferenceInvalid => 400,
+            or CorporateReviewInvalid or CorporatePaymentReferenceInvalid or ReferenceCodeInvalid => 400,
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive
-            or CorporateRegistrationClosed or CorporatePermissionDenied => 403,
+            or CorporateRegistrationClosed or CorporatePermissionDenied
+            or CorporateFeedbackClosed => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound
@@ -337,7 +351,8 @@ public static class ErrorCodes
             or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
             or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound
             or CorporateNotFound or CorporateMemberNotFound or CorporateUserNotFound
-            or CorporateDemoRequestNotFound or CorporatePendingSubmissionNotFound => 404,
+            or CorporateDemoRequestNotFound or CorporatePendingSubmissionNotFound
+            or ReferenceCodeNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -359,6 +374,7 @@ public static class ErrorCodes
             or ClientOnboardingStateInvalid or ClientPublishBlocked or ClientNotPublished
             or PersonalDataFieldExists or CountryCodeExists or CurrencyCodeExists
             or CheckKeywordExists
+            or ReferenceCodeExists
             or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
             or DuplicateProCode
             or DuplicateCorporateEmail or CorporateWalletInsufficient or CorporateWalletCurrencyMismatch

@@ -107,6 +107,9 @@ falls back to 25 when you send something out of range.
 | `GET` · `POST` | `/api/v1/core/clients/{clientId}/check-definitions` | `checks.read` · `checks.write` | the client's **own** checks — [12](12-Reference-Data-and-Lookups#client-level-checks--a-check-a-client-writes-for-itself) |
 | `GET` · `PUT` · `DELETE` | `/api/v1/core/clients/{clientId}/check-definitions/{checkCode}[/revisions]` | `checks.read` · `checks.write` | read / revise / retire an authored check |
 | `GET` | `/api/v1/core/key-account-managers` | `clients.kam` | `?search=&includeInactive=&pageNumber=&pageSize=` |
+| `GET` | `/api/v1/core/clients/{clientId}/counters` | `clients.read` | — (the eight counters; not part of the client row — see below) |
+| `GET` · `POST` | `/api/v1/core/clients/{clientId}/reference-codes` | `clients.read` · `clients.write` | `{ code?, label? }` — `code` omitted generates `REF-XXXXXXXX`; a sent code is canonicalised (trimmed, upper case, 4-40 letters / digits / `-` / `_`) |
+| `POST` | `/api/v1/core/clients/{clientId}/reference-codes/{codeId}/revoke` | `clients.write` | — |
 
 A client row (`data` of every client route):
 
@@ -188,6 +191,62 @@ Deactivation is a cascade: the client's in-flight cases are cancelled first (`ca
 `Cancelled`), and only then does the client go inactive. Moving a client from one KAM to another is not
 blocked by in-flight cases — that is a migration, and it is recorded on the client's timeline as
 `ClientUpdated`, exactly like a rename or a deactivation.
+
+### Counters and reference codes (item 18)
+
+The eight List-client counters are a **separate read** (`GET /api/v1/core/clients/{clientId}/counters`), not
+fields on the client row: two of them come from CaseEngine and are read on demand.
+
+```json
+{
+  "forms": 3,
+  "applications": 12,
+  "applicationsInProgress": 4,
+  "businessPartners": 5,
+  "clientUsers": 9,
+  "referenceCodes": 2,
+  "feedback": 7,
+  "lastReferenceCodeUsedAt": "2026-12-17T10:15:00+00:00"
+}
+```
+
+| Counter | What it counts |
+|---|---|
+| `forms` | the client's **active** adopted checks |
+| `applications` | every case of the client (CaseEngine) |
+| `applicationsInProgress` | the cases still in flight — the same terminal-stage guard as the in-flight filter, so the two never disagree |
+| `businessPartners` | the corporates bound to the client |
+| `clientUsers` | the portal users (`Pro` rows) of those corporates |
+| `referenceCodes` | the client's **live** codes — revoked ones are not counted |
+| `feedback` | the feedback rows the partner portal collected for the client |
+| `lastReferenceCodeUsedAt` | the newest redemption across **all** the client's codes, revoked included; `null` until a code is used |
+
+An unreachable CaseEngine reads `applications: 0, applicationsInProgress: 0` — the row still renders, so do
+not treat zeros as "no data" unless the other counters are zero too. The counters are only as fresh as the
+refetch: read them again after a registration, a code issue/revoke or a case transition.
+
+A code row (`GET` and both `POST` answers):
+
+```json
+{
+  "id": "5c1d2e3f-…",
+  "code": "SPRING-2026",
+  "label": "Chamber of Commerce partners",
+  "isActive": true,
+  "useCount": 2,
+  "createdAt": "2026-12-01T08:00:00+00:00",
+  "createdBy": "sara.alotaibi",
+  "revokedAt": null,
+  "lastUsedAt": "2026-12-17T10:15:00+00:00"
+}
+```
+
+Codes are unique **platform-wide** (`409 reference_code_exists`), so a duplicate is another client's code as
+likely as this one's — say so in the message. Revoking keeps the row (`isActive: false`, `revokedAt` set) and
+revoking again answers the unchanged row, so a double click is harmless. Issuing and revoking are what the
+portal's reference-based registration reads: the client must also have *Reference-based registration* on in
+its portal features, and a partner who registers with the code is bound to the client that issued it.
+`reference_code_not_found` (404) means the code is not one of this client's.
 
 ### Client configuration
 
@@ -516,6 +575,8 @@ Branch on `errors[0].code`. Every one of these is stable; the message text is no
 |---|---|---|
 | `validation_failed` | 400 | attach each `message` to the input named by `field` — a malformed client code, a blank name, an invalid check field or a missing Arabic label (`titleAr`, `fields[{index}]`) all arrive this way |
 | `duplicate_client_code` | 409 | red-line the code input — the code is taken, whatever its case |
+| `reference_code_exists` | 409 | the code is already issued somewhere on the platform — red-line the code input and ask for another |
+| `reference_code_not_found` | 404 | the code is not one of this client's — refetch the list |
 | `client_not_found` | 404 | "client not found", offer back to the list |
 | `client_inactive` | 409 | banner: "this client is deactivated — reactivate it before binding configuration" |
 | `kam_not_found` | 404 | the selected owner no longer exists; refresh the picker |

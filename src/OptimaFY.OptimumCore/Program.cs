@@ -47,6 +47,8 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfig
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCheckAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientConfigurationReader>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.CheckKeywordAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientReferenceCodeAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientCounters>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientAuditLog>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientTatAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Clients.ClientOnboardingAdmin>();
@@ -111,6 +113,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateBilling>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInbox>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateFeedback>();
 
 // The monthly invoice sweep (roadmap item 19, slice 11): bills the previous month for every Active
 // monthly-invoice corporate on or after the configured day.

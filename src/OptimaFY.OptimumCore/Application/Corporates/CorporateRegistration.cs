@@ -11,6 +11,11 @@ namespace OptimaFY.OptimumCore.Application.Corporates;
 /// The corporate registration form. Every member is nullable so a missing field answers 400 with the field
 /// named, never a 500 from model binding. <c>ClientCode</c> is the client the partner registers against
 /// (roadmap item 18): the client must be active, published and accepting business partners.
+/// <para>
+/// <c>ReferenceCode</c> is the alternative way to name the client: a code the client issued for
+/// reference-based registration (roadmap item 18, slice 3). When it is supplied the client is resolved from
+/// the code, and a <c>ClientCode</c> sent alongside it must name the same client.
+/// </para>
 /// </summary>
 public sealed record CorporateRegisterRequest(
     string? CorporateName,
@@ -30,7 +35,8 @@ public sealed record CorporateRegisterRequest(
     string? Website = null,
     string? CountryOfRegistration = null,
     string? CountryOfOperation = null,
-    string? City = null);
+    string? City = null,
+    string? ReferenceCode = null);
 
 public sealed record CorporateRegisterResponse(
     Guid CorporateId,
@@ -88,13 +94,59 @@ public sealed class CorporateRegistration
                 $"'{email}' is already registered to another account.");
         }
 
-        var client = await _db.Clients.AsNoTracking().FirstOrDefaultAsync(
-            item => item.ClientCodeNormalized == Client.Normalize(request.ClientCode), cancellationToken);
+        var referenceCode = string.IsNullOrWhiteSpace(request.ReferenceCode)
+            ? null
+            : ClientReferenceCode.Normalise(request.ReferenceCode);
 
-        if (client is null)
+        Client? client;
+        ClientReferenceCode? issuedCode = null;
+
+        if (referenceCode is not null)
         {
-            return Result<CorporateRegisterResponse>.Fail(
-                AppError.Validation("clientCode", "Choose a client from the list."));
+            // The code names the client: an unknown or revoked code answers reference_code_invalid before the
+            // client's switches are looked at, so a caller cannot probe which clients exist.
+            issuedCode = await _db.ClientReferenceCodes
+                .FirstOrDefaultAsync(row => row.Code == referenceCode, cancellationToken);
+
+            if (issuedCode is null || !issuedCode.IsActive)
+            {
+                return Result<CorporateRegisterResponse>.Fail(ErrorCodes.ReferenceCodeInvalid,
+                    $"The reference code '{request.ReferenceCode!.Trim()}' is not valid. Ask the client for a current code.");
+            }
+
+            client = await _db.Clients.AsNoTracking().FirstOrDefaultAsync(
+                item => item.Id == issuedCode.ClientId, cancellationToken);
+
+            if (client is null)
+            {
+                return Result<CorporateRegisterResponse>.Fail(ErrorCodes.ReferenceCodeInvalid,
+                    $"The reference code '{request.ReferenceCode!.Trim()}' is not valid. Ask the client for a current code.");
+            }
+
+            if (!client.EnableReferenceBasedRegistration)
+            {
+                return Result<CorporateRegisterResponse>.Fail(
+                    ErrorCodes.CorporateRegistrationClosed,
+                    $"'{client.ClientCode}' does not accept reference-based registrations.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.ClientCode)
+                && !string.Equals(Client.Normalize(request.ClientCode), client.ClientCodeNormalized, StringComparison.Ordinal))
+            {
+                return Result<CorporateRegisterResponse>.Fail(AppError.Validation(
+                    "referenceCode", "The reference code belongs to a different client."));
+            }
+        }
+        else
+        {
+            client = await _db.Clients.AsNoTracking().FirstOrDefaultAsync(
+                item => item.ClientCodeNormalized == Client.Normalize(request.ClientCode), cancellationToken);
+
+            if (client is null)
+            {
+                return Result<CorporateRegisterResponse>.Fail(
+                    AppError.Validation("clientCode", "Choose a client from the list."));
+            }
         }
 
         if (!client.IsActive || !client.IsPublished || !client.EnableBusinessPartners)
@@ -147,6 +199,10 @@ public sealed class CorporateRegistration
         _db.Corporates.Add(corporate);
         _db.Pros.Add(owner);
 
+        // The code is redeemed on the same save as the corporate it admitted, so a failed registration never
+        // burns a redemption the client's "last used at" counter would report.
+        issuedCode?.Redeem(now);
+
         await _credentials.SetPasswordAsync(owner, request.Password!, cancellationToken);
 
         _audit.RecordFor(
@@ -156,7 +212,8 @@ public sealed class CorporateRegistration
             AuditEntityTypes.Corporate,
             corporate.Id,
             $"Corporate {corporate.CorporateName} ({corporate.CorporateCode}) registered against client " +
-            $"{client.ClientCode} by {email}.");
+            $"{client.ClientCode} by {email}" +
+            (issuedCode is null ? "." : $" with reference code {issuedCode.Code}."));
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -206,9 +263,9 @@ public sealed class CorporateRegistration
             errors["address"] = ["An address cannot be longer than 500 characters."];
         }
 
-        if (string.IsNullOrWhiteSpace(request.ClientCode))
+        if (string.IsNullOrWhiteSpace(request.ClientCode) && string.IsNullOrWhiteSpace(request.ReferenceCode))
         {
-            errors["clientCode"] = ["A client is required: a business partner registers against a client."];
+            errors["clientCode"] = ["A client is required: pick a client or enter a reference code."];
         }
 
         if (request.TradeName is { Length: > 255 })

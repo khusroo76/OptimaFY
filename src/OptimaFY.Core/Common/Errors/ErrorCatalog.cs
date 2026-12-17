@@ -176,6 +176,11 @@ public static class ErrorCatalog
         new(ErrorCodes.CheckKeywordExists, "Keyword exists", "The client already maps that keyword to a check."),
         new(ErrorCodes.CheckKeywordNotFound, "Keyword not found", "The client has no such keyword."),
 
+        // Reference codes (client-scoped, item 18): the codes a client hands to its business partners
+        new(ErrorCodes.ReferenceCodeExists, "Reference code exists", "The code is already issued; reference codes are unique platform-wide."),
+        new(ErrorCodes.ReferenceCodeNotFound, "Reference code not found", "The client has no such reference code."),
+        new(ErrorCodes.ReferenceCodeInvalid, "Reference code invalid", "The code is unknown or revoked, so it cannot select a client on registration."),
+
         // Client onboarding (Stage 1)
         new(ErrorCodes.ClientOnboardingStateInvalid, "Onboarding state invalid", "The action does not apply to the client's current onboarding status."),
         new(ErrorCodes.ClientPublishBlocked, "Publication blocked", "The record is approved but not runnable: the blockers name what is missing."),
@@ -246,6 +251,7 @@ public static class ErrorCatalog
         new(ErrorCodes.CorporateDemoRequestNotFound, "Corporate demo request not found", "No demo request exists with that id."),
         new(ErrorCodes.CorporatePermissionDenied, "Corporate permission denied", "The corporate user does not hold the permission this action needs (create_case, view_billing, view_all_cases or manage_users)."),
         new(ErrorCodes.CorporateClientMissing, "Corporate client missing", "The corporate is not bound to a client yet, so it has no packages to submit a case against."),
+        new(ErrorCodes.CorporateFeedbackClosed, "Corporate feedback closed", "The client's EnableFeedback switch is off, so the portal does not collect feedback for it."),
         new(ErrorCodes.CorporatePaymentMethodRequired, "Corporate payment method required", "The corporate has no payment method yet, so Finance has to set one before it can submit a case."),
         new(ErrorCodes.CorporatePendingSubmissionNotFound, "Corporate pending submission not found", "No held pay-on-submit submission with that id belongs to this corporate."),
         new(ErrorCodes.CorporatePaymentReferenceInvalid, "Corporate payment reference invalid", "The payment reference is missing, already settles another charge, or the amount does not cover the submission price."),
