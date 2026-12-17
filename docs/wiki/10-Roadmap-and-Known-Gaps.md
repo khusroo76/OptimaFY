@@ -367,7 +367,7 @@ design shows or cannot save it. The audit against the four screens found:
 | Screen block | Fields the screen expects | Backend today |
 |---|---|---|
 | Identity | Alias Name, URL Name (the `(SCE-B2B)` label beside the client name is the URL name, not a second client) | — |
-| Service configuration | Service provider, service type, payment gateway, SMS gateway, authentication method | partial — service provider/type/payment gateway exist; SMS gateway and authentication method do not |
+| Service configuration | Service provider, service type, payment gateway, SMS gateway, authentication method | — (none of the five was on the client row; all five added in slice 1 below) |
 | Portal features | Enable business partners (PRO), auto-approve business partners, reference-based registration, feedback | — |
 | Description | Description (EN), Description (AR) | — |
 | Branding and links | Base URL, home page, support URL, about us URL, privacy policy URL, terms of use URL, pricing URL, YouTube URL | — |
@@ -388,10 +388,19 @@ read model — with their consumer in the corporate portal (item 19): the anonym
 (`403 corporate_registration_closed` when the client is inactive, unpublished or switched off;
 auto-approval lands the corporate `Active` instead of `Pending`), the corporate's client binding with the
 IMS `clientCode` filter and rebind, and the corporate profile fields (trade name, business activity,
-website, countries of registration and operation, city). Still open from the table above: alias name and
-URL name, SMS gateway and authentication method, reference-based registration and feedback flags,
-description EN/AR, the branding links, the logo (item 3 / R12), the eight counters, and the list filters,
-sorts and export.
+website, countries of registration and operation, city).
+
+**Built since (item 18, slice 1, migration `AddClientProfileFields`):** the *Identity* block
+(`AliasName`, `UrlName`), the *Service configuration* block in full (`ServiceProvider`, `ServiceType`,
+`PaymentGateway`, `SmsGateway`, `AuthenticationMethod` — none of the five was on the client row; the audit
+above over-read "service provider/type/payment gateway exist"), the two remaining *Portal features* switches
+(`EnableReferenceBasedRegistration`, `EnableFeedback`), the *Description* block (`DescriptionEn`,
+`DescriptionAr`) and the eight *Branding and links* URLs (`BaseUrl`, `HomePageUrl`, `SupportUrl`,
+`AboutUsUrl`, `PrivacyPolicyUrl`, `TermsOfUseUrl`, `PricingUrl`, `YouTubeUrl`) — nineteen columns on
+`Clients`, written through `PUT /api/v1/core/clients/{clientId}/profile` (`clients.write`; omitted keeps,
+empty string clears, a link must be an absolute http(s) URL, field-keyed `validation_failed` before anything
+is stored, `client.updated` audit + timeline row) and printed on the client read model. **Still open from the
+table above:** the logo (item 3 / R12), the eight counters, and the list filters, sorts and export.
 
 **Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
 it, the eight counters are derived from rows that already exist plus the stores this item adds (the

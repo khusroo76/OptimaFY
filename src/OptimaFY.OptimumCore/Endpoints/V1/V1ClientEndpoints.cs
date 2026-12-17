@@ -157,6 +157,17 @@ public static class V1ClientEndpoints
             .RequirePermission(Permissions.ClientsWrite)
             .WithName("V1SetClientPortalFeatures");
 
+        clients.MapPut("/{clientId:guid}/profile", async (
+                Guid clientId,
+                SetClientProfileRequest request,
+                ClientAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.SetProfileAsync(clientId, request, cancellationToken)).Match(
+                    client => V1Response.Ok(client, "Client profile updated."),
+                    error => V1Response.Fail(error, "baseUrl")))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1SetClientProfile");
+
         clients.MapPut("/{clientId:guid}/key-account-manager", async (
                 Guid clientId,
                 AssignKamRequest request,

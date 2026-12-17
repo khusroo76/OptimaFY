@@ -1435,6 +1435,16 @@ business-partner portal switches (roadmap item 18) with
 keeps its value, and turning registration off turns auto-approval off with it). The client read model carries
 `enableBusinessPartners` and `autoApproveBusinessPartners`.
 
+The rest of the Add/Edit Client screen's profile blocks (roadmap item 18, migration
+`AddClientProfileFields`) go through `PUT /api/v1/core/clients/{clientId}/profile` (`clients.write`):
+identity (`aliasName`, `urlName`), service configuration (`serviceProvider`, `serviceType`,
+`paymentGateway`, `smsGateway`, `authenticationMethod`), the two other portal switches
+(`enableReferenceBasedRegistration`, `enableFeedback`), the descriptions (`descriptionEn`, `descriptionAr`)
+and the eight branding links (`baseUrl`, `homePageUrl`, `supportUrl`, `aboutUsUrl`, `privacyPolicyUrl`,
+`termsOfUseUrl`, `pricingUrl`, `youTubeUrl`). Every member is optional - omitted keeps the stored value, an
+empty string clears it - a link must be an absolute http(s) URL (`validation_failed` naming the field) and
+the whole set is on the client read model.
+
 **OCR.** Every case-document upload runs `IDocumentOcrEngine`: the shipped `StubDocumentOcrEngine` is
 deterministic and parses MRZ zone text with `PassportMrz` (detected type `PASSPORT`, extracted fields); setting
 `Ocr:Provider=Http` with `Ocr:Endpoint`/`Ocr:ApiKey` swaps in `HttpDocumentOcrEngine`. A detected type outside
@@ -1533,6 +1543,7 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 | `GET` | `/api/v1/core/clients?search=&kamAgentId=&status=&pageNumber=&pageSize=` | `clients.read` |
 | `POST` | `/api/v1/core/clients` | `clients.write` |
 | `GET` · `PUT` | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
+| `PUT` | `/api/v1/core/clients/{clientId}/profile` | `clients.write` (identity, service configuration, portal switches, descriptions, branding links — item 18) |
 | `PATCH` | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
 | `PUT` | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` |
 | `GET` | `/api/v1/core/key-account-managers` | `clients.kam` |

@@ -36,7 +36,26 @@ public sealed record ClientResponse(
     string? CountrySnapshotJson = null,
     string PaymentType = Domain.PaymentTypes.B2B,
     bool EnableBusinessPartners = false,
-    bool AutoApproveBusinessPartners = false);
+    bool AutoApproveBusinessPartners = false,
+    string? AliasName = null,
+    string? UrlName = null,
+    string? ServiceProvider = null,
+    string? ServiceType = null,
+    string? PaymentGateway = null,
+    string? SmsGateway = null,
+    string? AuthenticationMethod = null,
+    bool EnableReferenceBasedRegistration = false,
+    bool EnableFeedback = false,
+    string? DescriptionEn = null,
+    string? DescriptionAr = null,
+    string? BaseUrl = null,
+    string? HomePageUrl = null,
+    string? SupportUrl = null,
+    string? AboutUsUrl = null,
+    string? PrivacyPolicyUrl = null,
+    string? TermsOfUseUrl = null,
+    string? PricingUrl = null,
+    string? YouTubeUrl = null);
 
 /// <summary>Filters for <c>GET /api/v1/core/clients</c>. Every member is optional.</summary>
 public sealed record ClientQuery(string? Search = null, Guid? KamAgentId = null, string? Status = null);
@@ -227,7 +246,26 @@ public sealed class ClientDirectory
                 CountrySnapshotJson: client.CountrySnapshotJson,
                 PaymentType: client.PaymentType,
                 EnableBusinessPartners: client.EnableBusinessPartners,
-                AutoApproveBusinessPartners: client.AutoApproveBusinessPartners);
+                AutoApproveBusinessPartners: client.AutoApproveBusinessPartners,
+                AliasName: client.AliasName,
+                UrlName: client.UrlName,
+                ServiceProvider: client.ServiceProvider,
+                ServiceType: client.ServiceType,
+                PaymentGateway: client.PaymentGateway,
+                SmsGateway: client.SmsGateway,
+                AuthenticationMethod: client.AuthenticationMethod,
+                EnableReferenceBasedRegistration: client.EnableReferenceBasedRegistration,
+                EnableFeedback: client.EnableFeedback,
+                DescriptionEn: client.DescriptionEn,
+                DescriptionAr: client.DescriptionAr,
+                BaseUrl: client.BaseUrl,
+                HomePageUrl: client.HomePageUrl,
+                SupportUrl: client.SupportUrl,
+                AboutUsUrl: client.AboutUsUrl,
+                PrivacyPolicyUrl: client.PrivacyPolicyUrl,
+                TermsOfUseUrl: client.TermsOfUseUrl,
+                PricingUrl: client.PricingUrl,
+                YouTubeUrl: client.YouTubeUrl);
         }).ToArray();
     }
 

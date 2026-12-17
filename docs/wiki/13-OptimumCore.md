@@ -462,6 +462,7 @@ own, so a rota editor can keep an office current without being able to move the 
 
 | GET · POST | `/api/v1/core/clients` | `clients.read` · `clients.write` |
 | GET · PUT | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
+| PUT | `/api/v1/core/clients/{clientId}/profile` | `clients.write` (identity, service configuration, portal switches, descriptions, branding links — item 18) |
 | PATCH | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |
 | PUT | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` |
 | GET | `/api/v1/core/key-account-managers` | `clients.kam` |

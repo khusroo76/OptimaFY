@@ -671,6 +671,23 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(client => client.ClientAddressAr).HasMaxLength(400);
             entity.Property(client => client.CountryCode).HasMaxLength(2);
             entity.Property(client => client.PaymentType).HasMaxLength(3).HasDefaultValue(PaymentTypes.B2B);
+            entity.Property(client => client.AliasName).HasMaxLength(200);
+            entity.Property(client => client.UrlName).HasMaxLength(100);
+            entity.Property(client => client.ServiceProvider).HasMaxLength(100);
+            entity.Property(client => client.ServiceType).HasMaxLength(100);
+            entity.Property(client => client.PaymentGateway).HasMaxLength(100);
+            entity.Property(client => client.SmsGateway).HasMaxLength(100);
+            entity.Property(client => client.AuthenticationMethod).HasMaxLength(100);
+            entity.Property(client => client.DescriptionEn).HasMaxLength(2000);
+            entity.Property(client => client.DescriptionAr).HasMaxLength(2000);
+            entity.Property(client => client.BaseUrl).HasMaxLength(500);
+            entity.Property(client => client.HomePageUrl).HasMaxLength(500);
+            entity.Property(client => client.SupportUrl).HasMaxLength(500);
+            entity.Property(client => client.AboutUsUrl).HasMaxLength(500);
+            entity.Property(client => client.PrivacyPolicyUrl).HasMaxLength(500);
+            entity.Property(client => client.TermsOfUseUrl).HasMaxLength(500);
+            entity.Property(client => client.PricingUrl).HasMaxLength(500);
+            entity.Property(client => client.YouTubeUrl).HasMaxLength(500);
 
             // The country as it read when the client was placed in it. A snapshot, not a foreign key: the master
             // row may be renamed or retired, and the client's address block must not follow it.

@@ -44,7 +44,7 @@ public sealed record SetClientCountryRequest(string? CountryCode);
 ///     deactivated again. Reactivating never re-arms a retired workflow - the operator re-adopts one.</item>
 /// </list>
 /// </summary>
-public sealed class ClientAdmin
+public sealed partial class ClientAdmin
 {
     private readonly OptimumCoreDbContext _db;
     private readonly ISystemClock _clock;

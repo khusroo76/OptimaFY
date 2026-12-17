@@ -98,6 +98,7 @@ falls back to 25 when you send something out of range.
 | `POST` | `/api/v1/core/clients` | `clients.write` | `{ clientCode, clientNameEn, clientAddressEn, kamAgentId?, clientNameAr?, clientAddressAr? }` |
 | `GET` | `/api/v1/core/clients/{clientId}` | `clients.read` | — |
 | `PUT` | `/api/v1/core/clients/{clientId}` | `clients.write` | `{ clientNameEn?, clientAddressEn?, clientNameAr?, clientAddressAr? }` |
+| `PUT` | `/api/v1/core/clients/{clientId}/profile` | `clients.write` | `{ aliasName?, urlName?, serviceProvider?, serviceType?, paymentGateway?, smsGateway?, authenticationMethod?, enableReferenceBasedRegistration?, enableFeedback?, descriptionEn?, descriptionAr?, baseUrl?, homePageUrl?, supportUrl?, aboutUsUrl?, privacyPolicyUrl?, termsOfUseUrl?, pricingUrl?, youTubeUrl? }` — omitted keeps, `""` clears; links must be absolute http(s) URLs (`validation_failed` naming the field) |
 | `PATCH` | `/api/v1/core/clients/{clientId}/activate` | `clients.deactivate` | — |
 | `PATCH` | `/api/v1/core/clients/{clientId}/deactivate` | `clients.deactivate` | — |
 | `PUT` | `/api/v1/core/clients/{clientId}/key-account-manager` | `clients.kam` | `{ kamAgentId }` (null clears the owner) |
@@ -131,7 +132,28 @@ A client row (`data` of every client route):
   "updatedAt": "2026-12-07T09:15:00+00:00",
   "deactivatedAt": null,
   "ready": true,
-  "missing": []
+  "missing": [],
+  "aliasName": "Al Noor",
+  "urlName": "ACME-B2B",
+  "serviceProvider": "OptimaFY",
+  "serviceType": "Verification",
+  "paymentGateway": "BankTransfer",
+  "smsGateway": "Unifonic",
+  "authenticationMethod": "OTP",
+  "enableBusinessPartners": true,
+  "autoApproveBusinessPartners": false,
+  "enableReferenceBasedRegistration": false,
+  "enableFeedback": false,
+  "descriptionEn": "Identity checks for the Gulf.",
+  "descriptionAr": null,
+  "baseUrl": "https://portal.acme.example",
+  "homePageUrl": "https://acme.example",
+  "supportUrl": null,
+  "aboutUsUrl": null,
+  "privacyPolicyUrl": null,
+  "termsOfUseUrl": null,
+  "pricingUrl": null,
+  "youTubeUrl": null
 }
 ```
 

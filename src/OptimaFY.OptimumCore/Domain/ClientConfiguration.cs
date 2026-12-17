@@ -94,6 +94,49 @@ public sealed class Client
     /// </summary>
     public bool AutoApproveBusinessPartners { get; private set; }
 
+    /// <summary>Identity block (roadmap item 18): the short name the IMS screens print beside the code.</summary>
+    public string? AliasName { get; private set; }
+
+    /// <summary>The URL name - the <c>(SCE-B2B)</c> label the screens append to the client's name.</summary>
+    public string? UrlName { get; private set; }
+
+    /// <summary>Service configuration block (roadmap item 18): who provides the service and how it runs.</summary>
+    public string? ServiceProvider { get; private set; }
+
+    public string? ServiceType { get; private set; }
+
+    public string? PaymentGateway { get; private set; }
+
+    public string? SmsGateway { get; private set; }
+
+    public string? AuthenticationMethod { get; private set; }
+
+    /// <summary>The other two portal switches beside the business-partner pair.</summary>
+    public bool EnableReferenceBasedRegistration { get; private set; }
+
+    public bool EnableFeedback { get; private set; }
+
+    public string? DescriptionEn { get; private set; }
+
+    public string? DescriptionAr { get; private set; }
+
+    /// <summary>The branding and links block (roadmap item 18): the addresses the portals point at.</summary>
+    public string? BaseUrl { get; private set; }
+
+    public string? HomePageUrl { get; private set; }
+
+    public string? SupportUrl { get; private set; }
+
+    public string? AboutUsUrl { get; private set; }
+
+    public string? PrivacyPolicyUrl { get; private set; }
+
+    public string? TermsOfUseUrl { get; private set; }
+
+    public string? PricingUrl { get; private set; }
+
+    public string? YouTubeUrl { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? UpdatedAt { get; private set; }
@@ -240,6 +283,37 @@ public sealed class Client
     {
         EnableBusinessPartners = enableBusinessPartners;
         AutoApproveBusinessPartners = enableBusinessPartners && autoApproveBusinessPartners;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Writes the profile blocks the IMS Add/Edit Client screen collects (roadmap item 18): identity, service
+    /// configuration, the reference-based-registration and feedback switches, the descriptions and the
+    /// branding links. A member left null keeps its value and an empty string clears it; the business-partner
+    /// switches keep their own rules in <see cref="ConfigurePortalFeatures"/>.
+    /// </summary>
+    public void ConfigureProfile(ClientProfileFields fields, DateTimeOffset now)
+    {
+        AliasName = Merge(AliasName, fields.AliasName, 200);
+        UrlName = Merge(UrlName, fields.UrlName, 100);
+        ServiceProvider = Merge(ServiceProvider, fields.ServiceProvider, 100);
+        ServiceType = Merge(ServiceType, fields.ServiceType, 100);
+        PaymentGateway = Merge(PaymentGateway, fields.PaymentGateway, 100);
+        SmsGateway = Merge(SmsGateway, fields.SmsGateway, 100);
+        AuthenticationMethod = Merge(AuthenticationMethod, fields.AuthenticationMethod, 100);
+        EnableReferenceBasedRegistration =
+            fields.EnableReferenceBasedRegistration ?? EnableReferenceBasedRegistration;
+        EnableFeedback = fields.EnableFeedback ?? EnableFeedback;
+        DescriptionEn = Merge(DescriptionEn, fields.DescriptionEn, 2000);
+        DescriptionAr = Merge(DescriptionAr, fields.DescriptionAr, 2000);
+        BaseUrl = Merge(BaseUrl, fields.BaseUrl, 500);
+        HomePageUrl = Merge(HomePageUrl, fields.HomePageUrl, 500);
+        SupportUrl = Merge(SupportUrl, fields.SupportUrl, 500);
+        AboutUsUrl = Merge(AboutUsUrl, fields.AboutUsUrl, 500);
+        PrivacyPolicyUrl = Merge(PrivacyPolicyUrl, fields.PrivacyPolicyUrl, 500);
+        TermsOfUseUrl = Merge(TermsOfUseUrl, fields.TermsOfUseUrl, 500);
+        PricingUrl = Merge(PricingUrl, fields.PricingUrl, 500);
+        YouTubeUrl = Merge(YouTubeUrl, fields.YouTubeUrl, 500);
         UpdatedAt = now;
     }
 
@@ -410,4 +484,33 @@ public sealed class Client
             ? throw new ArgumentException($"Value cannot exceed {maxLength} characters.", nameof(value))
             : trimmed;
     }
+
+    /// <summary>Null keeps the stored value, an empty string clears it, anything else replaces it.</summary>
+    private static string? Merge(string? current, string? incoming, int maxLength) =>
+        incoming is null ? current : OptionalText(incoming, maxLength);
 }
+
+/// <summary>
+/// The profile blocks the IMS Add/Edit Client screen edits (roadmap item 18). Every member is optional: null
+/// keeps the stored value, an empty string clears it.
+/// </summary>
+public sealed record ClientProfileFields(
+    string? AliasName = null,
+    string? UrlName = null,
+    string? ServiceProvider = null,
+    string? ServiceType = null,
+    string? PaymentGateway = null,
+    string? SmsGateway = null,
+    string? AuthenticationMethod = null,
+    bool? EnableReferenceBasedRegistration = null,
+    bool? EnableFeedback = null,
+    string? DescriptionEn = null,
+    string? DescriptionAr = null,
+    string? BaseUrl = null,
+    string? HomePageUrl = null,
+    string? SupportUrl = null,
+    string? AboutUsUrl = null,
+    string? PrivacyPolicyUrl = null,
+    string? TermsOfUseUrl = null,
+    string? PricingUrl = null,
+    string? YouTubeUrl = null);
