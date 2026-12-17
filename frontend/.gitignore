@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env.local
+.env.*.local
+
+# Committed non-secret defaults (the repo root ignores .env everywhere). Local overrides go in
+# .env.local, which stays ignored.
+!.env

@@ -22,6 +22,7 @@ dotnet run --project src/OptimaFY.OptimumCore --urls http://localhost:5087
 dotnet run --project src/OptimaFY.CaseEngine  --urls http://localhost:5081
 ./scripts/smoke.sh                                    # full lifecycle
 dotnet test tests/OptimaFY.Tests                      # 242 tests
+cd frontend && npm install && npm run dev             # SPA http://localhost:5173/login (EMP-1001 / OptimaFY#2026)
 ```
 
 ## Documentation
@@ -50,6 +51,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 
 ```
 src/            seven hosts + OptimaFY.Core
+frontend/       OptimaFY back-office SPA (React 18 + Vite + Ant Design, en/ar, see frontend/README.md)
 tests/          OptimaFY.Tests (xUnit)
 docs/wiki/      wiki pages (published to the Azure DevOps wiki)
 deploy/sql/     deployment-time SQL — the engine databases, their logins, the ODS read surface

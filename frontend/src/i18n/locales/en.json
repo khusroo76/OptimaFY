@@ -1,0 +1,83 @@
+{
+  "app": {
+    "name": "OptimaFY",
+    "tagline": "Case management for the OptimaFY programme"
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "close": "Close",
+    "signOut": "Sign out",
+    "signedOut": "Signed out",
+    "language": "Language",
+    "english": "English",
+    "arabic": "العربية",
+    "sample": "Sample",
+    "notAvailableForRole": "Not available for your role",
+    "unexpectedError": "Something went wrong. Try again."
+  },
+  "auth": {
+    "title": "Sign in",
+    "subtitle": "Staff access to the OptimaFY back-office.",
+    "userType": "User type",
+    "userTypeInternal": "Internal staff",
+    "userTypePro": "PRO — not available yet",
+    "userTypeApplicant": "Applicant — not available yet",
+    "userTypeHint": "PRO and Applicant sign-in arrive with their own portals.",
+    "identifier": "Employee code",
+    "identifierPlaceholder": "EMP-1001",
+    "identifierRequired": "Enter your employee code.",
+    "password": "Password",
+    "passwordPlaceholder": "Your password",
+    "passwordRequired": "Enter your password.",
+    "rememberMe": "Keep me signed in on this device",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "securityNote": "Never share your password or one-time code. OptimaFY staff will never ask for them.",
+    "sessionExpired": "Your session has ended. Sign in again.",
+    "devOtpNotice": "Two-step code verification is enabled for this build (VITE_DEV_OTP_STEP=true). The code is never shown on screen.",
+    "errors": {
+      "invalid_credentials": "The identifier or password is incorrect.",
+      "account_locked": "The account is locked after too many failed attempts. Try again later or contact an administrator.",
+      "account_inactive": "This account is inactive. Contact an administrator.",
+      "validation_failed": "Check the highlighted fields.",
+      "not_implemented": "That user type cannot sign in here yet. Choose Internal staff.",
+      "dev_otp_not_enabled": "This host does not offer the code step. Turn VITE_DEV_OTP_STEP off.",
+      "network_error": "The OptimaFY gateway did not answer. Check that it is running and try again.",
+      "unknown": "Sign-in failed. Try again."
+    },
+    "otp": {
+      "title": "One-time code",
+      "subtitle": "Enter the 6-digit code issued for {{identifier}}.",
+      "code": "One-time code",
+      "codeRequired": "Enter the 6-digit code.",
+      "codeFormat": "The code is exactly 6 digits.",
+      "submit": "Verify and continue",
+      "submitting": "Verifying…",
+      "differentAccount": "Use a different account",
+      "errors": {
+        "otp_invalid": "That code is not correct. Check the digits and try again.",
+        "otp_expired": "That code has expired. Sign in again for a new one.",
+        "otp_already_used": "That code was already used. Sign in again for a new one.",
+        "otp_attempts_exceeded": "Too many attempts on this code. Sign in again for a new one.",
+        "unknown": "Verification failed. Try again."
+      }
+    }
+  },
+  "home": {
+    "title": "Welcome, {{name}}",
+    "subtitle": "You are signed in to the OptimaFY back-office.",
+    "signedInAs": "Signed in as",
+    "employeeCode": "Employee code",
+    "userType": "User type",
+    "roles": "Roles",
+    "permissions": "Permissions",
+    "permissionCount": "{{count}} permissions",
+    "noRoles": "No role assigned",
+    "sessionExpires": "Session expires",
+    "plannedLanding": "Planned landing",
+    "waveTwoTitle": "Your dashboard lands here in Wave 2",
+    "waveTwoBody": "The admin, KAM and operations dashboards are itemised tile by tile in the frontend roadmap (wiki page 17). Login is Wave 0 and is complete; the dashboard is the next wave."
+  }
+}

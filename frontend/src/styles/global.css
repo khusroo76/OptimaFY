@@ -1,0 +1,125 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--of-font-sans);
+  color: var(--of-color-ink);
+  background: var(--of-color-layout);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Typographic brand mark only — no logo image. */
+.of-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  font-family: var(--of-font-sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--of-color-primary);
+  user-select: none;
+}
+
+.of-wordmark__accent {
+  color: var(--of-color-accent);
+}
+
+/* Field wrapper used by the RHF-driven forms. */
+.of-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--of-space-xs);
+  margin-bottom: var(--of-space-lg);
+}
+
+.of-field__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--of-color-ink);
+}
+
+.of-field__error {
+  font-size: 12px;
+  color: var(--of-color-danger);
+}
+
+.of-field__hint {
+  font-size: 12px;
+  color: var(--of-color-ink-muted);
+}
+
+/* Auth screens: a single centred column on the layout background. */
+.of-auth {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--of-space-xl) var(--of-space-lg);
+  background:
+    radial-gradient(1100px 520px at calc(50% - 620px) -10%, var(--of-color-primary-soft), transparent 70%),
+    radial-gradient(800px 420px at calc(50% + 620px) 110%, var(--of-color-accent-soft), transparent 70%),
+    var(--of-color-layout);
+}
+
+.of-auth__top {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--of-space-lg);
+}
+
+.of-auth__card {
+  width: 100%;
+  max-width: 460px;
+  background: var(--of-color-surface);
+  border: 1px solid var(--of-color-border-soft);
+  border-radius: var(--of-radius-lg);
+  box-shadow: var(--of-shadow-card);
+  padding: var(--of-space-xxl) var(--of-space-xl) var(--of-space-xl);
+}
+
+.of-auth__title {
+  margin: 0 0 var(--of-space-xs);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--of-color-ink);
+}
+
+.of-auth__subtitle {
+  margin: 0 0 var(--of-space-xl);
+  color: var(--of-color-ink-muted);
+  font-size: 14px;
+}
+
+.of-auth__footer {
+  width: 100%;
+  max-width: 460px;
+  margin-top: var(--of-space-lg);
+  color: var(--of-color-ink-muted);
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.of-inline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--of-space-md);
+  margin-bottom: var(--of-space-lg);
+}

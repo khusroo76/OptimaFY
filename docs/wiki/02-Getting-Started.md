@@ -80,6 +80,22 @@ app listening on 5081). Every host also honours `ASPNETCORE_URLS`.
 | NotificationEngine | 5085 | `/swagger` |
 | OptimumCore | 5087 | `/swagger` |
 
+### Back-office SPA (`frontend/`)
+
+The OptimaFY staff console is a Vite + React SPA in `frontend/` (roadmap: [17 · Frontend Roadmap](17-Frontend-Roadmap.md)).
+With OptimumCore (`:5087`) and the Gateway (`:5080`) running:
+
+```bash
+cd frontend
+npm install
+npm run dev          # http://localhost:5173/login
+```
+
+The dev server proxies `/api` to the gateway, so no CORS configuration is needed. Sign in with the
+seeded administrator `EMP-1001` / `OptimaFY#2026`. Set `VITE_DEV_OTP_STEP=true` (and
+`OptimumCore:Auth:AllowDevOtpResponse=true` on the host) to exercise the optional second sign-in step;
+the one-time code is never shown in the UI. Details: [`frontend/README.md`](../../frontend/README.md).
+
 ## 3. Database schemas
 
 `Database:EnsureCreated=true` (the default in `appsettings.json`) makes each host create its schema

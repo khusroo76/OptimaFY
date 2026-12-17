@@ -72,6 +72,19 @@ Routes `/login`, `/login/verify`. API: `POST /api/v1/core/auth/login`, `POST /ap
   ([04 · Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards)).
 - A failure never blanks the screen: field errors stay on the field, unexpected failures show a retry
   affordance ([rules that apply to every recipe](14-Implementation-Guide/04-Login-and-Dashboards#rules-that-apply-to-every-recipe)).
+- On `isDev: 1` the host completes the password step and attaches the echoed challenge to the **same**
+  response (`data.accessToken` and `data.otp` together). The SPA still opens `/login/verify` and stores
+  nothing until `verify-otp` succeeds; leaving the step discards that response.
+
+**Delivered slice (2026-12-17)** — source in `frontend/src`: `app/{App,router,AuthProvider,guards,landing}`,
+`services/{session,http,authApi}`, `modules/auth/*` (zod schemas, per-code error map, `LoginPage`,
+`VerifyOtpPage`), `modules/home/pages/HomePage`, `components/*` (wordmark, language switch, field, error
+state, sample badge, shell), `i18n/*` (`en.json` / `ar.json` + bootstrap), `theme/*`, `styles/*`,
+`types/api.ts`, `test/setup.ts` and 7 test files (53 tests: session, envelope/errors, key parity, schemas,
+landing map, login + OTP integration incl. return-to-route). `npm run typecheck`, `npm run build` and
+`npm test` are clean. Verified live through the gateway: login → 200 with no `data.otp`; wrong password →
+401 `invalid_credentials` (field `password`); `isDev: 1` → 200 with `data.otp {challengeId, code,
+expiresAt, expiresInSeconds}`; `verify-otp` → 200; replayed code → 400 `otp_already_used`.
 
 ## Wave 1 — Application shell
 
@@ -246,9 +259,9 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 |---|---|---|
 | FR-X-01 | **Data modes** — `VITE_DATA_MODE=live\|mixed\|mock`; any sample-backed widget wears a `Sample` chip (`MockBadge`) and names its `B*` gap. A silent fallback is a defect | ✅ |
 | FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (baseline present in `ErrorState`; applied per widget from Wave 2) |
-| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 0 covered; per-screen tests arrive with each wave) |
+| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 0 covered — 53 tests incl. the login + OTP integration; per-screen tests arrive with each wave) |
 | FR-X-04 | Accessibility — labels, focus order, AA contrast, keyboard dialogs | ⬜ |
-| FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | ⬜ |
+| FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | ⬜ (Wave 0 bundle 1.15 MB raw / 364 kB gzip; splitting lands with the Wave 1 router) |
 | FR-X-06 | Security — no token/OTP/password in DOM, console or URL; `localStorage` only on "remember me"; OTP code never rendered | ✅ |
 | FR-X-07 | i18n parity gate — `en` and `ar` key sets must match (test) | ✅ |
 | FR-X-08 | Polling policy — lists 30–60 s while focused, detail 15–30 s, paused when hidden | ⬜ |
@@ -307,3 +320,4 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 | Date | Change |
 |---|---|
 | 2026-12-17 | Page created. Wave 0 (FR-01 … FR-09) marked ✅ with the first delivered slice; every Wave 2 dashboard tile registered as its own item (FR-DA-01 … FR-DA-13, FR-DK-01 … FR-DK-08, FR-DO-01 … FR-DO-12); waves 3–7 and cross-cutting items registered as ⬜; backend gaps B1–B13 attached |
+| 2026-12-17 | Wave 0 slice delivered and verified: `frontend/` source + 53 tests (typecheck, build, tests clean); live smoke through the gateway confirmed the login contract, `isDev: 1` echo (tokens **and** `data.otp`), `verify-otp` and `otp_already_used` replay. FR-X-03 raised to 53 Wave 0 tests; FR-X-05 notes the Wave 0 bundle size (code splitting with the Wave 1 router). Getting Started and `frontend/README.md` document how to run the SPA on `:5173` |
