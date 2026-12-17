@@ -1,10 +1,11 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-7).** Registration against a client (the item-18 business-partner
-> switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger, the
-> corporate users, the corporate permission flags (with the portal's own `/users` surface), the B2B case
-> submission with the case dashboard (portal and IMS), the three payment methods' draw-down and the
-> invoices / Finance dashboard are implemented and tested. See
+> **Status: built (roadmap item 19, slices 1-8, plus the slice 9 email wording).** Registration against a
+> client (the item-18 business-partner switches), review, the two-step sign-in, password change and reset,
+> profile, the wallet ledger, the corporate users, the corporate permission flags (with the portal's own
+> `/users` surface), the B2B case submission with the case dashboard (portal and IMS), the three payment
+> methods' draw-down, the invoices / Finance dashboard and the IMS List Corporate catch-up are implemented and
+> tested; the corporate emails use their own `corporate.auth.*` templates. See
 > [What is not built](#what-is-not-built-yet) for the remainder.
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
@@ -419,8 +420,8 @@ endpoint itself. The Credit Transactions tab stays on `GET /api/v1/core/corporat
 
 | Method and path | Permission | What it does |
 |---|---|---|
-| `GET /` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged; each row carries `profile`, `memberCount`, `pendingInvitations`, `walletBalance`, `walletCurrency` |
-| `GET /summary` | `corporates.read` | The KPI strip: `totalCorporates`, `pendingCorporates`, `totalCorporateUsers`, `totalWalletBalance`, `totalDemoRequests` |
+| `GET /` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, `corporateName`, paged; each row carries `profile`, `memberCount`, `pendingInvitations`, `walletBalance`, `walletCurrency`, `applicationsCount` (read from CaseEngine per row, 0 when it is unreachable) |
+| `GET /summary` | `corporates.read` | The KPI strip: `totalCorporates`, `pendingCorporates`, `activeCorporates`, `suspendedCorporates`, `totalCorporateUsers`, `totalWalletBalance`, `totalDemoRequests` |
 | `GET /{corporateId}` | `corporates.read` | One corporate profile |
 | `PUT /{corporateId}` | `corporates.write` | Edit the profile; `clientId` rebinds the corporate to another existing client (`validation_failed` when unknown) |
 | `POST /{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |
@@ -469,8 +470,6 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
   job is not scheduled (the same long-lived-host caveat as the draft reminder sweep).
 - **The corporate-side insufficiency document upload and notification log** — the case view is readable, but
   the applicant portal's upload and notification routes are not yet exposed under `/corporate/cases`.
-- **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`
-  and `auth.password-changed` templates, whose seeded copy addresses an "applicant account".
 - **Logo upload** — `logoUrl` is a link; the solution has no object store for corporate logos yet.
 - **Filter by Services** (Form Type / Service Type) on List Corporate — the corporate is now bound to a client
   (roadmap item 18), but not to a service or a form type, so those two filters have nothing to read yet.

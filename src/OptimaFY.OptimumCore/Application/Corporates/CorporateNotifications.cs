@@ -13,11 +13,14 @@ namespace OptimaFY.OptimumCore.Application.Corporates;
 /// </summary>
 public sealed class CorporateNotifications
 {
-    /// <summary>The platform's one-time-code template; the corporate's contact name fills its greeting slot.</summary>
-    public const string OtpTemplate = "auth.otp";
+    /// <summary>
+    /// The corporate portal's one-time-code template (roadmap item 19, slice 9): worded for a
+    /// business-partner account rather than the applicant one, so a PRO is never addressed as an applicant.
+    /// </summary>
+    public const string OtpTemplate = "corporate.auth.otp";
 
     /// <summary>Sent after a corporate password is replaced, so a takeover is noticed by the mailbox owner.</summary>
-    public const string PasswordChangedTemplate = "auth.password-changed";
+    public const string PasswordChangedTemplate = "corporate.auth.password-changed";
 
     /// <summary>The email channel byte, matching <c>NotificationChannel.Email</c> in the notification engine.</summary>
     private const byte EmailChannel = 1;

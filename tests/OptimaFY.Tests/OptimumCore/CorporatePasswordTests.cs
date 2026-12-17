@@ -183,7 +183,8 @@ public sealed class CorporatePasswordTests
         var outbox = await harness.ReadAsync(services => services.GetRequiredService<OptimumCoreDbContext>()
             .OutboxMessages.ToArrayAsync());
 
-        Assert.Contains(outbox, row => row.Payload.Contains("auth.password-changed", StringComparison.Ordinal));
+        Assert.Contains(outbox, row => row.Payload.Contains(
+            "corporate.auth.password-changed", StringComparison.Ordinal));
 
         var oldPassword = await CorporateFixture.SignInAsync(harness, password: CorporateFixture.Password);
 

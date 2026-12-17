@@ -1484,8 +1484,8 @@ failure tables live in
 | GET | `/corporate/billing/summary` | `policy.corporate` + `view_billing` | Finance dashboard: `currency`, `walletBalance`, `totalToppedUp`, `totalUsed`, `remainingCredit`, `outstandingTotal`, `outstandingInvoices`, `monthToDateSpend` |
 | GET | `/corporate/invoices` | `policy.corporate` + `view_billing` | The corporate's invoices, `status` filter (`issued` / `paid` / `overdue` / `void`), paged, without lines |
 | GET | `/corporate/invoices/{invoiceId}` | `policy.corporate` + `view_billing` | One invoice with its `lines` |
-| GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
-| GET | `/corporates/summary` | `corporates.read` | The KPI strip (corporates, pending, users, wallet, demo requests) |
+| GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, `corporateName`, paged, with `memberCount`, `pendingInvitations`, `walletBalance`, `applicationsCount` |
+| GET | `/corporates/summary` | `corporates.read` | The KPI strip (total / pending / active / suspended corporates, users, wallet, demo requests) |
 | GET / PUT | `/corporates/{corporateId}` | `corporates.read` / `corporates.write` | One profile; the edit |
 | POST | `/corporates/{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |
 | GET | `/corporates/{corporateId}/users` | `corporates.read` | CorpPro Users List |
@@ -1513,7 +1513,8 @@ Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `co
 `corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_permission_denied` (403),
 `corporate_client_missing` (409), `corporate_review_invalid` (400),
 `corporate_payment_method_required` (409), `corporate_pending_submission_not_found` (404),
-`corporate_payment_reference_invalid` (400),
+`corporate_payment_reference_invalid` (400). The corporate portal's emails use the corporate-worded
+templates `corporate.auth.otp` and `corporate.auth.password-changed` (slice 9).
 `corporate_wallet_insufficient` (409), `corporate_wallet_currency_mismatch` (409),
 `corporate_demo_request_not_found` (404).
 

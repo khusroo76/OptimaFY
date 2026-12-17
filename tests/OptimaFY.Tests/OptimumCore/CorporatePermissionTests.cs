@@ -46,6 +46,12 @@ public sealed class CorporatePermissionTests
         Assert.Equal(session.User.Permissions, permissionClaims);
         Assert.Equal([Roles.Pro], token.Claims.Where(claim => claim.Type == OptimaFyClaims.Role).Select(c => c.Value));
         Assert.Equal(nameof(CaseActor.Pro), token.Claims.Single(claim => claim.Type == OptimaFyClaims.Actor).Value);
+
+        // Slice 9: the sign-in code is queued with the corporate worded template.
+        var outbox = await harness.ReadAsync(services => services.GetRequiredService<OptimumCoreDbContext>()
+            .OutboxMessages.ToArrayAsync());
+
+        Assert.Contains(outbox, row => row.Payload.Contains("corporate.auth.otp", StringComparison.Ordinal));
     }
 
     [Fact]

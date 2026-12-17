@@ -301,6 +301,30 @@ public static class NotificationTemplateCatalog
             If this was not you, reset your password immediately and contact your client administrator.
             """),
 
+        // corporate portal (roadmap item 19, slice 9): the same two emails worded for a business-partner
+        // account, so a corporate user is never addressed as an applicant
+        new("corporate.auth.otp", NotificationChannel.Email,
+            "OptimaFY: your corporate portal one-time code",
+            """
+            Dear {{applicantName}},
+
+            Your OptimaFY corporate portal one-time code for {{purpose}} is {{otpCode}}.
+
+            It expires in {{expiresInMinutes}} minute(s). If you did not ask for this code, do not share it
+            and sign in to your corporate portal to review your account.
+            """),
+
+        new("corporate.auth.password-changed", NotificationChannel.Email,
+            "OptimaFY: your corporate portal password was changed",
+            """
+            Dear {{applicantName}},
+
+            Your corporate portal password was changed on {{changedAt}} and every signed-in session was
+            signed out.
+
+            If this was not you, reset your password immediately and contact your OptimaFY account manager.
+            """),
+
         // applicant portal: a draft was left untouched and the applicant has not finished it yet
         new("case.draft-reminder", NotificationChannel.Email,
             "OptimaFY: finish your application {{draftNumber}}",

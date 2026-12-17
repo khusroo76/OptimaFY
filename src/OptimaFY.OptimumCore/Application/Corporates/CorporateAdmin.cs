@@ -16,7 +16,8 @@ public sealed record CorporateQuery(
     string? PaymentMethod = null,
     string? Email = null,
     string? PhoneNumber = null,
-    string? ClientCode = null);
+    string? ClientCode = null,
+    string? CorporateName = null);
 
 /// <summary>One row of List Corporate: the profile plus the counters the row shows.</summary>
 public sealed record CorporateListItemResponse(
@@ -24,15 +25,18 @@ public sealed record CorporateListItemResponse(
     int MemberCount,
     int PendingInvitations,
     decimal WalletBalance,
-    string? WalletCurrency);
+    string? WalletCurrency,
+    int ApplicationsCount = 0);
 
-/// <summary>The List Corporate KPI strip: the four counters above the table.</summary>
+/// <summary>The List Corporate KPI strip: the counters above the table (roadmap item 19, slice 8).</summary>
 public sealed record CorporateSummaryResponse(
     int TotalCorporates,
     int PendingCorporates,
     int TotalCorporateUsers,
     decimal TotalWalletBalance,
-    int TotalDemoRequests);
+    int TotalDemoRequests,
+    int ActiveCorporates = 0,
+    int SuspendedCorporates = 0);
 
 /// <summary>The review dialog: status and payment method are the decision, remarks are the note left with it.</summary>
 public sealed record CorporateReviewRequest(
@@ -55,6 +59,7 @@ public sealed class CorporateAdmin
     private readonly CorporateMembers _members;
     private readonly CorporateDirectory _directory;
     private readonly CorporateProfiles _profiles;
+    private readonly ICorporateCaseGateway _cases;
     private readonly UserAuditLog _audit;
     private readonly ICurrentUser _currentUser;
     private readonly ISystemClock _clock;
@@ -64,6 +69,7 @@ public sealed class CorporateAdmin
         CorporateMembers members,
         CorporateDirectory directory,
         CorporateProfiles profiles,
+        ICorporateCaseGateway cases,
         UserAuditLog audit,
         ICurrentUser currentUser,
         ISystemClock clock)
@@ -72,6 +78,7 @@ public sealed class CorporateAdmin
         _members = members;
         _directory = directory;
         _profiles = profiles;
+        _cases = cases;
         _audit = audit;
         _currentUser = currentUser;
         _clock = clock;
@@ -132,6 +139,12 @@ public sealed class CorporateAdmin
                 client.Id == corporate.ClientId && client.ClientCodeNormalized == clientCode));
         }
 
+        if (!string.IsNullOrWhiteSpace(query.CorporateName))
+        {
+            var corporateName = query.CorporateName.Trim();
+            corporates = corporates.Where(corporate => corporate.CorporateName.Contains(corporateName));
+        }
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -171,7 +184,9 @@ public sealed class CorporateAdmin
             corporates.Count(status => status == CorporateReviewStatus.Pending),
             corporateUsers,
             ledger.Sum(),
-            demoRequests);
+            demoRequests,
+            corporates.Count(status => status == CorporateReviewStatus.Active),
+            corporates.Count(status => status == CorporateReviewStatus.Suspended));
     }
 
     public async Task<Result<CorporateProfileResponse>> GetAsync(
@@ -323,6 +338,17 @@ public sealed class CorporateAdmin
 
         var profiles = await _profiles.ComposeAsync(corporates, cancellationToken);
 
+        // Slice 8: the Applications column asks CaseEngine for each row's count (fails soft: an unreachable
+        // engine prints 0 rather than breaking the list).
+        var applicationCounts = new Dictionary<Guid, int>();
+
+        foreach (var id in ids)
+        {
+            var cases = await _cases.GetAsync(id, cancellationToken);
+
+            applicationCounts[id] = cases.IsSuccess ? cases.Value.Cases.Count : 0;
+        }
+
         return corporates
             .Select((corporate, index) =>
             {
@@ -334,7 +360,8 @@ public sealed class CorporateAdmin
                     corporateMembers.Length,
                     corporateMembers.Count(member => invitations.Contains(member.ProId)),
                     entries.Sum(entry => entry.SignedAmount),
-                    entries.FirstOrDefault()?.Currency);
+                    entries.FirstOrDefault()?.Currency,
+                    applicationCounts.GetValueOrDefault(corporate.Id));
             })
             .ToArray();
     }
