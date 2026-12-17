@@ -85,8 +85,74 @@ public static class V1CorporateAdminEndpoints
         MapWallet(corporates);
         MapDemoRequests(corporates);
         MapApplications(corporates);
+        MapInvoices(corporates);
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// The corporate detail screen's Billing tab and the monthly invoice run (roadmap item 19, slice 7):
+    /// the invoices, the generation of a period's invoice and Finance marking one paid.
+    /// </summary>
+    private static void MapInvoices(RouteGroupBuilder corporates)
+    {
+        corporates.MapGet("/{corporateId:guid}/invoices", async (
+                Guid corporateId,
+                string? status,
+                int? pageNumber,
+                int? pageSize,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+            {
+                var page = V1Paging.Normalise(pageNumber, pageSize);
+
+                return (await billing.ListForImsAsync(corporateId, status, page, cancellationToken)).Match(
+                    result => V1Response.Ok(result.ToV1Page()),
+                    error => V1Response.Fail(error, "status"));
+            })
+            .RequirePermission(Permissions.CorporatesRead)
+            .WithName("V1ListCorporateInvoices");
+
+        corporates.MapGet("/{corporateId:guid}/invoices/{invoiceId:guid}", async (
+                Guid corporateId,
+                Guid invoiceId,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+                (await billing.GetForImsAsync(corporateId, invoiceId, cancellationToken)).Match(
+                    invoice => V1Response.Ok(invoice),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.CorporatesRead)
+            .WithName("V1GetCorporateInvoice");
+
+        corporates.MapPost("/{corporateId:guid}/invoices/generate", async (
+                Guid corporateId,
+                CorporateInvoiceGenerateRequest? request,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+                (await billing.GenerateAsync(
+                    corporateId,
+                    request ?? new CorporateInvoiceGenerateRequest(),
+                    cancellationToken)).Match(
+                    invoice => V1Response.Created(invoice, $"Invoice {invoice.InvoiceNumber} generated."),
+                    error => V1Response.Fail(error, "period")))
+            .RequirePermission(Permissions.CorporatesWallet)
+            .WithName("V1GenerateCorporateInvoice");
+
+        corporates.MapPost("/{corporateId:guid}/invoices/{invoiceId:guid}/pay", async (
+                Guid corporateId,
+                Guid invoiceId,
+                CorporateInvoicePaymentRequest? request,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+                (await billing.PayAsync(
+                    corporateId,
+                    invoiceId,
+                    request ?? new CorporateInvoicePaymentRequest(),
+                    cancellationToken)).Match(
+                    invoice => V1Response.Ok(invoice, "Invoice marked paid."),
+                    error => V1Response.Fail(error, "invoice")))
+            .RequirePermission(Permissions.CorporatesWallet)
+            .WithName("V1PayCorporateInvoice");
     }
 
     /// <summary>

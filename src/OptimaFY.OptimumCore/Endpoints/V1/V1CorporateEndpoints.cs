@@ -137,8 +137,55 @@ public static class V1CorporateEndpoints
 
         MapPortalUsers(corporate);
         MapCases(corporate);
+        MapBilling(corporate);
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// The Finance dashboard and the invoices (roadmap item 19, slice 7), gated on <c>view_billing</c>: the
+    /// summary, the invoice list and one invoice with its lines. Invoices are records only.
+    /// </summary>
+    private static void MapBilling(RouteGroupBuilder corporate)
+    {
+        corporate.MapGet("/billing/summary", async (
+                ClaimsPrincipal principal,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+                (await billing.SummaryAsync(SubjectOf(principal), cancellationToken)).Match(
+                    summary => V1Response.Ok(summary),
+                    error => V1Response.Fail(error)))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateBillingSummary");
+
+        corporate.MapGet("/invoices", async (
+                ClaimsPrincipal principal,
+                string? status,
+                int? pageNumber,
+                int? pageSize,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+            {
+                var page = V1Paging.Normalise(pageNumber, pageSize);
+
+                return (await billing.ListInvoicesAsync(
+                    SubjectOf(principal), status, page, cancellationToken)).Match(
+                    result => V1Response.Ok(result.ToV1Page()),
+                    error => V1Response.Fail(error, "status"));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateInvoices");
+
+        corporate.MapGet("/invoices/{invoiceId:guid}", async (
+                ClaimsPrincipal principal,
+                Guid invoiceId,
+                CorporateBilling billing,
+                CancellationToken cancellationToken) =>
+                (await billing.GetInvoiceAsync(SubjectOf(principal), invoiceId, cancellationToken)).Match(
+                    invoice => V1Response.Ok(invoice),
+                    error => V1Response.Fail(error)))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateInvoice");
     }
 
     /// <summary>

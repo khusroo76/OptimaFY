@@ -1,11 +1,11 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-6).** Registration against a client (the item-18 business-partner
+> **Status: built (roadmap item 19, slices 1-7).** Registration against a client (the item-18 business-partner
 > switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger, the
 > corporate users, the corporate permission flags (with the portal's own `/users` surface), the B2B case
-> submission with the case dashboard (portal and IMS) and the three payment methods' draw-down are implemented
-> and tested. Invoices and the Finance dashboard are **not built yet** — see
-> [What is not built](#what-is-not-built-yet).
+> submission with the case dashboard (portal and IMS), the three payment methods' draw-down and the
+> invoices / Finance dashboard are implemented and tested. See
+> [What is not built](#what-is-not-built-yet) for the remainder.
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -217,6 +217,9 @@ change, because the session that asked for it is revoked too.
 | `POST /api/v1/core/corporate/submissions/{submissionId}/payment` | `pro` token + `create_case` | Records the payment reference of a held `pay_on_submit` submission → its case is created and released |
 | `GET /api/v1/core/corporate/cases` | `pro` token (Active) | Case dashboard: cards, filtered rows, paging |
 | `GET /api/v1/core/corporate/cases/{referenceNumber}` | `pro` token (Active) | One case view |
+| `GET /api/v1/core/corporate/billing/summary` | `pro` token + `view_billing` | The Finance dashboard summary |
+| `GET /api/v1/core/corporate/invoices` | `pro` token + `view_billing` | The invoices, `status` filter, paged |
+| `GET /api/v1/core/corporate/invoices/{invoiceId}` | `pro` token + `view_billing` | One invoice with its lines |
 
 The profile shape (`GET /profile`, also the `profile` of the verified session):
 
@@ -378,6 +381,40 @@ when someone else records the payment), the charge turns `paid_on_submit` with t
 date, and the submission records the case id and reference. An unknown or another corporate's submission
 answers `404 corporate_pending_submission_not_found`.
 
+### Invoices and the Finance dashboard
+
+A `monthly_invoice` submission leaves an `Unbilled` charge. `POST /api/v1/core/corporates/{id}/invoices/generate`
+(today the only run trigger — the monthly scheduler is not scheduled yet) collects the corporate's unbilled
+charges of a period (`{ "period": "2026-04" }`, the current month when omitted) into one invoice:
+
+- the number is `INV-MMYYYY-000001`, from a month-scoped counter;
+- each charge becomes a line (case reference, description, amount) and turns `Invoiced` with the invoice id;
+- the invoice is issued with `dueAt` = the period's end + 14 days;
+- a second run for the same period finds no unbilled charge and answers `validation_failed` (field `period`).
+
+`POST /api/v1/core/corporates/{id}/invoices/{invoiceId}/pay { paymentReference?, paidAt?, notes? }` marks the
+invoice `paid` (audited `corporate.invoice-paid`); paying again answers `validation_failed`. Invoices are
+records only - there is no PDF.
+
+The portal's Finance dashboard is `GET /api/v1/core/corporate/billing/summary` (gate `view_billing`):
+
+```json
+{
+  "currency": "SAR",
+  "walletBalance": 1250.00,
+  "totalToppedUp": 1500.00,
+  "totalUsed": 250.00,
+  "remainingCredit": 1250.00,
+  "outstandingTotal": 500.00,
+  "outstandingInvoices": 2,
+  "monthToDateSpend": 500.00
+}
+```
+
+`outstandingTotal` / `outstandingInvoices` count the `issued` and `overdue` invoices; `monthToDateSpend` is the
+sum of the month's charges (void ones excluded); the wallet figures are sums of the ledger, like the wallet
+endpoint itself. The Credit Transactions tab stays on `GET /api/v1/core/corporate/wallet`.
+
 ## The IMS endpoints (`/api/v1/core/corporates`)
 
 | Method and path | Permission | What it does |
@@ -396,6 +433,9 @@ answers `404 corporate_pending_submission_not_found`.
 | `POST /{corporateId}/wallet/top-ups` | `corporates.wallet` | `{ amount, currency, reference?, note? }` — Finance records the payment |
 | `GET /{corporateId}/applications` | `corporates.read` | The corporate's Applications tab: the four cards and the rows (with `submittedByUserName`), filters `status`, `keyword`, `from`, `to`, paging |
 | `GET /{corporateId}/applications/summary` | `corporates.read` | The four cards only |
+| `GET /{corporateId}/invoices[/{invoiceId}]` | `corporates.read` | The corporate's invoices and one invoice with its lines |
+| `POST /{corporateId}/invoices/generate` | `corporates.wallet` | `{ period? }` — collects the period's unbilled charges into one invoice |
+| `POST /{corporateId}/invoices/{invoiceId}/pay` | `corporates.wallet` | `{ paymentReference?, paidAt?, notes? }` — marks the invoice paid |
 | `GET /demo-requests` | `corporates.read` | The demo requests, `status` filter (`new`, `contacted`, `closed`) |
 | `PATCH /demo-requests/{id}` | `corporates.write` | `{ status, notes? }` |
 
@@ -425,8 +465,8 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 
 ## What is not built yet
 
-- **Invoices and the Finance dashboard** — `monthly_invoice` charges sit `unbilled`; invoice generation, the
-  billing summary and the invoice screens belong to slice 7.
+- **The monthly invoice scheduler** — invoice generation is the IMS call only; the 1st-of-the-month background
+  job is not scheduled (the same long-lived-host caveat as the draft reminder sweep).
 - **The corporate-side insufficiency document upload and notification log** — the case view is readable, but
   the applicant portal's upload and notification routes are not yet exposed under `/corporate/cases`.
 - **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`

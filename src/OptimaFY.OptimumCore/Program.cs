@@ -109,6 +109,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateMembers>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateBilling>();
 
 // The corporate portal's window on CaseEngine: the cases one corporate submitted (roadmap item 19, slice 5).
 builder.Services.AddHttpClient<

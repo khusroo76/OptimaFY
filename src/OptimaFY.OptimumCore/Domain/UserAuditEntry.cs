@@ -135,6 +135,8 @@ public static class UserAuditActions
     public const string CorporateMemberInvited = "corporate.member-invited";
     public const string CorporatePasswordChanged = "corporate.password-changed";
     public const string CorporateCaseSubmitted = "corporate.case-submitted";
+    public const string CorporateInvoiceIssued = "corporate.invoice-issued";
+    public const string CorporateInvoicePaid = "corporate.invoice-paid";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>

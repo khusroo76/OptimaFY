@@ -1481,6 +1481,9 @@ failure tables live in
 | POST | `/corporate/submissions/{submissionId}/payment` | `policy.corporate` + `create_case` | `{ paymentReference, paidAt?, amount? }` — releases a held pay-on-submit submission: the reference must be present and unused (`corporate_payment_reference_invalid`), the amount must cover the held price, and only then does the case reach CaseEngine |
 | GET | `/corporate/cases` | `policy.corporate` (Active) | Case dashboard: `cards` (total / pending / inProgress / closed), `rows` with `submittedByUserName` and paging; filters `status` (`pending` / `in_progress` / `closed`), `keyword`, `from`, `to`; without `view_all_cases` only the caller's own rows |
 | GET | `/corporate/cases/{referenceNumber}` | `policy.corporate` (Active) | One case view; a reference another corporate submitted (or another user's without `view_all_cases`) answers 404 |
+| GET | `/corporate/billing/summary` | `policy.corporate` + `view_billing` | Finance dashboard: `currency`, `walletBalance`, `totalToppedUp`, `totalUsed`, `remainingCredit`, `outstandingTotal`, `outstandingInvoices`, `monthToDateSpend` |
+| GET | `/corporate/invoices` | `policy.corporate` + `view_billing` | The corporate's invoices, `status` filter (`issued` / `paid` / `overdue` / `void`), paged, without lines |
+| GET | `/corporate/invoices/{invoiceId}` | `policy.corporate` + `view_billing` | One invoice with its `lines` |
 | GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
 | GET | `/corporates/summary` | `corporates.read` | The KPI strip (corporates, pending, users, wallet, demo requests) |
 | GET / PUT | `/corporates/{corporateId}` | `corporates.read` / `corporates.write` | One profile; the edit |
@@ -1492,6 +1495,9 @@ failure tables live in
 | POST | `/corporates/{corporateId}/wallet/top-ups` | `corporates.wallet` | `{ amount, currency, reference?, note? }` |
 | GET | `/corporates/{corporateId}/applications` | `corporates.read` | The corporate's Applications tab: `cards`, `rows` (with `submittedByUserName`), filters `status`, `keyword`, `from`, `to`, paging |
 | GET | `/corporates/{corporateId}/applications/summary` | `corporates.read` | The four case cards only |
+| GET | `/corporates/{corporateId}/invoices[/{invoiceId}]` | `corporates.read` | The corporate's invoices and one invoice with its lines |
+| POST | `/corporates/{corporateId}/invoices/generate` | `corporates.wallet` | `{ period? }` (`yyyy-MM`, the current month when omitted) — collects the period's unbilled charges into one invoice; a second run finds nothing left to bill |
+| POST | `/corporates/{corporateId}/invoices/{invoiceId}/pay` | `corporates.wallet` | `{ paymentReference?, paidAt?, notes? }` — marks the invoice paid |
 | GET / PATCH | `/corporates/demo-requests[/{id}]` | `corporates.read` / `corporates.write` | The demo-request list (`status`) and its update |
 
 A corporate user is a `Pro` row carrying `CorporateId`, and its credential lives under `userType = Pro` keyed by

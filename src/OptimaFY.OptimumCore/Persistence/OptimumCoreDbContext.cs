@@ -68,6 +68,12 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<CorporatePendingSubmission> CorporatePendingSubmissions => Set<CorporatePendingSubmission>();
 
+    public DbSet<CorporateInvoice> CorporateInvoices => Set<CorporateInvoice>();
+
+    public DbSet<CorporateInvoiceLine> CorporateInvoiceLines => Set<CorporateInvoiceLine>();
+
+    public DbSet<CorporateInvoiceCounter> CorporateInvoiceCounters => Set<CorporateInvoiceCounter>();
+
     /// <summary>One row per sign-in: the refresh token (hashed) and its revocation stamp.</summary>
     public DbSet<CoreUserSession> UserSessions => Set<CoreUserSession>();
 
@@ -256,6 +262,51 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(submission => new { submission.CorporateId, submission.CreatedAt });
+        });
+
+        modelBuilder.Entity<CorporateInvoice>(entity =>
+        {
+            entity.ToTable("CorporateInvoices");
+            entity.HasKey(invoice => invoice.Id);
+            entity.Property(invoice => invoice.InvoiceNumber).HasMaxLength(30).IsRequired();
+            entity.Property(invoice => invoice.Period).HasMaxLength(7).IsRequired();
+            entity.Property(invoice => invoice.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(invoice => invoice.Total).HasColumnType("decimal(18,2)");
+            entity.Property(invoice => invoice.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(invoice => invoice.PaymentReference).HasMaxLength(100);
+            entity.Property(invoice => invoice.Notes).HasMaxLength(1000);
+            entity.Property(invoice => invoice.RowVersion).IsRowVersion();
+
+            entity.HasOne<Corporate>()
+                .WithMany()
+                .HasForeignKey(invoice => invoice.CorporateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(invoice => invoice.InvoiceNumber).IsUnique();
+            entity.HasIndex(invoice => new { invoice.CorporateId, invoice.Period });
+        });
+
+        modelBuilder.Entity<CorporateInvoiceLine>(entity =>
+        {
+            entity.ToTable("CorporateInvoiceLines");
+            entity.HasKey(line => line.Id);
+            entity.Property(line => line.CaseReference).HasMaxLength(100);
+            entity.Property(line => line.Description).HasMaxLength(500).IsRequired();
+            entity.Property(line => line.Amount).HasColumnType("decimal(18,2)");
+
+            entity.HasOne<CorporateInvoice>()
+                .WithMany()
+                .HasForeignKey(line => line.InvoiceId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(line => line.InvoiceId);
+        });
+
+        modelBuilder.Entity<CorporateInvoiceCounter>(entity =>
+        {
+            entity.ToTable("CorporateInvoiceCounters");
+            entity.HasKey(counter => new { counter.Year, counter.Month });
+            entity.Property(counter => counter.NextNumber);
         });
     }
 

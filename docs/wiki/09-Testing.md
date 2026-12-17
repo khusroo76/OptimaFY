@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 653 tests, all green
+dotnet test tests/OptimaFY.Tests          # 655 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -56,6 +56,7 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Corporate permissions | `OptimumCore/CorporatePermissionTests` | The primary owner's token carries all four `corporate_permission` claims with the role still `pro`, a member holds only what is granted and the array replaces wholesale, the primary owner cannot be demoted and an unknown code is refused, the gate refuses a pending corporate, a missing permission and a deactivated user, and an invited member signs in with the granted permissions (a refresh re-reads them from the row) |
 | Corporate B2B cases | `OptimumCore/CorporateCaseSubmissionTests` | A corporate user submits on behalf of an applicant and the intake carries the corporate, the user and the user's name (the applicant row is created once under `{CLIENTCODE}:{email}`), the dashboard cards / status / keyword / date filters hold and a member without `view_all_cases` sees only their own rows and is refused another user's detail, a pending corporate and a member without `create_case` are refused, and the IMS Applications tab lists every case with its cards |
 | Corporate payment methods | `OptimumCore/CorporatePaymentTests` | `wallet_top_up` debits the wallet and records a `paid_wallet` charge (an empty wallet and a wrong currency are refused), `monthly_invoice` records an `unbilled` charge, `pay_on_submit` holds the submission (nothing reaches CaseEngine) until a present, unused reference covering the price releases it (re-paying and a reused reference are refused), and an Active corporate with no payment method is refused at submission |
+| Corporate invoices and billing | `OptimumCore/CorporateInvoiceTests` | Invoice generation collects the period's unbilled charges into one `INV-MMYYYY-000001` invoice (charges turn `invoiced`, a second run bills nothing, a malformed period is refused), Finance marking it paid moves the summary's outstanding figures (re-paying is refused), and the portal's billing reads need `view_billing` |
 | Client portal features (item 18) | `OptimumCore/ClientPortalFeatureTests` | Both switches default off, an omitted switch keeps its value, turning registration off turns auto-approval off with it, and an unknown client is not found |
 | Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
 | Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |

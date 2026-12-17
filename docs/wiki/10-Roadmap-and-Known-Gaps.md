@@ -484,8 +484,19 @@ held, and the original submitter stays stamped on the case); `corporate_payment_
 Active corporate with no method, `corporate_pending_submission_not_found` (404),
 `corporate_payment_reference_invalid` (400).
 
+**Built since (slice 7, migration `AddCorporateInvoices`):** `CorporateInvoice` (issued / paid / overdue / void,
+numbered `INV-MMYYYY-000001` from a month-scoped counter), `CorporateInvoiceLine` and the counter; invoice
+generation collecting a period's `Unbilled` charges (a second run finds nothing left to bill, the charges turn
+`Invoiced`); Finance marking an invoice paid with its reference (audited `corporate.invoice-issued` /
+`corporate.invoice-paid`); the portal's Finance dashboard (`GET /corporate/billing/summary`: wallet, outstanding
+total and count, month-to-date spend), `GET /corporate/invoices` (status filter, paged) and
+`GET /corporate/invoices/{invoiceId}` (with lines) — all gated on `view_billing`; the IMS invoice endpoints
+(`GET /corporates/{id}/invoices[/{invoiceId}]`, `POST .../invoices/generate`, `POST .../invoices/{invoiceId}/pay`
+on `corporates.wallet`). Generation is triggered by the IMS call — the monthly background job is not scheduled
+yet.
+
 **Still open:** the corporate-side insufficiency document upload and notification log (deferred from slice 5),
-invoices and the Finance dashboard (slice 7), corporate-specific email
+the monthly invoice scheduler, corporate-specific email
 wording (the code and password-changed emails reuse the applicant templates), logo upload, and the
 *Filter by Services* filters (the corporate is now bound to a client, but not to a service or a form type).
 
@@ -502,7 +513,7 @@ auto-approved without a payment method **signs in but is refused at submission**
 | 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | **built** |
 | 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | **built** (insufficiency upload / notification log still open) |
 | 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | **built** |
-| 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | planned |
+| 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | **built** (manual generation; no scheduler yet) |
 | 8 | IMS List Corporate and detail tabs catch-up (KPIs, filters, counters, Applications/Users/Billing tabs, export if the client list has one) | planned |
 | 9 | Polish: corporate email wording, *Filter by Services* via the client binding; logo upload stays blocked on item 3 / R12 | planned |
 
