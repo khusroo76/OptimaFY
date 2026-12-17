@@ -102,6 +102,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateNotifications>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateRegistration>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAuthentication>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporatePasswords>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateDirectory>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
 

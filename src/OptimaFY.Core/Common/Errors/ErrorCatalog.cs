@@ -237,6 +237,7 @@ public static class ErrorCatalog
         new(ErrorCodes.DuplicateCorporateEmail, "Duplicate corporate email", "The email already belongs to a staff member, a PRO or another corporate's user."),
         new(ErrorCodes.CorporateNotFound, "Corporate not found", "No corporate exists with that id."),
         new(ErrorCodes.CorporateMemberNotFound, "Corporate member not found", "No user in this corporate has that id."),
+        new(ErrorCodes.CorporateUserNotFound, "Corporate user not found", "No corporate user has that email, so there is no password to reset."),
         new(ErrorCodes.CorporateNotActive, "Corporate not active", "The corporate is pending, suspended or rejected, so the portal refuses the action."),
         new(ErrorCodes.CorporateReviewInvalid, "Corporate review invalid", "The review status or payment method is not one of the accepted values."),
         new(ErrorCodes.CorporateWalletInsufficient, "Corporate wallet insufficient", "A draw-down would take the wallet balance below zero."),

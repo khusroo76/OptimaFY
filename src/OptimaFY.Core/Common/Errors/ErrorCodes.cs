@@ -266,6 +266,9 @@ public static class ErrorCodes
     public const string CorporateNotFound = "corporate_not_found";
     public const string CorporateMemberNotFound = "corporate_member_not_found";
 
+    /// <summary>No corporate user has that mailbox, so a forgotten-password request has nothing to reset.</summary>
+    public const string CorporateUserNotFound = "corporate_user_not_found";
+
     /// <summary>The corporate is pending review, suspended or rejected, so the portal refuses the action.</summary>
     public const string CorporateNotActive = "corporate_not_active";
 
@@ -314,7 +317,8 @@ public static class ErrorCodes
             or ClientPackageNotFound or ClientCheckNotFound
             or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
             or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound
-            or CorporateNotFound or CorporateMemberNotFound or CorporateDemoRequestNotFound => 404,
+            or CorporateNotFound or CorporateMemberNotFound or CorporateUserNotFound
+            or CorporateDemoRequestNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists

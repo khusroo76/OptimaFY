@@ -51,6 +51,37 @@ public static class V1CorporateEndpoints
             .AllowAnonymous()
             .WithName("V1CorporateVerifyOtp");
 
+        corporate.MapPost("/password/change/request", async (
+                ClaimsPrincipal principal,
+                CorporatePasswordChangeRequest request,
+                CorporatePasswords passwords,
+                CancellationToken cancellationToken) =>
+                (await passwords.RequestChangeAsync(SubjectOf(principal), request, cancellationToken)).Match(
+                    challenge => V1Response.Ok(challenge, "A one-time code has been sent to your email."),
+                    error => V1Response.Fail(error, "currentPassword")))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePasswordChangeRequest");
+
+        corporate.MapPost("/password/change/confirm", async (
+                CorporatePasswordConfirmRequest request,
+                CorporatePasswords passwords,
+                CancellationToken cancellationToken) =>
+                (await passwords.ConfirmAsync(request, cancellationToken)).Match(
+                    changed => V1Response.Ok(changed, "Password changed."),
+                    error => V1Response.Fail(error, OtpChallenges.Field)))
+            .AllowAnonymous()
+            .WithName("V1CorporatePasswordChangeConfirm");
+
+        corporate.MapPost("/password/forgot", async (
+                CorporateForgotPasswordRequest request,
+                CorporatePasswords passwords,
+                CancellationToken cancellationToken) =>
+                (await passwords.RequestResetAsync(request, cancellationToken)).Match(
+                    challenge => V1Response.Ok(challenge, "A one-time code has been sent to your email."),
+                    error => V1Response.Fail(error, "email")))
+            .AllowAnonymous()
+            .WithName("V1CorporatePasswordForgot");
+
         corporate.MapPost("/demo-requests", async (
                 CorporateDemoRequestRequest request,
                 CorporateDirectory directory,

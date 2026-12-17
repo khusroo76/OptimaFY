@@ -8,7 +8,7 @@ public enum OtpPurpose
 {
     /// <summary>The second step of a v1 sign-in.</summary>
     SignIn,
-    /// <summary>A forgotten-password flow; reserved, no route issues it yet.</summary>
+    /// <summary>A password change or reset: both the applicant and the corporate portal confirm routes redeem it.</summary>
     PasswordReset,
 }
 

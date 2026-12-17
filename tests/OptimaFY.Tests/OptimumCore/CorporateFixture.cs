@@ -79,6 +79,13 @@ internal static class CorporateFixture
         harness.WriteAsync(services => services.GetRequiredService<CorporateAdmin>()
             .ReviewAsync(corporateId, new CorporateReviewRequest(status, paymentMethod, remarks)));
 
+    /// <summary>The Pro row of the corporate's primary owner - the account registration created.</summary>
+    public static Task<Guid> OwnerIdAsync(OptimumCoreHarness harness, Guid corporateId) =>
+        harness.ReadAsync(services => services.GetRequiredService<OptimumCoreDbContext>()
+            .Pros.Where(pro => pro.CorporateId == corporateId && pro.IsPrimaryOwner)
+            .Select(pro => pro.Id)
+            .SingleAsync());
+
     public static Task<Result<CorporateChallengeResponse>> SignInAsync(
         OptimumCoreHarness harness,
         string? email = Email,

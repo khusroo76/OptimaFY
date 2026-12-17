@@ -1,8 +1,9 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slice 1).** Registration, review, sign-in, profile, the wallet ledger and the
-> corporate users are implemented and tested. The B2B case submission with its three payment methods and the
-> corporate password reset are **not built yet** — see [What is not built](#what-is-not-built-yet).
+> **Status: built (roadmap item 19, slices 1-2).** Registration, review, the two-step sign-in, password change
+> and reset, profile, the wallet ledger and the corporate users are implemented and tested. The B2B case
+> submission with its three payment methods is **not built yet** — see
+> [What is not built](#what-is-not-built-yet).
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -17,6 +18,8 @@ IMS: POST /api/v1/core/corporates/{id}/review { reviewStatus, paymentMethod, rem
 POST /api/v1/core/corporate/sign-in     → challenge + one-time code emailed
 POST /api/v1/core/corporate/verify-otp  → access + refresh token (role: pro), profile
 GET  /api/v1/core/corporate/profile|wallet
+POST /api/v1/core/corporate/password/change/request → code; /password/change/confirm → new password
+POST /api/v1/core/corporate/password/forgot          → code (also how an invited user sets a first password)
 ```
 
 ### `POST /api/v1/core/corporate/register`
@@ -119,6 +122,35 @@ A **Pending** corporate may sign in and see its status; a **Suspended** or **Rej
 `corporate_not_active` (403). The refresh token rotates on the shared `/api/v1/core/auth/refresh` route and
 rebuilds a `pro` token (a corporate suspended in the meantime cannot refresh its way back in).
 
+### Passwords: change and reset
+
+A bearer token alone never replaces a password: the mailbox proves itself with a one-time code, exactly as on
+the applicant portal.
+
+| Step | Route | Body | Answers |
+|---|---|---|---|
+| 1 | `POST /api/v1/core/corporate/password/change/request` (`pro` token) | `{ currentPassword, isDev? }` | `challengeId` + a code emailed (`purpose: "password-change"`) |
+| 2 | `POST /api/v1/core/corporate/password/change/confirm` (anonymous) | `{ challengeId, otp, newPassword, confirmPassword? }` | `{ proId, corporateId, changedAt, sessionsRevoked }` |
+| 1' | `POST /api/v1/core/corporate/password/forgot` (anonymous) | `{ email, isDev? }` | `challengeId` + a code emailed (`purpose: "password-reset"`) |
+
+Both flows end at the same confirm route. The gates, in order:
+
+- the change request needs the **current password** (`current_password_invalid` otherwise), and an unknown
+  mailbox on the forgot route answers `corporate_user_not_found`;
+- the confirmation judges the new password against the **policy before the code is redeemed**, so a weak
+  password (`password_policy`, field `newPassword`) or a mismatch (`password_mismatch`) does not burn the
+  challenge;
+- only a `password-reset` challenge can be redeemed - a sign-in code answers `otp_invalid`;
+- a **Suspended** or **Rejected** corporate cannot replace a password (`corporate_not_active`), and a
+  deactivated user answers `account_inactive`;
+- on success every live session of the user is revoked (`revokedReason = password-changed`), the change is
+  audited as `corporate.password-changed`, and `auth.password-changed` is queued to the mailbox.
+
+**An invited user** (added by the IMS, `mustSetPassword = true`) has an unusable hash, so no password opens the
+account: the first password is set through `password/forgot` - the code proves the mailbox, and the
+confirmation replaces the hash and clears the flag. The portal must sign the user out after a confirmed
+change, because the session that asked for it is revoked too.
+
 ## The portal endpoints
 
 | Method and path | Auth | What it answers |
@@ -126,6 +158,9 @@ rebuilds a `pro` token (a corporate suspended in the meantime cannot refresh its
 | `POST /api/v1/core/corporate/register` | anonymous | Registers the corporate (Pending) and its primary owner |
 | `POST /api/v1/core/corporate/sign-in` | anonymous | Password step: emails a one-time code |
 | `POST /api/v1/core/corporate/verify-otp` | anonymous | Code step: tokens + profile |
+| `POST /api/v1/core/corporate/password/change/request` | `pro` token | Change password, step 1: proves the current password and emails a code |
+| `POST /api/v1/core/corporate/password/change/confirm` | anonymous | Change password, step 2: code + new password → every session revoked |
+| `POST /api/v1/core/corporate/password/forgot` | anonymous | Forgot password (also an invited user's first password): emails a code |
 | `POST /api/v1/core/corporate/demo-requests` | anonymous | "Request for demo" — `{ fullName, email, phoneNumber?, corporateName?, message? }` |
 | `GET /api/v1/core/corporate/profile` | `pro` token | The corporate profile (see below) |
 | `PUT /api/v1/core/corporate/profile` | `pro` token | Partial edit of the profile; an omitted field keeps its value |
@@ -214,6 +249,7 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `duplicate_corporate_email` | 409 | The mailbox already belongs to a staff member, a PRO or another corporate's user |
 | `corporate_not_found` | 404 | No corporate with that id |
 | `corporate_member_not_found` | 404 | No user in that corporate with that id |
+| `corporate_user_not_found` | 404 | No corporate user has that email (forgot password) |
 | `corporate_not_active` | 403 | The corporate is suspended or rejected |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |
@@ -225,7 +261,8 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 - **B2B case submission and the three payment methods' draw-down** (`wallet_top_up` debits the ledger,
   `monthly_invoice` records the submission for month-end invoicing, `pay_on_submit` holds the submission for
   a payment reference). The payment method is stored and enforced at sign-in; no submission consumes it yet.
-- **Corporate password change and reset** (the portal has sign-in, not yet `password/change` or `password/forgot`).
+- **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`
+  and `auth.password-changed` templates, whose seeded copy addresses an "applicant account".
 - **The client gate on the two client switches** (Q24: *Enable business partners*, *Auto-approve business
   partners*) — those fields are roadmap item 18. Today every registration lands Pending.
 - **Logo upload** — `logoUrl` is a link; the solution has no object store for corporate logos yet.

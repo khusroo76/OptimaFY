@@ -385,10 +385,10 @@ user→client link, reference codes, feedback), and the list filters, sorts and 
 
 ## 19. PRO / corporate portal: registration, review, B2B submission and wallet
 
-**Now:** nothing. The `Pro` register (`Domain/Pro.cs`, permissions `pros.read` / `pros.write`) is an
-individual partner officer who signs in with a `ProCode`; it is not a corporate organisation. There is no
-corporate entity, no public registration, no review step, no finance role, and no wallet or credit
-ledger.
+**Before slice 1:** nothing of this existed. The `Pro` register (`Domain/Pro.cs`, permissions `pros.read` /
+`pros.write`) was an individual partner officer who signed in with a `ProCode`; it was not a corporate
+organisation. There was no corporate entity, no public registration, no review step, no finance role, and no
+wallet or credit ledger.
 
 The flow the business described:
 
@@ -420,9 +420,15 @@ profile and wallet reads; and the IMS surface (List Corporate with its summary c
 profile edit, the review, the corporate's users with invitation, the wallet ledger and top-up, the
 demo requests) — see
 [Corporate & PRO Portal](14-Implementation-Guide/15-Corporate-and-PRO-Portal).
-**Still open:** the B2B case submission and the three payment methods' draw-down, corporate password
-change/reset, the client gate on the item-18 switches (Q24), logo upload, and the *Filter by Services*
-filters.
+
+**Built since (slice 2):** corporate password change and reset through a one-time code
+(`/api/v1/core/corporate/password/change/request|confirm`, `/password/forgot`), which is also how an invited
+user sets a first password; `corporate_user_not_found`; the `corporate.password-changed` audit action and the
+`auth.password-changed` email.
+
+**Still open:** the B2B case submission and the three payment methods' draw-down, the client gate on the
+item-18 switches (Q24), corporate-specific email wording (the code and password-changed emails reuse the
+applicant templates), logo upload, and the *Filter by Services* filters.
 
 **Done when:** a corporate can register, be approved, sign in, top up, submit a B2B case under one of
 the three payment methods, and an IMS user can see the corporate, its users, its wallet and the demo

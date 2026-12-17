@@ -16,6 +16,9 @@ public sealed class CorporateNotifications
     /// <summary>The platform's one-time-code template; the corporate's contact name fills its greeting slot.</summary>
     public const string OtpTemplate = "auth.otp";
 
+    /// <summary>Sent after a corporate password is replaced, so a takeover is noticed by the mailbox owner.</summary>
+    public const string PasswordChangedTemplate = "auth.password-changed";
+
     /// <summary>The email channel byte, matching <c>NotificationChannel.Email</c> in the notification engine.</summary>
     private const byte EmailChannel = 1;
 
@@ -29,6 +32,24 @@ public sealed class CorporateNotifications
     }
 
     public void OtpIssued(Pro user, string code, int expiresInSeconds, string purpose) =>
+        Enqueue(user, OtpTemplate, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["applicantName"] = user.FullName,
+            ["otpCode"] = code,
+            ["expiresInMinutes"] = Math.Max(1, (int)Math.Ceiling(expiresInSeconds / 60.0))
+                .ToString(CultureInfo.InvariantCulture),
+            ["purpose"] = purpose,
+        });
+
+    /// <summary>Announces the replacement of the password; the shared template's greeting slot is the user's name.</summary>
+    public void PasswordChanged(Pro user) =>
+        Enqueue(user, PasswordChangedTemplate, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["applicantName"] = user.FullName,
+            ["changedAt"] = _clock.UtcNow.ToString("u", CultureInfo.InvariantCulture),
+        });
+
+    private void Enqueue(Pro user, string templateKey, Dictionary<string, string?> data) =>
         _db.Enqueue(
             Topics.NotificationCommands,
             EventTypes.NotificationRequested,
@@ -37,15 +58,8 @@ public sealed class CorporateNotifications
                 null,
                 user.Email,
                 EmailChannel,
-                OtpTemplate,
-                new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["applicantName"] = user.FullName,
-                    ["otpCode"] = code,
-                    ["expiresInMinutes"] = Math.Max(1, (int)Math.Ceiling(expiresInSeconds / 60.0))
-                        .ToString(CultureInfo.InvariantCulture),
-                    ["purpose"] = purpose,
-                },
+                templateKey,
+                data,
                 null,
                 null,
                 null),

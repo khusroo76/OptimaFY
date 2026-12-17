@@ -329,6 +329,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateNotifications>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateRegistration>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAuthentication>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporatePasswords>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateDirectory>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
         services.AddScoped<UserAuditLog>();

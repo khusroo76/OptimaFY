@@ -1449,6 +1449,44 @@ delete path; `GET /activity` recomputes the chain and reports `chainValid`.
 **Case references.** `MMYYYY-{SHORT}-{000001}` where `SHORT` is the customer's `Client.ClientCode` (or `GEN`),
 from a year-scoped counter that resets on 1 January.
 
+### v1 corporate portal — `/api/v1/core/corporate` and `/api/v1/core/corporates`
+
+Roadmap item 19: the PRO / business-partner portal and its IMS surface, all in the v1 envelope. Samples and the
+failure tables live in
+[15 · Corporate & PRO Portal](14-Implementation-Guide/15-Corporate-and-PRO-Portal).
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/corporate/register` | Anonymous | Self registration → **201**, corporate `Pending`, registering person becomes the primary owner |
+| POST | `/corporate/sign-in` | Anonymous | Step 1: `{ email, password, isDev? }` → `CorporateChallengeResponse` (never a token) |
+| POST | `/corporate/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `CorporateSessionResponse` (role `pro`, `user`, `profile`, refresh pair) |
+| POST | `/corporate/password/change/request` | `policy.corporate` | `{ currentPassword, isDev? }` → code for the password change |
+| POST | `/corporate/password/change/confirm` | Anonymous (the code is the credential) | `{ challengeId, otp, newPassword, confirmPassword? }` → `{ proId, corporateId, changedAt, sessionsRevoked }` |
+| POST | `/corporate/password/forgot` | Anonymous | `{ email, isDev? }` → code for a forgotten password, and the way an invited user sets a first password |
+| POST | `/corporate/demo-requests` | Anonymous | `{ fullName, email, phoneNumber?, corporateName?, message? }` → **201** |
+| GET / PUT | `/corporate/profile` | `policy.corporate` | The corporate profile; PUT is a partial edit |
+| GET | `/corporate/wallet` | `policy.corporate` | `{ currency, totalToppedUp, totalUsed, balance, entries[] }` — sums of the ledger |
+| GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
+| GET | `/corporates/summary` | `corporates.read` | The KPI strip (corporates, pending, users, wallet, demo requests) |
+| GET / PUT | `/corporates/{corporateId}` | `corporates.read` / `corporates.write` | One profile; the edit |
+| POST | `/corporates/{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |
+| GET | `/corporates/{corporateId}/users` | `corporates.read` | CorpPro Users List |
+| POST / PUT / DELETE | `/corporates/{corporateId}/users[/{proId}]` | `corporates.write` | Add (invites), edit/activate, remove (the primary owner is refused) |
+| POST | `/corporates/{corporateId}/users/{proId}/resend-invite` | `corporates.write` | Fresh invitation hash + set-password flag |
+| GET | `/corporates/{corporateId}/wallet` | `corporates.read` | The wallet header and its entries |
+| POST | `/corporates/{corporateId}/wallet/top-ups` | `corporates.wallet` | `{ amount, currency, reference?, note? }` |
+| GET / PATCH | `/corporates/demo-requests[/{id}]` | `corporates.read` / `corporates.write` | The demo-request list (`status`) and its update |
+
+A corporate user is a `Pro` row carrying `CorporateId`, and its credential lives under `userType = Pro` keyed by
+email. Sign-in is two-step (`isDev: 1` echoes the code on a host with `AllowDevOtpResponse`); the token carries
+the single role `pro` and the shared `POST /api/v1/core/auth/refresh` rotates it. The wallet is always computed
+as sums over the append-only ledger, and top-ups are recorded by Finance — there is no payment gateway
+(`wallet_top_up`, `monthly_invoice`, `pay_on_submit`; the draw-down per B2B submission is not built yet).
+Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `corporate_member_not_found` (404),
+`corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_review_invalid` (400),
+`corporate_wallet_insufficient` (409), `corporate_wallet_currency_mismatch` (409),
+`corporate_demo_request_not_found` (404).
+
 ### v1 client management
 
 The client master, its configuration and the two design catalogues. All of these answer the v1 envelope

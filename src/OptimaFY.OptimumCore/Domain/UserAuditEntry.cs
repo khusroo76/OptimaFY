@@ -133,6 +133,7 @@ public static class UserAuditActions
     public const string CorporateMemberUpdated = "corporate.member-updated";
     public const string CorporateMemberRemoved = "corporate.member-removed";
     public const string CorporateMemberInvited = "corporate.member-invited";
+    public const string CorporatePasswordChanged = "corporate.password-changed";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>
