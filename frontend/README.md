@@ -97,11 +97,12 @@ src/
 
 ## Tests
 
-`npm test` runs 85 tests: session storage/expiry, envelope/error mapping, en/ar key parity,
+`npm test` runs 91 tests: session storage/expiry, envelope/error mapping, en/ar key parity,
 zod schemas, role → landing map + shell navigation, the Wave 2 service reads, an integration test of
-the login + OTP flow (including the return-to-attempted-route guard), and render suites for the
-three dashboards (tile values, permission-gated queries that never fire without the code, and the
-gap copy that replaces sample rows).
+the login + OTP flow (including the return-to-attempted-route guard), route-guard tests
+(`RequirePermission` / `RequireAuth` / `RequireGuest` against the real `AuthProvider`), and render
+suites for the three dashboards (tile values, permission-gated queries that never fire without the
+code, and the gap copy that replaces sample rows).
 
 Two environment notes for anyone extending the tests:
 

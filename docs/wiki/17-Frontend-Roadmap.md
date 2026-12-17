@@ -92,7 +92,7 @@ expiresAt, expiresInSeconds}`; `verify-otp` → 200; replayed code → 400 `otp_
 |---|---|---|---|
 | FR-10 | Sidebar from `menu.ts` | One menu tree (section → item → route → required permission) drives the sidebar, the breadcrumbs and the route-level 403 page; entries the user cannot read are hidden, never dead links | ⬜ |
 | FR-11 | Topbar | Breadcrumbs, global search entry (client / case / user), notification bell (`🚫 B7` — no "my notifications" endpoint yet, so the bell shows a labelled sample), user menu | ⬜ 🚫 |
-| FR-12 | Permission helpers | `useCan(permission)`, `<Can permission>`, tile/button-level 403 copy ("not available for your role" — never a sign-out) | ⬜ |
+| FR-12 | Permission helpers | Every screen reads `useAuth().can(permission)`; route-level `<RequirePermission>` shows "not available for your role" + the missing code instead of a 403 wall; tile/button-level 403 copy comes from the same keys (never a sign-out). The `useCan` hook / `<Can>` component wrappers land with the shell wave | 🟡 |
 | FR-13 | Shared widgets | `PageHeader`, `DataTable` (paging, sort, empty, loading, error, column visibility), `KpiTile`, `StatusTag`, `EmptyState`, `ErrorState`, `MockBadge` (`Sample` chip) | ⬜ |
 | FR-14 | Session lifecycle | Proactive refresh before `expiresAt`, idle warning, cross-tab sign-out via `storage` event | ⬜ |
 | FR-15 | Error & offline UX | Global error boundary, per-widget failure isolation + retry, offline banner, correlation id shown on 5xx | ⬜ |
@@ -109,7 +109,7 @@ roadmap item so a tile can be `✅` while its neighbour is still `🚫`.
 `services/{coreApi,operationsApi}` (the Wave 2 reads), `app/{guards,landing,router}` (`RequirePermission`, `navPathsFor`,
 the three routes) and the permission-aware topbar navigation in `components/layout/AppShell`. Tests: `dashboard`,
 `kam` and `operations` render suites plus the service tests — `npm run typecheck`, `npm run build` and `npm test` are
-clean (85 tests, 12 files). Every partial or missing source is named (`GapTag` / `B*` hint) and no screen prints a
+clean (91 tests, 13 files). Every partial or missing source is named (`GapTag` / `B*` hint) and no screen prints a
 sample number: a tile with no endpoint renders `—`.
 
 ### 2.1 Admin dashboard — route `/dashboard` (permission `clients.reports.read`, + `audit.read` for the feed)
@@ -266,8 +266,8 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 | ID | Item | State |
 |---|---|---|
 | FR-X-01 | **Data modes** — `VITE_DATA_MODE=live\|mixed\|mock`; any sample-backed widget wears a `Sample` chip (`MockBadge`) and names its `B*` gap. A silent fallback is a defect | ✅ |
-| FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (baseline present in `ErrorState`; applied per widget from Wave 2) |
-| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 0 covered — 53 tests incl. the login + OTP integration; per-screen tests arrive with each wave) |
+| FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (`KpiTile` + the Wave 2 tables ship skeleton / empty `—` / error + retry / 403 copy from `queryErrorText`; wrapped in the shared table for the remaining waves) |
+| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 2 covered — 91 tests in 13 files: Wave 0 unit/integration, Wave 2 service reads, dashboard render suites and route-guard tests; per-screen tests arrive with each wave) |
 | FR-X-04 | Accessibility — labels, focus order, AA contrast, keyboard dialogs | ⬜ |
 | FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | ⬜ (Wave 0 bundle 1.15 MB raw / 364 kB gzip; splitting lands with the Wave 1 router) |
 | FR-X-06 | Security — no token/OTP/password in DOM, console or URL; `localStorage` only on "remember me"; OTP code never rendered | ✅ |
@@ -333,4 +333,6 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 | 2026-12-17 | Wave 0 slice delivered and verified: `frontend/` source + 53 tests (typecheck, build, tests clean); live smoke through the gateway confirmed the login contract, `isDev: 1` echo (tokens **and** `data.otp`), `verify-otp` and `otp_already_used` replay. FR-X-03 raised to 53 Wave 0 tests; FR-X-05 notes the Wave 0 bundle size (code splitting with the Wave 1 router). Getting Started and `frontend/README.md` document how to run the SPA on `:5173` |
 | 2026-12-17 | FR-06 amended per product direction: the user-type selector is gone from `/login`; the screen is the internal console only and sends `userType: "Internal"`. PRO / Applicant sign-in will be separate screens mapped by subdomain (54 tests) |
 | 2026-12-17 | Wave 2 delivered: `/dashboard` (FR-DA-01 … FR-DA-13 ✅; FR-DA-09 partial 🚫 B3/B4), `/kam` (FR-DK-01/02/06 ✅ with the B3 scoping gap named, FR-DK-03/04/05/07/08 🚫) and `/operations` (FR-DO-01 … FR-DO-11 ✅; FR-DO-04 partial 🚫 B5/B6, FR-DO-12 🚫 B5). Gaps render `—` or a gap name, never sample rows; quick actions stay disabled until Wave 3 / Wave 5. Added gap B14 (`CaseDeskRead` roles on `GET /api/cases`). Topbar gains the permission-aware navigation from `navPathsFor`, and sign-in now lands on the role's dashboard (85 tests, typecheck and build clean) |
+| 2026-12-17 | Route-guard tests added (`app/guards.test.tsx`, 6 tests against the real `AuthProvider`): `RequirePermission` passes with the code or a super admin and shows the role notice naming the missing code otherwise; `RequireAuth` bounces anonymous visitors; `RequireGuest` forwards signed-in users to their landing board. FR-12 raised to 🟡 (route-level `RequirePermission` shipped), FR-X-02/FR-X-03 notes refreshed (91 tests, 13 files) |
+
 
