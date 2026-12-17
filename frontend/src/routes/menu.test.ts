@@ -29,11 +29,21 @@ function staff(overrides: Partial<SignInUser> = {}): SignInUser {
   };
 }
 
+/** One entry by path, wherever its section sits — section order is not what these tests pin. */
+function entry(path: string) {
+  for (const section of MENU) {
+    const found = section.items.find((item) => item.path === path);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 describe('MENU', () => {
   it('declares every route exactly once across all sections', () => {
     const paths = MENU.flatMap((section) => section.items.map((item) => item.path));
 
     expect(paths).toContain('/home');
+    expect(paths).toContain('/clients');
     expect(paths).toContain('/dashboard');
     expect(paths).toContain('/kam');
     expect(paths).toContain('/operations');
@@ -43,20 +53,20 @@ describe('MENU', () => {
 
 describe('canOpen', () => {
   it('refuses an anonymous visitor even for a permission-less entry', () => {
-    const operations = MENU[1]?.items.find((item) => item.path === '/operations');
+    const operations = entry('/operations');
 
     expect(operations).toBeDefined();
     expect(canOpen(null, operations!)).toBe(false);
   });
 
   it('opens a permission-less entry to any signed-in staff member', () => {
-    const operations = MENU[1]?.items.find((item) => item.path === '/operations');
+    const operations = entry('/operations');
 
     expect(canOpen(staff({ permissions: [] }), operations!)).toBe(true);
   });
 
   it('requires the exact permission code, and lets a super admin through without it', () => {
-    const dashboard = MENU[1]?.items.find((item) => item.path === '/dashboard');
+    const dashboard = entry('/dashboard');
 
     expect(dashboard?.permission).toBe('clients.reports.read');
     expect(canOpen(staff({ permissions: [] }), dashboard!)).toBe(false);
@@ -64,14 +74,23 @@ describe('canOpen', () => {
     expect(canOpen(staff({ permissions: ['clients.reports.read'] }), dashboard!)).toBe(true);
     expect(canOpen(staff({ isSuperAdmin: true, permissions: [] }), dashboard!)).toBe(true);
   });
+
+  it('gates the client list on clients.read', () => {
+    const clients = entry('/clients');
+
+    expect(clients?.permission).toBe('clients.read');
+    expect(canOpen(staff({ permissions: [] }), clients!)).toBe(false);
+    expect(canOpen(staff({ permissions: ['clients.read'] }), clients!)).toBe(true);
+    expect(canOpen(staff({ isSuperAdmin: true, permissions: [] }), clients!)).toBe(true);
+  });
 });
 
 describe('visibleMenu', () => {
   it('keeps only the readable entries and drops sections left empty', () => {
     const sections = visibleMenu(staff({ permissions: ['clients.read'] }));
 
-    expect(sections.map((section) => section.key)).toEqual(['overview', 'dashboards']);
-    expect(sections[1]?.items.map((item) => item.path)).toEqual(['/kam', '/operations']);
+    expect(sections.map((section) => section.key)).toEqual(['overview', 'clients', 'dashboards']);
+    expect(sections[2]?.items.map((item) => item.path)).toEqual(['/kam', '/operations']);
   });
 
   it('drops every section for an anonymous visitor because nothing is readable', () => {
@@ -83,6 +102,7 @@ describe('visibleMenu', () => {
 
     expect(sections.flatMap((section) => section.items.map((item) => item.path))).toEqual([
       '/home',
+      '/clients',
       '/dashboard',
       '/kam',
       '/operations',
@@ -98,6 +118,7 @@ describe('menuPaths', () => {
   it('adds the permission-gated boards once the codes are held', () => {
     expect(menuPaths(staff({ permissions: ['clients.read', 'clients.reports.read'] }))).toEqual([
       '/home',
+      '/clients',
       '/dashboard',
       '/kam',
       '/operations',
@@ -118,6 +139,12 @@ describe('menuItemFor', () => {
     expect(menuItemFor('/kam/queue')?.item.path).toBe('/kam');
   });
 
+  it('resolves the Wave 3 workspace and wizard under the /clients entry', () => {
+    expect(menuItemFor('/clients')?.item.path).toBe('/clients');
+    expect(menuItemFor('/clients/new')?.item.path).toBe('/clients');
+    expect(menuItemFor('/clients/8d1f0f8c-0c53-4c4c-9a11-5c2f2a1c0c11')?.item.path).toBe('/clients');
+  });
+
   it('does not match a path that only shares a prefix without a segment boundary', () => {
     expect(menuItemFor('/homework')).toBeUndefined();
     expect(menuItemFor('/dashboardx')).toBeUndefined();
@@ -133,6 +160,13 @@ describe('menuPermissionFor', () => {
     expect(menuPermissionFor('/dashboard')).toBe('clients.reports.read');
     expect(menuPermissionFor('/dashboard/clients/c-1')).toBe('clients.reports.read');
     expect(menuPermissionFor('/kam')).toBe('clients.read');
+  });
+
+  it('lets the client workspace inherit clients.read from its parent entry', () => {
+    expect(menuPermissionFor('/clients')).toBe('clients.read');
+    expect(menuPermissionFor('/clients/c-1')).toBe('clients.read');
+    // The router keeps the wizard stricter (clients.write) on top of this inherited read code.
+    expect(menuPermissionFor('/clients/new')).toBe('clients.read');
   });
 
   it('returns nothing when the matched entry carries no code or the path is unlisted', () => {

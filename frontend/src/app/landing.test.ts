@@ -77,23 +77,23 @@ describe('landingPathFor', () => {
 describe('navPathsFor', () => {
   it('gives an admin with reports access every shipped route in fixed order', () => {
     const admin = staff({ roleCodes: ['admin'], permissions: ['clients.reports.read', 'clients.read'] });
-    expect(navPathsFor(admin)).toEqual(['/home', '/dashboard', '/kam', '/operations']);
+    expect(navPathsFor(admin)).toEqual(['/home', '/clients', '/dashboard', '/kam', '/operations']);
   });
 
   it('omits the admin dashboard for an admin without the reports permission', () => {
     const admin = staff({ roleCodes: ['admin'], permissions: ['clients.read'] });
-    expect(navPathsFor(admin)).toEqual(['/home', '/kam', '/operations']);
+    expect(navPathsFor(admin)).toEqual(['/home', '/clients', '/kam', '/operations']);
   });
 
   it('never offers /dashboard to a key account manager', () => {
     const kam = staff({ roleCodes: ['key_account_manager'], permissions: ['clients.read'] });
     // /operations is the shared desk board (its tiles gate themselves), so it stays open to every role.
-    expect(navPathsFor(kam)).toEqual(['/home', '/kam', '/operations']);
+    expect(navPathsFor(kam)).toEqual(['/home', '/clients', '/kam', '/operations']);
   });
 
-  it('offers the KAM board and operations to an operations role that can read clients', () => {
+  it('offers the client list, the KAM board and operations to an operations role that can read clients', () => {
     const leader = staff({ roleCodes: ['team_leader'], permissions: ['clients.read'] });
-    expect(navPathsFor(leader)).toEqual(['/home', '/kam', '/operations']);
+    expect(navPathsFor(leader)).toEqual(['/home', '/clients', '/kam', '/operations']);
   });
 
   it('drops /kam for an operations role without clients.read', () => {

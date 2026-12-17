@@ -11,6 +11,7 @@ i18next (English / العربية, RTL). This is the staff console; the roadmap 
 | 0 | Login (FR-01…FR-09), auth/session/i18n/theme foundations | shipped |
 | 1 | Shell: sidebar from `menu.ts`, breadcrumbs, topbar, shared widgets, session/offline UX (FR-10…FR-16) | shipped — the bell states the B7 gap instead of fetching notifications; global search is disabled until a cross-entity endpoint exists |
 | 2 | Dashboards (`/dashboard`, `/kam`, `/operations`) | shipped — admin and operations boards live; KAM slices that need the review queue (B3) render `—` with the gap named |
+| 3 | Clients (`/clients`, `/clients/:clientId`, `/clients/new`) | shipped — list, 8-tab workspace and 5-step wizard live. The onboarding-status filter is disabled with the `B4` gap tag; the workflow composer is JSON + starter template (no visual designer, `B2`); the publication snapshot viewer is live but trash/restore waits on `B13` |
 
 ## Prerequisites
 
@@ -89,10 +90,13 @@ src/
   config/         env reader (build-time only)
   i18n/           i18next bootstrap + en/ar locale JSON (key parity is tested)
   modules/        auth/ (pages, zod schemas, error mapping), home/ (fallback landing),
-                  dashboard/ (admin board + hooks), kam/ (KAM board), operations/ (board + hooks)
+                  dashboard/ (admin board + hooks), kam/ (KAM board), operations/ (board + hooks),
+                  clients/ (list page, 8-tab workspace + tabs/, 5-step wizard, hooks.ts with
+                  per-module query keys + mutations, components/{WorkflowLookup,WorkflowComposer},
+                  workflowRules.ts mirroring the host's authoring contract)
   routes/         menu.ts — the one menu tree (sections, entries, permissions, breadcrumbs)
   services/       session store, axios instance + envelope handling, auth API, Wave 2 reads
-                  (coreApi, operationsApi)
+                  (coreApi, operationsApi), Wave 3 clients/catalogue APIs (clientsApi, catalogueApi)
   styles/         design tokens (CSS variables) and global CSS
   test/           Vitest setup (jsdom polyfills, storage shim)
   theme/          design tokens (TS) + Ant Design theme
@@ -101,7 +105,7 @@ src/
 
 ## Tests
 
-`npm test` runs 160 tests in 23 files: session storage/expiry, envelope/error mapping, en/ar key
+`npm test` runs 185 tests in 27 files: session storage/expiry, envelope/error mapping, en/ar key
 parity, zod schemas, role → landing map, the Wave 2 service reads, an integration test of the login +
 OTP flow (including the return-to-attempted-route guard), route-guard tests (`RequirePermission` /
 `RequireAuth` / `RequireGuest` against the real `AuthProvider`, plus cross-tab sign-out through the
@@ -110,7 +114,11 @@ OTP flow (including the return-to-attempted-route guard), route-guard tests (`Re
 (`SessionWatch`), the shared widgets (`DataTable`, `StatusTag`, `ErrorBoundary`, `OfflineBanner`,
 `queryHelpers`), `useCan` / `<Can>`, the session timing rules, and render suites for the three
 dashboards (tile values, permission-gated queries that never fire without the code, and the gap copy
-that replaces sample rows).
+that replaces sample rows). Wave 3 adds `workflowRules.test.ts` (the client-side mirror of
+`WorkflowDefinitionRules`) and render suites for the client list (server params, the disabled `B4`
+onboarding filter + gap tag, `clients.write` / `clients.kam` gating), the workspace (8 tabs via
+`?tab=`, the `B13` snapshot viewer, the `clientaudit.read` gate on the audit tab) and the wizard
+(step validation, `clients.onboarding.submit` gating, and the create → bind → submit sequence).
 
 Two environment notes for anyone extending the tests:
 

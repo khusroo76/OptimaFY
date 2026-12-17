@@ -27,7 +27,7 @@
 | 0 | Login (scaffold, tokens, HTTP, session, sign-in, OTP, guards) | FR-01 … FR-09 | 9 / 9 | ✅ delivered |
 | 1 | Application shell (sidebar, topbar, breadcrumbs, shared widgets) | FR-10 … FR-16 | 7 / 7 | ✅ delivered |
 | 2 | Dashboards — admin, KAM, operations (every tile numbered) | FR-DA, FR-DK, FR-DO | 27 / 33 | ✅ delivered (6 tiles 🚫 on B3 / B5 / B6 / B14) |
-| 3 | Client management & onboarding wizard | FR-CL-01 … FR-CL-18 | 0 / 18 | ⬜ |
+| 3 | Client management & onboarding wizard | FR-CL-01 … FR-CL-18 | 16 / 18 | ✅ delivered (FR-CL-02 🚫 B4; FR-CL-18 snapshot viewer live, trash/restore 🚫 B13) |
 | 4 | Configuration & catalogues | FR-CF-01 … FR-CF-12 | 0 / 12 | ⬜ |
 | 5 | Users, roles, organisation | FR-UM-01 … FR-UM-11 | 0 / 11 | ⬜ |
 | 6 | PSV operations (cases, validation, insuff, QA) | FR-OP-01 … FR-OP-12 | 0 / 12 | ⬜ |
@@ -191,24 +191,24 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 
 | ID | Item | Route | State |
 |---|---|---|---|
-| FR-CL-01 | All clients list — search, status, country, pagination, row → workspace | `/clients` | ⬜ |
-| FR-CL-02 | `onboardingStatus` filter and `nextAction` column | `/clients` | ⬜ 🚫 B4 |
-| FR-CL-03 | Client workspace shell with 8 tabs and header summary | `/clients/:id` | ⬜ |
-| FR-CL-04 | Overview tab | `/clients/:id` | ⬜ |
-| FR-CL-05 | Basic information tab (edit `clients.write`) | `/clients/:id` | ⬜ |
-| FR-CL-06 | Onboarding / workflow tab (status ladder, submit, review, history, publication) | `/clients/:id` | ⬜ |
-| FR-CL-07 | Packages tab (client packages, active flag, completeness) | `/clients/:id` | ⬜ |
-| FR-CL-08 | Pricing tab (per-currency prices) | `/clients/:id` | ⬜ |
-| FR-CL-09 | Personal-data fields tab | `/clients/:id` | ⬜ |
-| FR-CL-10 | Checks tab (check definitions configured for the client) | `/clients/:id` | ⬜ |
-| FR-CL-11 | Audit / history tab (`GET /api/v1/core/clients/{id}/audit`) | `/clients/:id` | ⬜ |
-| FR-CL-12 | Add Client wizard step 1 — Basic Info | `/clients/new` | ⬜ |
-| FR-CL-13 | Add Client wizard step 2 — Workflow Config | `/clients/new` | ⬜ |
-| FR-CL-14 | Add Client wizard step 3 — Check Config | `/clients/new` | ⬜ |
-| FR-CL-15 | Add Client wizard step 4 — Review | `/clients/new` | ⬜ |
-| FR-CL-16 | Add Client wizard step 5 — Save Draft / Submit | `/clients/new` | ⬜ |
-| FR-CL-17 | KAM actions — approve, reject (reason), publish, reject-publication | `/clients/:id` | ⬜ |
-| FR-CL-18 | Publication snapshot viewer + trash/restore | `/clients/:id` | ⬜ 🚫 B13 |
+| FR-CL-01 | All clients list — search, status, KAM filter, server paging/sort, row → workspace | `/clients` | ✅ (country is a live column; the host binds no country filter) |
+| FR-CL-02 | `onboardingStatus` filter and `nextAction` column | `/clients` | ⬜ 🚫 B4 (the filter renders disabled beside its `B4` gap tag) |
+| FR-CL-03 | Client workspace shell with 8 tabs and header summary | `/clients/:id` | ✅ (`?tab=` deep link; KAM assign `clients.kam`, activate/deactivate `clients.deactivate`) |
+| FR-CL-04 | Overview tab | `/clients/:id` | ✅ (eight live counters + readiness summary) |
+| FR-CL-05 | Basic information tab (edit `clients.write`) | `/clients/:id` | ✅ (name/address edit + country picker) |
+| FR-CL-06 | Onboarding / workflow tab (status ladder, submit, review, history, publication) | `/clients/:id` | ✅ (ladder + configuration version always together; actions per permission) |
+| FR-CL-07 | Packages tab (client packages, active flag, completeness) | `/clients/:id` | ✅ (adopt `packages.write`, author, retire) |
+| FR-CL-08 | Pricing tab (per-currency prices) | `/clients/:id` | ✅ (set/remove price `prices.write` + package quote) |
+| FR-CL-09 | Personal-data fields tab | `/clients/:id` | ✅ (add/edit/retire `personaldata.write`, include-retired) |
+| FR-CL-10 | Checks tab (check definitions configured for the client) | `/clients/:id` | ✅ (adopt, update to latest, retire `checks.write`) |
+| FR-CL-11 | Audit / history tab (`GET /api/v1/core/clients/{id}/audit`) | `/clients/:id` | ✅ (`clientaudit.read`; denied notice without it) |
+| FR-CL-12 | Add Client wizard step 1 — Basic Info | `/clients/new` | ✅ |
+| FR-CL-13 | Add Client wizard step 2 — Workflow Config | `/clients/new` | ✅ JSON composer + starter template 🚫 B2 (no visual ELSA designer) |
+| FR-CL-14 | Add Client wizard step 3 — Check Config | `/clients/new` | ✅ (`checks.write` picker) |
+| FR-CL-15 | Add Client wizard step 4 — Review | `/clients/new` | ✅ |
+| FR-CL-16 | Add Client wizard step 5 — Save Draft / Submit | `/clients/new` | ✅ (`clients.onboarding.submit` for submit; save draft always) |
+| FR-CL-17 | KAM actions — approve, reject (reason), publish, reject-publication | `/clients/:id` | ✅ (approve/reject with reason `clients.review`, publish `clients.publish`; no reject-publication route exists on the host) |
+| FR-CL-18 | Publication snapshot viewer + trash/restore | `/clients/:id` | 🟡 🚫 B13 (live snapshot + fingerprint viewer; no trash/restore endpoint) |
 
 ## Wave 4 — Configuration & catalogues
 
@@ -293,9 +293,9 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 | Gap | Missing capability | Effect on the roadmap |
 |---|---|---|
 | B1 | No CORS / static hosting on the gateway | Dev uses the Vite proxy `/api` → `:5080`; production must serve the built SPA from the gateway origin under `/` |
-| B2 | Elsa API and studio not exposed (`Workflows:Enabled=false`, no `/elsa` route) | FR-CF-09 is a catalogue + JSON editor; no visual designer |
+| B2 | Elsa API and studio not exposed (`Workflows:Enabled=false`, no `/elsa` route) | FR-CF-09 and the FR-CL-13 wizard step are a lookup + JSON composer (`WorkflowComposer`, starter template, client-side mirror of `WorkflowDefinitionRules`); no visual designer |
 | B3 | No KAM review queue / readiness endpoint | FR-DK-01 … FR-DK-08, FR-DA-09 rely on badged samples for per-KAM and "next action" slices |
-| B4 | Client list lacks `onboardingStatus` filter and `nextAction` | FR-CL-02, FR-DA-08 filter column |
+| B4 | Client list lacks `onboardingStatus` filter and `nextAction` | FR-CL-02 (the filter renders disabled with the `B4` gap tag), FR-DA-08 filter column |
 | B5 | No `/api/cases/summary` aggregate | FR-DO-04, FR-DO-12 compose per-filter counts |
 | B6 | `/api/cases` filter set is limited; no assignment / verification / QA queue routes | FR-OP-12 |
 | B7 | `/api/notification-templates` not routed; no "my notifications" endpoint | FR-OP-11, FR-AD-08, FR-11 bell |
@@ -304,7 +304,7 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 | B10 | Role slugs `super_admin`, `verification_agent`, `qa_user`, `reporting_user` do not exist | UI gates on permissions and the existing slugs (`admin`, `key_account_manager`, `validation_agent`, `imt_agent`, `team_leader`, `finance`, `pro`, `applicant`, `integration`, `internal`) — never on a missing slug |
 | B11 | No "Reporting To" manager field on users | FR-UM-10 |
 | B12 | No backend for issuing authorities, attachment templates, surveys, financial reports, drafts/trash, applicant accounts, Hangfire | FR-CF-10 … FR-CF-12, FR-AD-03, FR-AD-06, FR-UM-11 |
-| B13 | No soft-delete / trash | FR-CL-18 restore view |
+| B13 | No soft-delete / trash | FR-CL-18 snapshot viewer is live; trash/restore has no endpoint |
 | B14 | `GET /api/cases` requires the `CaseDeskRead` policy (`validation_agent`, `admin`, `key_account_manager`); `team_leader` and `imt_agent` get a 403 | FR-DO-01/02/04/06/08/11 gate the case tiles on the policy's roles (`canReadCaseDesk`) and show the insufficiencies board to the other roles |
 
 ## Conventions and guardrails
@@ -347,5 +347,6 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 | 2026-12-17 | Wave 2 delivered: `/dashboard` (FR-DA-01 … FR-DA-13 ✅; FR-DA-09 partial 🚫 B3/B4), `/kam` (FR-DK-01/02/06 ✅ with the B3 scoping gap named, FR-DK-03/04/05/07/08 🚫) and `/operations` (FR-DO-01 … FR-DO-11 ✅; FR-DO-04 partial 🚫 B5/B6, FR-DO-12 🚫 B5). Gaps render `—` or a gap name, never sample rows; quick actions stay disabled until Wave 3 / Wave 5. Added gap B14 (`CaseDeskRead` roles on `GET /api/cases`). Topbar gains the permission-aware navigation from `navPathsFor`, and sign-in now lands on the role's dashboard (85 tests, typecheck and build clean) |
 | 2026-12-17 | Route-guard tests added (`app/guards.test.tsx`, 6 tests against the real `AuthProvider`): `RequirePermission` passes with the code or a super admin and shows the role notice naming the missing code otherwise; `RequireAuth` bounces anonymous visitors; `RequireGuest` forwards signed-in users to their landing board. FR-12 raised to 🟡 (route-level `RequirePermission` shipped), FR-X-02/FR-X-03 notes refreshed (91 tests, 13 files) |
 | 2026-12-17 | Wave 1 delivered: FR-10 … FR-16 ✅ (FR-11 🚫 on B7 for the bell). One menu tree in `src/routes/menu.ts` drives the sidebar, breadcrumbs and the 403 guard; the shell gains a collapsible sider, breadcrumbs, the disabled-with-gap search and the B7 bell popover; `useCan` / `<Can>` wrap `can()`; shared `PageHeader` / `DataTable` / `StatusTag` / `EmptyState` / `ErrorBoundary` / `OfflineBanner` land and the three Wave 2 boards are retrofitted onto them; `SessionWatch` supplies the idle warning / sign-out and `AuthProvider` rotates the token 60 s before `expiresAt` and follows the `storage` event across tabs; pages load as lazy route chunks. Wave 2's six `🚫` tiles (FR-DK-03/04/05/07/08 on B3, FR-DO-12 on B5) stay blocked, so Wave 2 shows 27 / 33. FR-X-04 ✅ (a11y baseline), FR-X-05 / FR-X-10 🟡. 160 tests in 23 files; typecheck, build and tests clean |
+| 2026-12-17 | Wave 3 delivered: `/clients` (FR-CL-01, server paging/sort, search + status + KAM filters; the onboarding filter renders disabled with `B4`), `/clients/:clientId` (FR-CL-03 … FR-CL-11, FR-CL-17: 8 tabs with `?tab=` deep links, header status tags, KAM assign `clients.kam`, activate/deactivate `clients.deactivate`, and the `clientaudit.read` gate on the audit tab) and `/clients/new` (FR-CL-12 … FR-CL-16: 5-step wizard, submit gated on `clients.onboarding.submit`). `WorkflowLookup` (cards + search + All/Published/Retired) and `WorkflowComposer` (JSON editor, starter template, client-side mirror of `WorkflowDefinitionRules` in `workflowRules.ts`) are shared with Wave 4; the composer carries the `B2` gap tag. FR-CL-18 is 🟡: the snapshot viewer reads the live publication, trash/restore stays blocked on `B13`. New `clientsApi` / `catalogueApi`, Wave 3 contract types, `status.onboarding` / `status.configuration` tags and en/ar copy (545 keys each). FR-CL-13 needs no designer until B2 closes. 185 tests in 27 files; typecheck, build and tests clean |
 
 

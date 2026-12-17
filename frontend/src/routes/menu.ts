@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, Home, LayoutDashboard, Users } from 'lucide-react';
+import { Activity, Building2, Home, LayoutDashboard, Users } from 'lucide-react';
 import type { SignInUser } from '@/types/api';
 
 /**
@@ -41,6 +41,11 @@ export const MENU: readonly MenuSection[] = [
     key: 'overview',
     labelKey: 'nav.sections.overview',
     items: [{ path: '/home', labelKey: 'nav.home', icon: Home }],
+  },
+  {
+    key: 'clients',
+    labelKey: 'nav.sections.clients',
+    items: [{ path: '/clients', labelKey: 'nav.clients', icon: Building2, permission: 'clients.read' }],
   },
   {
     key: 'dashboards',

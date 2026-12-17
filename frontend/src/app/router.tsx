@@ -12,6 +12,9 @@ import { MENU, menuPermissionFor } from '@/routes/menu';
  */
 const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   '/home': lazy(() => import('@/modules/home/pages/HomePage').then((module) => ({ default: module.HomePage }))),
+  '/clients': lazy(() =>
+    import('@/modules/clients/pages/ClientsListPage').then((module) => ({ default: module.ClientsListPage })),
+  ),
   '/dashboard': lazy(() =>
     import('@/modules/dashboard/pages/AdminDashboardPage').then((module) => ({
       default: module.AdminDashboardPage,
@@ -27,9 +30,37 @@ const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   ),
 };
 
+/**
+ * Child screens that are not sidebar entries: the wizard and the 8-tab workspace. Each still derives
+ * its guard from the one menu tree (`menuPermissionFor` matches the longest prefix, so both inherit
+ * `/clients`), except the wizard, which demands the write code the list does not carry.
+ */
+const SUB_ROUTES: readonly {
+  path: string;
+  page: LazyExoticComponent<ComponentType>;
+  permission?: string;
+}[] = [
+  {
+    path: 'clients/new',
+    page: lazy(() =>
+      import('@/modules/clients/pages/NewClientWizardPage').then((module) => ({
+        default: module.NewClientWizardPage,
+      })),
+    ),
+    permission: 'clients.write',
+  },
+  {
+    path: 'clients/:clientId',
+    page: lazy(() =>
+      import('@/modules/clients/pages/ClientWorkspacePage').then((module) => ({
+        default: module.ClientWorkspacePage,
+      })),
+    ),
+  },
+];
+
 /** Guard from the one menu tree: an entry that declares a permission gets `<RequirePermission>`. */
-function guarded(path: string, element: ReactNode): ReactNode {
-  const permission = menuPermissionFor(path);
+function guarded(path: string, element: ReactNode, permission = menuPermissionFor(path)): ReactNode {
   return permission ? <RequirePermission permission={permission}>{element}</RequirePermission> : element;
 }
 
@@ -70,6 +101,10 @@ export const router = createBrowserRouter([
           return [{ path: item.path.replace(/^\//, ''), element: guarded(item.path, <Page />) }];
         }),
       ),
+      ...SUB_ROUTES.map(({ path, page: Page, permission }) => ({
+        path,
+        element: guarded(`/${path}`, <Page />, permission),
+      })),
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

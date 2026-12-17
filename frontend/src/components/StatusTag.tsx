@@ -3,11 +3,21 @@ import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 /** The wire enums `StatusTag` knows how to colour and label (all serialised by name). */
-export type StatusKind = 'client' | 'caseStage' | 'caseStatus' | 'insufficiency' | 'band';
+export type StatusKind = 'client' | 'onboarding' | 'configuration' | 'caseStage' | 'caseStatus' | 'insufficiency' | 'band';
 
 /** Traffic-light colour per known wire value. */
 const COLORS: Record<StatusKind, Record<string, string>> = {
   client: { Active: 'green', Inactive: 'default' },
+  // The onboarding ladder is a second axis next to Client.Status — never rendered as one (FR-CL-06).
+  onboarding: {
+    Draft: 'default',
+    Submitted: 'processing',
+    Rejected: 'red',
+    Approved: 'cyan',
+    Published: 'green',
+  },
+  // Client configuration rows, workflow definitions, packages and personal-data fields.
+  configuration: { Active: 'green', Draft: 'gold', Published: 'green', Retired: 'default' },
   caseStage: {
     Submitted: 'blue',
     InProgress: 'processing',
