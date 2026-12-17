@@ -357,7 +357,8 @@ public sealed class PasswordSignIn
             user.FullName,
             [Roles.Pro],
             [],
-            CaseActor.Pro);
+            CaseActor.Pro,
+            corporatePermissions: user.PermissionCodes());
 
         return Result<SignInResult>.Ok(new SignInResult(
             token.AccessToken,
@@ -370,7 +371,7 @@ public sealed class PasswordSignIn
                 EmployeeCode: null,
                 user.FullName,
                 [Roles.Pro],
-                [],
+                user.PermissionCodes(),
                 OrgUnitId: null),
             rotated.Grant.SessionId,
             rotated.Grant.RefreshToken,

@@ -244,6 +244,7 @@ public static class ErrorCatalog
         new(ErrorCodes.CorporateWalletInsufficient, "Corporate wallet insufficient", "A draw-down would take the wallet balance below zero."),
         new(ErrorCodes.CorporateWalletCurrencyMismatch, "Corporate wallet currency mismatch", "The movement is in a different currency than the corporate's wallet."),
         new(ErrorCodes.CorporateDemoRequestNotFound, "Corporate demo request not found", "No demo request exists with that id."),
+        new(ErrorCodes.CorporatePermissionDenied, "Corporate permission denied", "The corporate user does not hold the permission this action needs (create_case, view_billing, view_all_cases or manage_users)."),
     ];
 
     private static readonly Dictionary<string, ErrorCodeInfo> ByCode =

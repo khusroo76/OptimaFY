@@ -1,9 +1,10 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-3).** Registration against a client (the item-18 business-partner
-> switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger and the
-> corporate users are implemented and tested. The B2B case submission with its three payment methods is
-> **not built yet** — see [What is not built](#what-is-not-built-yet).
+> **Status: built (roadmap item 19, slices 1-4).** Registration against a client (the item-18 business-partner
+> switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger, the
+> corporate users and the corporate permission flags (with the portal's own `/users` surface) are implemented
+> and tested. The B2B case submission with its three payment methods is **not built yet** — see
+> [What is not built](#what-is-not-built-yet).
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -123,7 +124,8 @@ Content-Type: application/json
       "email": "layla@alnoor.example",
       "fullName": "Layla Hassan",
       "reviewStatus": "active",
-      "roles": ["pro"]
+      "roles": ["pro"],
+      "permissions": ["create_case", "view_billing", "view_all_cases", "manage_users"]
     },
     "sessionId": "…",
     "refreshToken": "…",
@@ -136,7 +138,28 @@ Content-Type: application/json
 
 A **Pending** corporate may sign in and see its status; a **Suspended** or **Rejected** one is refused with
 `corporate_not_active` (403). The refresh token rotates on the shared `/api/v1/core/auth/refresh` route and
-rebuilds a `pro` token (a corporate suspended in the meantime cannot refresh its way back in).
+rebuilds a `pro` token (a corporate suspended in the meantime cannot refresh its way back in); the refresh
+re-reads the permissions from the `Pro` row, so a grant or a revoke reaches the next token.
+
+### Corporate permissions
+
+A corporate user holds any combination of four flags (roadmap item 19, slice 4): `create_case` (submit a B2B
+case), `view_billing` (wallet, charges, invoices), `view_all_cases` (every case the corporate submitted, not
+only the caller's own) and `manage_users` (the portal's `/users` surface). The primary owner holds **all four
+implicitly** and cannot be demoted or removed; its response prints every code. A new invited user holds none
+until one is granted.
+
+- On the wire the set is a list of codes on the member (`permissions`) and a full replacement on an edit -
+  omitting `permissions` keeps what the user has; an unknown code is `validation_failed` (field
+  `permissions`).
+- The token carries one `corporate_permission` claim per code and keeps the single role `pro` - the role is
+  what `CaseActorRoles.ToActor` maps, so the actor stays `CaseActor.Pro`.
+- Every trade action passes the gate (`CorporateGate`): the account is active (`account_inactive`), the
+  corporate is **Active** (`corporate_not_active` - a Pending one reads "pending review"), and the caller holds
+  the permission the action needs (`corporate_permission_denied`, 403). Profile and status stay readable to a
+  Pending corporate; user management does not.
+- The portal's `/users` routes share one implementation (`CorporateMembers`) with the IMS CorpPro Users List,
+  scoped to the corporate of the token's subject - the corporate id never comes from the body.
 
 ### Passwords: change and reset
 
@@ -182,6 +205,11 @@ change, because the session that asked for it is revoked too.
 | `GET /api/v1/core/corporate/profile` | `pro` token | The corporate profile (see below) |
 | `PUT /api/v1/core/corporate/profile` | `pro` token | Partial edit of the profile; an omitted field keeps its value |
 | `GET /api/v1/core/corporate/wallet` | `pro` token | The wallet header and its entries |
+| `GET /api/v1/core/corporate/users` | `pro` token + `manage_users` | The corporate's users, each with `permissions` codes |
+| `POST /api/v1/core/corporate/users` | `pro` token + `manage_users` | Invite a user: `{ fullName, email, phoneNumber?, permissions? }` |
+| `PUT /api/v1/core/corporate/users/{proId}` | `pro` token + `manage_users` | Edit name/phone, replace `permissions`, activate or deactivate |
+| `DELETE /api/v1/core/corporate/users/{proId}` | `pro` token + `manage_users` | Remove a user (the primary owner is refused) |
+| `POST /api/v1/core/corporate/users/{proId}/resend-invite` | `pro` token + `manage_users` | Fresh invitation hash + set-password flag |
 
 The profile shape (`GET /profile`, also the `profile` of the verified session):
 
@@ -260,9 +288,9 @@ The wallet is the sum of its ledger, never a stored number:
 | `GET /{corporateId}` | `corporates.read` | One corporate profile |
 | `PUT /{corporateId}` | `corporates.write` | Edit the profile; `clientId` rebinds the corporate to another existing client (`validation_failed` when unknown) |
 | `POST /{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |
-| `GET /{corporateId}/users` | `corporates.read` | CorpPro Users List, each with `isPrimaryOwner`, `isActive`, `invitationPending` |
-| `POST /{corporateId}/users` | `corporates.write` | Add a user: creates the `Pro` row and invites it (no password until set) |
-| `PUT /{corporateId}/users/{proId}` | `corporates.write` | Edit name/phone, activate or deactivate |
+| `GET /{corporateId}/users` | `corporates.read` | CorpPro Users List, each with `isPrimaryOwner`, `isActive`, `invitationPending`, `permissions` |
+| `POST /{corporateId}/users` | `corporates.write` | Add a user: creates the `Pro` row, invites it (no password until set) and grants `permissions` |
+| `PUT /{corporateId}/users/{proId}` | `corporates.write` | Edit name/phone, replace `permissions`, activate or deactivate |
 | `DELETE /{corporateId}/users/{proId}` | `corporates.write` | Remove a user (the primary owner is refused) |
 | `POST /{corporateId}/users/{proId}/resend-invite` | `corporates.write` | Fresh invitation hash + set-password flag |
 | `GET /{corporateId}/wallet` | `corporates.read` | The wallet header and its entries |
@@ -282,7 +310,8 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `corporate_not_found` | 404 | No corporate with that id |
 | `corporate_member_not_found` | 404 | No user in that corporate with that id |
 | `corporate_user_not_found` | 404 | No corporate user has that email (forgot password) |
-| `corporate_not_active` | 403 | The corporate is suspended or rejected |
+| `corporate_not_active` | 403 | The corporate is pending, suspended or rejected and the action is a trade action |
+| `corporate_permission_denied` | 403 | The corporate user does not hold the permission the action needs |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
 | `corporate_registration_closed` | 403 | The client named by `clientCode` is inactive, unpublished or does not enable business partners |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |

@@ -450,6 +450,16 @@ corporate `Active` instead of `Pending`; the corporate's client binding (printed
 extra profile fields (trade name, business activity, website, countries of registration and operation,
 city).
 
+**Built since (slice 4, migration `AddCorporatePermissions`):** the corporate permission flags
+(`create_case`, `view_billing`, `view_all_cases`, `manage_users`) on `Pro` - any combination, the primary owner
+holding all four implicitly and unable to be demoted or removed, a new invited user holding none; the
+`corporate_permission` claim per code on the `pro` token (also on refresh, re-read from the row) while the role
+stays `pro`; `403 corporate_permission_denied`; the trade gate `CorporateGate` that refuses a pending
+corporate (`corporate_not_active`), a missing permission and a deactivated account; the shared
+`CorporateMembers` service behind both the IMS CorpPro Users List and the portal's `/corporate/users` routes
+(list, invite, edit, remove, resend — gated on `manage_users`); and `permissions` on the member request and
+response.
+
 **Still open:** the B2B case submission and the three payment methods' draw-down, corporate-specific email
 wording (the code and password-changed emails reuse the applicant templates), logo upload, and the
 *Filter by Services* filters (the corporate is now bound to a client, but not to a service or a form type).
@@ -464,7 +474,7 @@ auto-approved without a payment method **signs in but is refused at submission**
 | Slice | Scope | Status |
 |---|---|---|
 | 3 | Client binding + the item-18 gate (above) | **built** |
-| 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | planned |
+| 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | **built** |
 | 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | planned |
 | 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | planned |
 | 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | planned |

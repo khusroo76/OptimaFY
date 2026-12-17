@@ -35,7 +35,8 @@ public sealed record CorporateSignInUser(
     string Email,
     string FullName,
     string ReviewStatus,
-    IReadOnlyList<string> Roles);
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<string> Permissions);
 
 public sealed record CorporateSessionResponse(
     string AccessToken,
@@ -230,7 +231,13 @@ public sealed class CorporateAuthentication
 
         var grant = await _sessions.StartAsync(UserType.Pro, user.Id, cancellationToken);
         var token = _tokens.Issue(
-            UserType.Pro, user.Id, user.FullName, [Roles.Pro], [], CaseActor.Pro);
+            UserType.Pro,
+            user.Id,
+            user.FullName,
+            [Roles.Pro],
+            [],
+            CaseActor.Pro,
+            corporatePermissions: user.PermissionCodes());
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -257,7 +264,8 @@ public sealed class CorporateAuthentication
         user.Email,
         user.FullName,
         CorporateReviewStatuses.ToCode(corporate.ReviewStatus),
-        [Roles.Pro]);
+        [Roles.Pro],
+        user.PermissionCodes());
 
     /// <summary>The corporate user and the corporate it belongs to; both null when the user is not a member.</summary>
     public async Task<(Pro? User, Corporate? Corporate)> ResolveAsync(

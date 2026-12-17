@@ -185,7 +185,11 @@ public sealed record CorporateWalletSummaryResponse(
     decimal Balance,
     IReadOnlyList<CorporateWalletEntryResponse> Entries);
 
-/// <summary>One of a corporate's users: a <see cref="Pro"/> row that belongs to the corporate.</summary>
+/// <summary>
+/// One of a corporate's users: a <see cref="Pro"/> row that belongs to the corporate, with the corporate
+/// permission codes it holds. The primary owner prints every code because it holds all of them implicitly
+/// (roadmap item 19, slice 4).
+/// </summary>
 public sealed record CorporateMemberResponse(
     Guid ProId,
     string ProCode,
@@ -195,7 +199,8 @@ public sealed record CorporateMemberResponse(
     bool IsPrimaryOwner,
     bool IsActive,
     bool InvitationPending,
-    DateTimeOffset CreatedAt)
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<string> Permissions)
 {
     public static CorporateMemberResponse From(Pro pro, bool invitationPending) => new(
         pro.Id,
@@ -206,7 +211,8 @@ public sealed record CorporateMemberResponse(
         pro.IsPrimaryOwner,
         pro.IsActive,
         invitationPending,
-        pro.CreatedAt);
+        pro.CreatedAt,
+        pro.PermissionCodes());
 }
 
 /// <summary>A demo request as the IMS list and the public form read it.</summary>

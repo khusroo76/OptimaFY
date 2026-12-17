@@ -243,6 +243,9 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(pro => pro.PhoneNumber).HasMaxLength(20);
             entity.Property(pro => pro.Gender).HasMaxLength(1);
 
+            // Slice 4: the corporate permission flags are stored as the integer flag value (None = 0).
+            entity.Property(pro => pro.Permissions).HasConversion<int>().HasDefaultValue(CorporatePermission.None);
+
             entity.HasIndex(pro => pro.ProCode).IsUnique();
             entity.HasIndex(pro => pro.Email).IsUnique();
             entity.HasIndex(pro => pro.IsActive);

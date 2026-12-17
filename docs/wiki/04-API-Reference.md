@@ -1465,13 +1465,16 @@ failure tables live in
 | POST | `/corporate/register` | Anonymous | Self registration → **201**; requires `clientCode` (roadmap item 18: the client must be active, published and have `enableBusinessPartners`; `403 corporate_registration_closed` otherwise); lands `Pending` - or `Active` with no payment method when the client's `autoApproveBusinessPartners` is on; registering person becomes the primary owner |
 | GET | `/corporate/clients` | Anonymous | The registration form's client picker: active, published clients with `enableBusinessPartners`, each with `autoApprove` |
 | POST | `/corporate/sign-in` | Anonymous | Step 1: `{ email, password, isDev? }` → `CorporateChallengeResponse` (never a token) |
-| POST | `/corporate/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `CorporateSessionResponse` (role `pro`, `user`, `profile`, refresh pair) |
+| POST | `/corporate/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `CorporateSessionResponse` (role `pro`, `user.permissions`, `profile`, refresh pair) |
 | POST | `/corporate/password/change/request` | `policy.corporate` | `{ currentPassword, isDev? }` → code for the password change |
 | POST | `/corporate/password/change/confirm` | Anonymous (the code is the credential) | `{ challengeId, otp, newPassword, confirmPassword? }` → `{ proId, corporateId, changedAt, sessionsRevoked }` |
 | POST | `/corporate/password/forgot` | Anonymous | `{ email, isDev? }` → code for a forgotten password, and the way an invited user sets a first password |
 | POST | `/corporate/demo-requests` | Anonymous | `{ fullName, email, phoneNumber?, corporateName?, message? }` → **201** |
 | GET / PUT | `/corporate/profile` | `policy.corporate` | The corporate profile; PUT is a partial edit |
 | GET | `/corporate/wallet` | `policy.corporate` | `{ currency, totalToppedUp, totalUsed, balance, entries[] }` — sums of the ledger |
+| GET | `/corporate/users` | `policy.corporate` + `manage_users` | The corporate's users with `permissions` codes |
+| POST / PUT / DELETE | `/corporate/users[/{proId}]` | `policy.corporate` + `manage_users` | Invite (`{ fullName, email, phoneNumber?, permissions? }`), edit / replace permissions / activate, remove (the primary owner is refused) |
+| POST | `/corporate/users/{proId}/resend-invite` | `policy.corporate` + `manage_users` | Fresh invitation hash + set-password flag |
 | GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
 | GET | `/corporates/summary` | `corporates.read` | The KPI strip (corporates, pending, users, wallet, demo requests) |
 | GET / PUT | `/corporates/{corporateId}` | `corporates.read` / `corporates.write` | One profile; the edit |
@@ -1485,11 +1488,16 @@ failure tables live in
 
 A corporate user is a `Pro` row carrying `CorporateId`, and its credential lives under `userType = Pro` keyed by
 email. Sign-in is two-step (`isDev: 1` echoes the code on a host with `AllowDevOtpResponse`); the token carries
-the single role `pro` and the shared `POST /api/v1/core/auth/refresh` rotates it. The wallet is always computed
+the single role `pro`, one `corporate_permission` claim per granted permission code (`create_case`,
+`view_billing`, `view_all_cases`, `manage_users`; the primary owner holds all four implicitly) and the shared
+`POST /api/v1/core/auth/refresh` rotates it, re-reading the permissions from the `Pro` row. A trade action
+passes the gate: an active account, an `Active` corporate (`corporate_not_active` for a pending, suspended or
+rejected one) and the permission the action needs (`corporate_permission_denied`). The wallet is always computed
 as sums over the append-only ledger, and top-ups are recorded by Finance — there is no payment gateway
 (`wallet_top_up`, `monthly_invoice`, `pay_on_submit`; the draw-down per B2B submission is not built yet).
 Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `corporate_member_not_found` (404),
-`corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_review_invalid` (400),
+`corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_permission_denied` (403),
+`corporate_review_invalid` (400),
 `corporate_wallet_insufficient` (409), `corporate_wallet_currency_mismatch` (409),
 `corporate_demo_request_not_found` (404).
 

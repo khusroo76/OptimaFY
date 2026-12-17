@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using OptimaFY.Core.Security;
 using OptimaFY.OptimumCore.Application;
 using OptimaFY.OptimumCore.Application.Corporates;
+using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Web;
 
 namespace OptimaFY.OptimumCore.Endpoints.V1;
@@ -130,7 +131,130 @@ public static class V1CorporateEndpoints
             .RequireAuthorization(Policies.Corporate)
             .WithName("V1CorporateWallet");
 
+        MapPortalUsers(corporate);
+
         return endpoints;
+    }
+
+    /// <summary>
+    /// The corporate's own users (roadmap item 19, slice 4): the same member surface the IMS has, scoped to
+    /// the token's corporate and gated on <c>manage_users</c>. The corporate id never comes from the body, so
+    /// one corporate can never read or edit another's users; a pending corporate is refused the trade gate.
+    /// </summary>
+    private static void MapPortalUsers(RouteGroupBuilder corporate)
+    {
+        corporate.MapGet("/users", async (
+                ClaimsPrincipal principal,
+                CorporateGate gate,
+                CorporateMembers members,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), CorporatePermission.ManageUsers, cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                return (await members.ListAsync(context.Value.Corporate.Id, cancellationToken)).Match(
+                    users => V1Response.Ok(users),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePortalUsers");
+
+        corporate.MapPost("/users", async (
+                ClaimsPrincipal principal,
+                CorporateMemberRequest request,
+                CorporateGate gate,
+                CorporateMembers members,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), CorporatePermission.ManageUsers, cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                return (await members.AddAsync(context.Value.Corporate.Id, request, cancellationToken)).Match(
+                    member => V1Response.Created(member, $"Corporate user {member.Email} invited."),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePortalAddUser");
+
+        corporate.MapPut("/users/{proId:guid}", async (
+                ClaimsPrincipal principal,
+                Guid proId,
+                CorporateMemberUpdateRequest request,
+                CorporateGate gate,
+                CorporateMembers members,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), CorporatePermission.ManageUsers, cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                return (await members.UpdateAsync(
+                    context.Value.Corporate.Id, proId, request, cancellationToken)).Match(
+                    member => V1Response.Ok(member, "Corporate user updated."),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePortalUpdateUser");
+
+        corporate.MapDelete("/users/{proId:guid}", async (
+                ClaimsPrincipal principal,
+                Guid proId,
+                CorporateGate gate,
+                CorporateMembers members,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), CorporatePermission.ManageUsers, cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                return (await members.RemoveAsync(
+                    context.Value.Corporate.Id, proId, cancellationToken)).Match(
+                    member => V1Response.Ok(member, "Corporate user removed."),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePortalRemoveUser");
+
+        corporate.MapPost("/users/{proId:guid}/resend-invite", async (
+                ClaimsPrincipal principal,
+                Guid proId,
+                CorporateGate gate,
+                CorporateMembers members,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), CorporatePermission.ManageUsers, cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                return (await members.ResendInviteAsync(
+                    context.Value.Corporate.Id, proId, cancellationToken)).Match(
+                    member => V1Response.Ok(member, "Invitation resent."),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePortalResendUserInvite");
     }
 
     /// <summary>The corporate user the token was minted for; never a value from the body.</summary>

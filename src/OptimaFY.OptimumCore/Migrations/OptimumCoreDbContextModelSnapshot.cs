@@ -2856,6 +2856,11 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.Property<bool>("IsPrimaryOwner")
                         .HasColumnType("bit");
 
+                    b.Property<int>("Permissions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");

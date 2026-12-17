@@ -45,7 +45,8 @@ public sealed class TokenService
         IReadOnlyCollection<string> permissions,
         CaseActor actor,
         string? branch = null,
-        string? customerId = null)
+        string? customerId = null,
+        IReadOnlyCollection<string>? corporatePermissions = null)
     {
         var tokenId = Guid.NewGuid().ToString();
 
@@ -60,6 +61,7 @@ public sealed class TokenService
 
         claims.AddRange(roles.Select(role => new Claim(OptimaFyClaims.Role, role)));
         claims.AddRange(permissions.Select(permission => new Claim(OptimaFyClaims.Permission, permission)));
+        claims.AddRange((corporatePermissions ?? []).Select(code => new Claim(OptimaFyClaims.CorporatePermission, code)));
 
         if (!string.IsNullOrWhiteSpace(branch))
         {

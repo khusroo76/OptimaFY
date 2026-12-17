@@ -285,6 +285,9 @@ public static class ErrorCodes
     public const string CorporateWalletCurrencyMismatch = "corporate_wallet_currency_mismatch";
     public const string CorporateDemoRequestNotFound = "corporate_demo_request_not_found";
 
+    /// <summary>The corporate user's permissions do not include the one the action needs (roadmap item 19, slice 4).</summary>
+    public const string CorporatePermissionDenied = "corporate_permission_denied";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -311,7 +314,7 @@ public static class ErrorCodes
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive
-            or CorporateRegistrationClosed => 403,
+            or CorporateRegistrationClosed or CorporatePermissionDenied => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound

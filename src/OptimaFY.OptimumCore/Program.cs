@@ -106,6 +106,8 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporatePasswords>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateDirectory>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateMembers>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
 
 // Applicant case creation: package discovery, per-check documents with OCR, drafts, payment, submission,
 // case view, activity log and the draft reminder sweep.

@@ -36,6 +36,14 @@ public static class OptimaFyClaims
 
     /// <summary>One claim per granted <see cref="Permissions"/> code.</summary>
     public const string Permission = "permission";
+
+    /// <summary>
+    /// One claim per corporate permission code (<c>create_case</c>, <c>view_billing</c>, <c>view_all_cases</c>,
+    /// <c>manage_users</c>) carried by a corporate user's token. Kept apart from <see cref="Permission"/> so the
+    /// platform permission vocabulary and the corporate one can never be confused, and apart from
+    /// <see cref="Role"/> because the role stays <c>pro</c> - the role-to-actor map reads roles only.
+    /// </summary>
+    public const string CorporatePermission = "corporate_permission";
 }
 
 public interface ICurrentUser

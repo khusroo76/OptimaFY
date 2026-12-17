@@ -34,6 +34,12 @@ public sealed class Pro
     /// <summary>True for the user who registered the corporate; the profile edits and invitations hang off it.</summary>
     public bool IsPrimaryOwner { get; private set; }
 
+    /// <summary>
+    /// The corporate permissions granted to this user (roadmap item 19, slice 4). Stored as the flag value;
+    /// the primary owner holds every permission implicitly and never reads this column.
+    /// </summary>
+    public CorporatePermission Permissions { get; private set; } = CorporatePermission.None;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     /// <summary>Staff sub that registered the PRO: the register is maintained from the inside.</summary>
@@ -115,11 +121,27 @@ public sealed class Pro
         UpdatedAt = at;
     }
 
+    /// <summary>Rewrites the corporate permissions wholesale - the request's array is the full set, not a delta.</summary>
+    public void SetPermissions(CorporatePermission permissions, DateTimeOffset at)
+    {
+        Permissions = permissions;
+        UpdatedAt = at;
+    }
+
+    /// <summary>The primary owner holds every permission implicitly; anyone else only what was granted.</summary>
+    public bool HasPermission(CorporatePermission permission) =>
+        IsPrimaryOwner || Permissions.HasFlag(permission);
+
+    /// <summary>The codes a token carries: every code for the primary owner, the granted ones otherwise.</summary>
+    public string[] PermissionCodes() =>
+        CorporatePermissions.ToCodes(IsPrimaryOwner ? CorporatePermission.All : Permissions);
+
     /// <summary>Removes the PRO from its corporate; the row stays for the audit trail and the person keeps no access.</summary>
     public void DetachFromCorporate(DateTimeOffset at)
     {
         CorporateId = null;
         IsPrimaryOwner = false;
+        Permissions = CorporatePermission.None;
         IsActive = false;
         DeactivatedAt = at;
         UpdatedAt = at;
