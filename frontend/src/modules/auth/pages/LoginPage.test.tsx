@@ -78,6 +78,15 @@ function renderAt(initialEntry: string) {
               </RequireAuth>
             }
           />
+          {/* Wave 2 ships /dashboard, so the admin in these tests now lands there after sign-in. */}
+          <Route
+            path="/dashboard"
+            element={
+              <RequireAuth>
+                <div>Admin dashboard landing</div>
+              </RequireAuth>
+            }
+          />
         </Routes>
       </MemoryRouter>
     </AuthProvider>,
@@ -123,7 +132,7 @@ describe('LoginPage', () => {
 
     await fillCredentials(user);
 
-    expect(await screen.findByText('Welcome, Nadia Admin')).toBeInTheDocument();
+    expect(await screen.findByText('Admin dashboard landing')).toBeInTheDocument();
     expect(login).toHaveBeenCalledWith({
       userType: 'Internal',
       identifier: 'EMP-1001',
@@ -176,7 +185,7 @@ describe('LoginPage', () => {
     await user.type(screen.getByRole('textbox', { name: 'One-time code' }), '424242');
     await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
 
-    expect(await screen.findByText('Welcome, Nadia Admin')).toBeInTheDocument();
+    expect(await screen.findByText('Admin dashboard landing')).toBeInTheDocument();
     expect(verifyOtp).toHaveBeenCalledWith('ch-1', '424242');
   });
 

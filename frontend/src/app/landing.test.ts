@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { landingPathFor, plannedLandingFor } from '@/app/landing';
+import { landingPathFor, navPathsFor, plannedLandingFor, SHIPPED_LANDINGS } from '@/app/landing';
 import type { SignInUser } from '@/types/api';
 
 function staff(overrides: Partial<SignInUser> = {}): SignInUser {
@@ -46,13 +46,63 @@ describe('plannedLandingFor', () => {
 });
 
 describe('landingPathFor', () => {
-  it('only returns routes that exist in this build', () => {
+  it('now lands an admin on the dashboard, because Wave 2 registers that route', () => {
     const admin = staff({ roleCodes: ['admin'], permissions: ['clients.reports.read'] });
     expect(plannedLandingFor(admin)).toBe('/dashboard');
-    expect(landingPathFor(admin)).toBe('/home');
+    expect(landingPathFor(admin)).toBe('/dashboard');
   });
 
   it('keeps /home for a role that maps there', () => {
     expect(landingPathFor(staff({ roleCodes: ['auditor'] }))).toBe('/home');
+  });
+
+  it('ships every planned landing of the role map', () => {
+    const users = [
+      staff({ roleCodes: ['admin'], permissions: ['clients.reports.read'] }),
+      staff({ roleCodes: ['admin'], permissions: [] }),
+      staff({ roleCodes: ['key_account_manager'] }),
+      staff({ roleCodes: ['team_leader'] }),
+      staff({ roleCodes: ['validation_agent'] }),
+      staff({ roleCodes: ['imt_agent'] }),
+    ];
+
+    for (const user of users) {
+      const planned = plannedLandingFor(user);
+      expect(SHIPPED_LANDINGS.has(planned)).toBe(true);
+      expect(landingPathFor(user)).toBe(planned);
+    }
+  });
+});
+
+describe('navPathsFor', () => {
+  it('gives an admin with reports access every shipped route in fixed order', () => {
+    const admin = staff({ roleCodes: ['admin'], permissions: ['clients.reports.read', 'clients.read'] });
+    expect(navPathsFor(admin)).toEqual(['/home', '/dashboard', '/kam', '/operations']);
+  });
+
+  it('omits the admin dashboard for an admin without the reports permission', () => {
+    const admin = staff({ roleCodes: ['admin'], permissions: ['clients.read'] });
+    expect(navPathsFor(admin)).toEqual(['/home', '/kam', '/operations']);
+  });
+
+  it('never offers /dashboard to a key account manager', () => {
+    const kam = staff({ roleCodes: ['key_account_manager'], permissions: ['clients.read'] });
+    expect(navPathsFor(kam)).toEqual(['/home', '/kam']);
+  });
+
+  it('offers the KAM board and operations to an operations role that can read clients', () => {
+    const leader = staff({ roleCodes: ['team_leader'], permissions: ['clients.read'] });
+    expect(navPathsFor(leader)).toEqual(['/home', '/kam', '/operations']);
+  });
+
+  it('drops /kam for an operations role without clients.read', () => {
+    expect(navPathsFor(staff({ roleCodes: ['validation_agent'], permissions: ['lookups.read'] }))).toEqual([
+      '/home',
+      '/operations',
+    ]);
+  });
+
+  it('gives a role with no dashboard only /home', () => {
+    expect(navPathsFor(staff({ roleCodes: ['auditor'] }))).toEqual(['/home']);
   });
 });

@@ -62,7 +62,7 @@ Routes `/login`, `/login/verify`. API: `POST /api/v1/core/auth/login`, `POST /ap
 | FR-06 | Sign-in screen | Employee code, password, remember-me (no user-type choice — the screen sends `userType: "Internal"`; PRO and Applicant get their own sign-in screens mapped by subdomain); RHF + Zod; server `errors[].field` red-lines the matching input; lockout / inactive / invalid-credentials banners | ✅ |
 | FR-07 | OTP challenge screen | `/login/verify` — challenge from `data.otp.challengeId` (only when the host echoes it; `VITE_DEV_OTP_STEP=true` sends `isDev: 1`), 6-digit input, `otp` field errors, "use a different account". The code is **never** displayed on screen | ✅ |
 | FR-08 | Route guards & role landing | `RequireAuth` / `RequireGuest`, post-login landing per role (table under Wave 2), return to the attempted route | ✅ |
-| FR-09 | Signed-in landing & minimal shell | `/home`: topbar with typographic **OptimaFY** wordmark, language switch, user menu (name, employee code, roles, sign out), and a placeholder stating what lands here in Wave 2. Sidebar belongs to Wave 1 | ✅ |
+| FR-09 | Signed-in landing & minimal shell | `/home`: topbar with typographic **OptimaFY** wordmark, language switch, user menu (name, employee code, roles, sign out), a shortcut card to the role's dashboard and the permission-aware nav from `navPathsFor`. Sidebar belongs to Wave 1 | ✅ |
 
 **Guardrails carried by Wave 0**
 
@@ -104,6 +104,14 @@ There is **no dashboard endpoint** — a dashboard is a recipe of read calls
 ([04 · Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards)). Each tile below is its own
 roadmap item so a tile can be `✅` while its neighbour is still `🚫`.
 
+**Delivered slice (2026-12-17)** — source in `frontend/src`: `modules/dashboard` (admin board + `hooks.ts`),
+`modules/kam/pages/KamDashboardPage`, `modules/operations` (board + `hooks.ts`), `components/{KpiTile,GapTag,queryHelpers}`,
+`services/{coreApi,operationsApi}` (the Wave 2 reads), `app/{guards,landing,router}` (`RequirePermission`, `navPathsFor`,
+the three routes) and the permission-aware topbar navigation in `components/layout/AppShell`. Tests: `dashboard`,
+`kam` and `operations` render suites plus the service tests — `npm run typecheck`, `npm run build` and `npm test` are
+clean (85 tests, 12 files). Every partial or missing source is named (`GapTag` / `B*` hint) and no screen prints a
+sample number: a tile with no endpoint renders `—`.
+
 ### 2.1 Admin dashboard — route `/dashboard` (permission `clients.reports.read`, + `audit.read` for the feed)
 
 Primary source: `GET /api/v1/core/reports/onboarding` → `{draft, submitted, rejected, approved, published,
@@ -111,49 +119,49 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 
 | ID | Dashboard item | Source | State |
 |---|---|---|---|
-| FR-DA-01 | **Total clients** KPI tile | report `total` | ⬜ |
-| FR-DA-02 | **Draft clients** KPI tile | report `draft` | ⬜ |
-| FR-DA-03 | **Awaiting KAM review** KPI tile | report `awaitingReview` | ⬜ |
-| FR-DA-04 | **Rejected clients** KPI tile | report `rejected` | ⬜ |
-| FR-DA-05 | **Approved clients** KPI tile | report `approved` | ⬜ |
-| FR-DA-06 | **Published clients** KPI tile | report `published` | ⬜ |
-| FR-DA-07 | **Live with unpublished changes** KPI tile | report `liveWithUnpublishedChanges` | ⬜ |
-| FR-DA-08 | **Recently updated clients** table | `GET /api/v1/core/clients` (paged, newest first; `B4` for the `onboardingStatus` column filter) | ⬜ |
-| FR-DA-09 | **Pending administrative actions** list | Composed from live counters; the per-client "next action" column is `🚫 B3/B4` → badged sample until the queue endpoint exists | ⬜ 🚫 |
-| FR-DA-10 | **Client onboarding status** breakdown | report `draft / submitted / rejected / approved / published` | ⬜ |
-| FR-DA-11 | **Recent activity** feed | `GET /api/v1/core/audit?page=1&pageSize=10` (`audit.read`) | ⬜ |
-| FR-DA-12 | **Quick actions** (add client, onboard client, invite user) | Buttons gated by `clients.write` / `users.write`; deep-links into Wave 3 / Wave 5 screens | ⬜ |
-| FR-DA-13 | **Configuration coverage** tiles (active packages, priced currencies) | report `activePackages`, `pricedCurrencies` | ⬜ |
+| FR-DA-01 | **Total clients** KPI tile | report `total` | ✅ |
+| FR-DA-02 | **Draft clients** KPI tile | report `draft` | ✅ |
+| FR-DA-03 | **Awaiting KAM review** KPI tile | report `awaitingReview` | ✅ |
+| FR-DA-04 | **Rejected clients** KPI tile | report `rejected` | ✅ |
+| FR-DA-05 | **Approved clients** KPI tile | report `approved` | ✅ |
+| FR-DA-06 | **Published clients** KPI tile | report `published` | ✅ |
+| FR-DA-07 | **Live with unpublished changes** KPI tile | report `liveWithUnpublishedChanges` | ✅ |
+| FR-DA-08 | **Recently updated clients** table | `GET /api/v1/core/clients?sort=updatedAt&direction=desc&pageSize=5`; the `onboardingStatus` column waits on `B4` and the card carries a `B4` gap tag | ✅ |
+| FR-DA-09 | **Pending administrative actions** list | Four counted lines from the live report (`draft`, `awaitingReview`, `rejected`, `liveWithUnpublishedChanges`); the per-client "next action" column is `🚫 B3/B4`, so the card names the gap instead of printing sample rows | ✅ 🚫 |
+| FR-DA-10 | **Client onboarding status** breakdown | report `draft / submitted / rejected / approved / published` with the share of `total` | ✅ |
+| FR-DA-11 | **Recent activity** feed | `GET /api/v1/core/audit?pageSize=8` gated on `audit.read` (never requested without it) | ✅ |
+| FR-DA-12 | **Quick actions** (add client, onboard client, invite user) | Buttons gated by `clients.write` / `users.write`; disabled with a Wave 3 / Wave 5 tooltip until those routes register | ✅ |
+| FR-DA-13 | **Configuration coverage** tiles (active packages, priced currencies) | report `activePackages`, `pricedCurrencies` | ✅ |
 
 ### 2.2 KAM dashboard — route `/kam` (role `key_account_manager`, permission `clients.read`)
 
 | ID | Dashboard item | Source | State |
 |---|---|---|---|
-| FR-DK-01 | **Awaiting my review** KPI tile | `GET /api/v1/core/reports/onboarding` `awaitingReview` (`🚫 B3`: not yet scoped to the signed-in KAM) | ⬜ 🚫 |
-| FR-DK-02 | **Approved — configuration pending** KPI tile | report `approved` minus published; per-KAM scoping `🚫 B3` | ⬜ 🚫 |
-| FR-DK-03 | **Packages incomplete** KPI tile | `GET /api/v1/core/clients` + `GET /api/v1/core/client-packages` composition; server-side count is `🚫 B3` → badged sample for the incomplete slice | ⬜ 🚫 |
-| FR-DK-04 | **Pricing incomplete** KPI tile | `GET /api/v1/core/client-packages` + priced currencies; server-side count `🚫 B3` → badged sample | ⬜ 🚫 |
-| FR-DK-05 | **Ready for publication** KPI tile | Derived from report counters; exact rule lands with `🚫 B3` | ⬜ 🚫 |
-| FR-DK-06 | **Published clients** KPI tile | report `published` | ⬜ |
-| FR-DK-07 | **My review queue** table — client, code, country, submitted date, status, next action | No queue endpoint exists (`🚫 B3`) → **badged sample** until it does; the shared widget is built now so the swap is a source change only | ⬜ 🚫 |
-| FR-DK-08 | **Recently actioned by me** list | `GET /api/v1/core/clients/{id}/audit` per client is the only trail today; cross-client "by me" is `🚫 B3/B4` → badged sample | ⬜ 🚫 |
+| FR-DK-01 | **Awaiting my review** KPI tile | `GET /api/v1/core/reports/onboarding` `awaitingReview`; the whole report is organisation-wide (`🚫 B3`: not yet scoped to the signed-in KAM), the tile says so | ✅ 🚫 |
+| FR-DK-02 | **Approved — configuration pending** KPI tile | report `liveWithUnpublishedChanges`; per-KAM scoping `🚫 B3` | ✅ 🚫 |
+| FR-DK-03 | **Packages incomplete** KPI tile | `GET /api/v1/core/clients` + `GET /api/v1/core/client-packages` composition; server-side count is `🚫 B3`, so the tile renders `—` with the gap named — no sample figure | 🚫 |
+| FR-DK-04 | **Pricing incomplete** KPI tile | `GET /api/v1/core/client-packages` + priced currencies; server-side count `🚫 B3`, tile renders `—` with the gap named | 🚫 |
+| FR-DK-05 | **Ready for publication** KPI tile | Derived from report counters; exact rule lands with `🚫 B3`, tile renders `—` with the gap named | 🚫 |
+| FR-DK-06 | **Published clients** KPI tile | report `published` | ✅ |
+| FR-DK-07 | **My review queue** table — client, code, country, submitted date, status, next action | No queue endpoint exists (`🚫 B3`); the card names the gap instead of rendering sample rows | 🚫 |
+| FR-DK-08 | **Recently actioned by me** list | `GET /api/v1/core/clients/{id}/audit` per client is the only trail today; cross-client "by me" is `🚫 B3/B4`, the card names the gap | 🚫 |
 
 ### 2.3 Operations dashboard — route `/operations` (any staff token; tiles gated per permission)
 
 | ID | Dashboard item | Source | State |
 |---|---|---|---|
-| FR-DO-01 | **Total cases** KPI tile | `GET /api/cases?page=1&pageSize=1` → `totalCount` | ⬜ |
-| FR-DO-02 | **Cases under validation** KPI tile | `GET /api/cases?stage=Pending&pageSize=1` → `totalCount` | ⬜ |
-| FR-DO-03 | **Insufficiency pending** KPI tile | `GET /api/insufficiencies?open=true` → `totals.open` | ⬜ |
-| FR-DO-04 | **Verification in progress** KPI tile | `GET /api/cases?status=…` per live stage/status pair; one aggregate is `🚫 B5` → composed from filtered `totalCount` | ⬜ 🚫 |
-| FR-DO-05 | **Awaiting QA** KPI tile | `GET /api/insufficiencies?status=HandedToQa` (repeatable `status` filter) | ⬜ |
-| FR-DO-06 | **Completed cases** KPI tile | `GET /api/cases?open=false` → `totalCount` | ⬜ |
-| FR-DO-07 | **SLA pressure by band** tile | `GET /api/insufficiencies?open=true` → `totals.byBand` (Green/Amber/Red/Purple/Black) | ⬜ |
-| FR-DO-08 | **My worklist** table | `GET /api/cases?ownerAgentId={sub}&open=true&pageSize=25` | ⬜ |
-| FR-DO-09 | **Unassigned insufficiencies** triage column | `GET /api/insufficiencies?unassigned=true&open=true` (team leader) | ⬜ |
-| FR-DO-10 | **Team caseload board** | `GET /api/core/users?role=validation_agent` → `openCaseload` per row (team leader) | ⬜ |
-| FR-DO-11 | **Applications waiting on the applicant** table | `GET /api/cases?stage=Pending&page=1&pageSize=25` | ⬜ |
-| FR-DO-12 | **Cases summary aggregate** (`/api/cases/summary`) | `🚫 B5` — one call instead of the per-tile filtered counts; blocked until the backend adds it | ⬜ 🚫 |
+| FR-DO-01 | **Total cases** KPI tile | `GET /api/cases?page=1&pageSize=1` → `totalCount`; only for the `CaseDeskRead` roles (`🚫 B14`) | ✅ 🚫 |
+| FR-DO-02 | **Cases under validation** KPI tile | `GET /api/cases?stage=Pending&pageSize=1` → `totalCount` | ✅ |
+| FR-DO-03 | **Insufficiency pending** KPI tile | `GET /api/insufficiencies?open=true` → `totals.open` | ✅ |
+| FR-DO-04 | **Verification in progress** KPI tile | The roadmap's `status` filter is not bound by the list endpoint (`🚫 B6`), so the tile counts the live `InProgress` stage; one aggregate is still `🚫 B5` → composed from the filtered `totalCount` | ✅ 🚫 |
+| FR-DO-05 | **Awaiting QA** KPI tile | `GET /api/insufficiencies?status=HandedToQa` (repeatable `status` filter) | ✅ |
+| FR-DO-06 | **Completed cases** KPI tile | `GET /api/cases?open=false` → `totalCount` | ✅ |
+| FR-DO-07 | **SLA pressure by band** tile | `GET /api/insufficiencies?open=true` → `totals.byBand` (Green/Amber/Red/Purple/Black) | ✅ |
+| FR-DO-08 | **My worklist** table | `GET /api/cases?ownerAgentId={userId}&open=true&pageSize=25` | ✅ |
+| FR-DO-09 | **Unassigned insufficiencies** triage column | `GET /api/insufficiencies?unassigned=true&open=true&pageSize=25` (host allows any staff token; shown on the board) | ✅ |
+| FR-DO-10 | **Team caseload board** | `GET /api/v1/core/users?roleCode=validation_agent&pageSize=50` → `openCaseload` per row, gated on `users.read` | ✅ |
+| FR-DO-11 | **Applications waiting on the applicant** table | `GET /api/cases?stage=Pending&page=1&pageSize=25` (the same read as FR-DO-02) | ✅ |
+| FR-DO-12 | **Cases summary aggregate** (`/api/cases/summary`) | `🚫 B5` — one call instead of the per-tile filtered counts; blocked until the backend adds it, the board header names the gap | 🚫 |
 
 ### 2.4 Landing by role (FR-08 map)
 
@@ -285,6 +293,7 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 | B11 | No "Reporting To" manager field on users | FR-UM-10 |
 | B12 | No backend for issuing authorities, attachment templates, surveys, financial reports, drafts/trash, applicant accounts, Hangfire | FR-CF-10 … FR-CF-12, FR-AD-03, FR-AD-06, FR-UM-11 |
 | B13 | No soft-delete / trash | FR-CL-18 restore view |
+| B14 | `GET /api/cases` requires the `CaseDeskRead` policy (`validation_agent`, `admin`, `key_account_manager`); `team_leader` and `imt_agent` get a 403 | FR-DO-01/02/04/06/08/11 gate the case tiles on the policy's roles (`canReadCaseDesk`) and show the insufficiencies board to the other roles |
 
 ## Conventions and guardrails
 
@@ -323,3 +332,5 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 | 2026-12-17 | Page created. Wave 0 (FR-01 … FR-09) marked ✅ with the first delivered slice; every Wave 2 dashboard tile registered as its own item (FR-DA-01 … FR-DA-13, FR-DK-01 … FR-DK-08, FR-DO-01 … FR-DO-12); waves 3–7 and cross-cutting items registered as ⬜; backend gaps B1–B13 attached |
 | 2026-12-17 | Wave 0 slice delivered and verified: `frontend/` source + 53 tests (typecheck, build, tests clean); live smoke through the gateway confirmed the login contract, `isDev: 1` echo (tokens **and** `data.otp`), `verify-otp` and `otp_already_used` replay. FR-X-03 raised to 53 Wave 0 tests; FR-X-05 notes the Wave 0 bundle size (code splitting with the Wave 1 router). Getting Started and `frontend/README.md` document how to run the SPA on `:5173` |
 | 2026-12-17 | FR-06 amended per product direction: the user-type selector is gone from `/login`; the screen is the internal console only and sends `userType: "Internal"`. PRO / Applicant sign-in will be separate screens mapped by subdomain (54 tests) |
+| 2026-12-17 | Wave 2 delivered: `/dashboard` (FR-DA-01 … FR-DA-13 ✅; FR-DA-09 partial 🚫 B3/B4), `/kam` (FR-DK-01/02/06 ✅ with the B3 scoping gap named, FR-DK-03/04/05/07/08 🚫) and `/operations` (FR-DO-01 … FR-DO-11 ✅; FR-DO-04 partial 🚫 B5/B6, FR-DO-12 🚫 B5). Gaps render `—` or a gap name, never sample rows; quick actions stay disabled until Wave 3 / Wave 5. Added gap B14 (`CaseDeskRead` roles on `GET /api/cases`). Topbar gains the permission-aware navigation from `navPathsFor`, and sign-in now lands on the role's dashboard (85 tests, typecheck and build clean) |
+

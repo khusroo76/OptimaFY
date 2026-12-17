@@ -9,8 +9,8 @@ i18next (English / العربية, RTL). This is the staff console; the roadmap 
 | Wave | Scope | Status |
 | ---- | ----- | ------ |
 | 0 | Login (FR-01…FR-09), auth/session/i18n/theme foundations | shipped |
-| 1 | Shell: navigation rail, route menu, breadcrumbs | not started |
-| 2 | Dashboards (`/dashboard`, `/kam`, `/operations`) | not started |
+| 1 | Shell: navigation rail, route menu, breadcrumbs | not started (the topbar carries the interim nav from `navPathsFor`) |
+| 2 | Dashboards (`/dashboard`, `/kam`, `/operations`) | shipped — admin and operations boards live; KAM slices that need the review queue (B3) render `—` with the gap named |
 
 ## Prerequisites
 
@@ -81,11 +81,14 @@ read it from the network response while wiring the step up. A replayed code answ
 ```
 src/
   app/            App root, router, AuthProvider, route guards, landing map
-  components/     shared UI (wordmark, language switch, field, error state, sample badge, shell)
+  components/     shared UI (wordmark, language switch, field, error state, sample badge, KpiTile,
+                  GapTag, query helpers, shell)
   config/         env reader (build-time only)
   i18n/           i18next bootstrap + en/ar locale JSON (key parity is tested)
-  modules/        auth/ (pages, zod schemas, error mapping), home/ (Wave 0 landing)
-  services/       session store, axios instance + envelope handling, auth API
+  modules/        auth/ (pages, zod schemas, error mapping), home/ (fallback landing),
+                  dashboard/ (admin board + hooks), kam/ (KAM board), operations/ (board + hooks)
+  services/       session store, axios instance + envelope handling, auth API, Wave 2 reads
+                  (coreApi, operationsApi)
   styles/         design tokens (CSS variables) and global CSS
   test/           Vitest setup (jsdom polyfills, storage shim)
   theme/          design tokens (TS) + Ant Design theme
@@ -94,9 +97,11 @@ src/
 
 ## Tests
 
-`npm test` runs 53 tests: session storage/expiry, envelope/error mapping, en/ar key parity,
-zod schemas, role → landing map, and an integration test of the login + OTP flow (including the
-return-to-attempted-route guard).
+`npm test` runs 85 tests: session storage/expiry, envelope/error mapping, en/ar key parity,
+zod schemas, role → landing map + shell navigation, the Wave 2 service reads, an integration test of
+the login + OTP flow (including the return-to-attempted-route guard), and render suites for the
+three dashboards (tile values, permission-gated queries that never fire without the code, and the
+gap copy that replaces sample rows).
 
 Two environment notes for anyone extending the tests:
 

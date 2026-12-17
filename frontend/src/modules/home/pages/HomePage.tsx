@@ -3,13 +3,14 @@ import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/app/AuthProvider';
-import { plannedLandingFor } from '@/app/landing';
+import { landingPathFor } from '@/app/landing';
 
 const MAX_VISIBLE_PERMISSIONS = 12;
 
 /**
- * Wave 0 landing for a signed-in staff member. Shows exactly what the token says about the user
- * and where their dashboard will live; the dashboards themselves are Wave 2.
+ * Home for a signed-in staff member. Shows exactly what the token says about the user and, when the
+ * role map sends them to a dashboard Wave 2 has shipped, a shortcut to it. It stays the fallback
+ * landing for roles without a dashboard.
  */
 export function HomePage() {
   const { session, user, signOut } = useAuth();
@@ -18,7 +19,7 @@ export function HomePage() {
 
   if (!session || !user) return null;
 
-  const planned = plannedLandingFor(user);
+  const landing = landingPathFor(user);
   const visiblePermissions = user.permissions.slice(0, MAX_VISIBLE_PERMISSIONS);
   const hiddenPermissions = user.permissions.length - visiblePermissions.length;
 
@@ -90,14 +91,14 @@ export function HomePage() {
         </div>
       </Card>
 
-      {planned !== '/home' ? (
-        <Card title={t('home.plannedLanding')} extra={<Tag color="blue">{planned}</Tag>}>
-          <Typography.Title level={4} style={{ marginTop: 0 }}>
-            {t('home.waveTwoTitle')}
-          </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            {t('home.waveTwoBody')}
+      {landing !== '/home' ? (
+        <Card title={t('home.dashboardReady')} extra={<Tag color="blue">{landing}</Tag>}>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 'var(--of-space-md)' }}>
+            {t('home.dashboardReadyBody')}
           </Typography.Paragraph>
+          <Button type="primary" onClick={() => navigate(landing)}>
+            {t('home.openDashboard')}
+          </Button>
         </Card>
       ) : null}
     </Space>

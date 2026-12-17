@@ -28,6 +28,13 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 }
 
+// jsdom logs "Not implemented: window.getComputedStyle(elt, pseudoElt)" whenever a pseudo-element
+// argument is passed; rc-table probes one to measure a scrollbar. Drop the second argument so the
+// table's layout code runs quietly.
+const jsdomGetComputedStyle = window.getComputedStyle.bind(window);
+window.getComputedStyle = ((element: Element) =>
+  jsdomGetComputedStyle(element)) as typeof window.getComputedStyle;
+
 // Node 26 exposes an unusable global `localStorage` unless started with --localstorage-file, and that
 // stops Vitest's jsdom environment from installing its own. Give the tests a real in-memory Storage.
 function createMemoryStorage(): Storage {
