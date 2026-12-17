@@ -96,6 +96,15 @@ describe('LoginPage', () => {
     verifyOtp.mockReset();
   });
 
+  it('asks only for employee code and password (no user-type choice)', async () => {
+    renderAt('/login');
+
+    expect(await screen.findByLabelText('Employee code')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByText(/user type/i)).toBeNull();
+  });
+
   it('shows validation copy instead of calling the host on an empty form', async () => {
     const user = userEvent.setup();
     renderAt('/login');

@@ -1,12 +1,15 @@
 import type { TFunction } from 'i18next';
 import { z } from 'zod';
 
-export const userTypes = ['Internal', 'Pro', 'Applicant'] as const;
+/**
+ * This screen is the internal staff console only: `userType` is fixed to `Internal` and sent with
+ * every sign-in. PRO and Applicant get their own sign-in screens mapped by subdomain.
+ */
+export const INTERNAL_USER_TYPE = 'Internal' as const;
 
-/** `LoginRequest`: userType, identifier, password (+ remember-me, which stays client-side). */
+/** `LoginRequest` fields shown here: identifier, password (+ remember-me, which stays client-side). */
 export function loginSchema(t: TFunction) {
   return z.object({
-    userType: z.enum(userTypes),
     identifier: z
       .string()
       .trim()

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Alert, Button, Checkbox, Input, Select } from 'antd';
+import { Alert, Button, Checkbox, Input } from 'antd';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -11,10 +11,15 @@ import { Field } from '@/components/Field';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { env } from '@/config/env';
 import { mapAuthFieldErrors, translateAuthError } from '@/modules/auth/errors';
-import { loginSchema, type LoginFormValues } from '@/modules/auth/schema';
+import { INTERNAL_USER_TYPE, loginSchema, type LoginFormValues } from '@/modules/auth/schema';
 import { toApiError } from '@/services/http';
 
-/** Wave 0, FR-01/FR-04/FR-05/FR-07: internal staff sign-in. */
+/**
+ * Wave 0, FR-01/FR-04/FR-05/FR-07: internal staff sign-in.
+ *
+ * This screen is the internal console only: there is no user-type choice, `userType: 'Internal'` is
+ * sent with every request. PRO and Applicant sign-in get their own screens mapped by subdomain.
+ */
 export function LoginPage() {
   const { t } = useTranslation();
   const { signIn } = useAuth();
@@ -31,7 +36,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema(t)),
-    defaultValues: { userType: 'Internal', identifier: '', password: '', remember: false },
+    defaultValues: { identifier: '', password: '', remember: false },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -39,7 +44,7 @@ export function LoginPage() {
 
     try {
       const { needsOtp } = await signIn(
-        { userType: values.userType, identifier: values.identifier, password: values.password },
+        { userType: INTERNAL_USER_TYPE, identifier: values.identifier, password: values.password },
         values.remember,
       );
 
@@ -48,7 +53,7 @@ export function LoginPage() {
       if (needsOtp) navigate('/login/verify');
     } catch (error) {
       const apiError = toApiError(error);
-      const mapped = mapAuthFieldErrors(t, 'signin', apiError, ['identifier', 'password', 'userType']);
+      const mapped = mapAuthFieldErrors(t, 'signin', apiError, ['identifier', 'password']);
 
       for (const item of mapped) {
         setError(item.field as keyof LoginFormValues, { type: 'server', message: item.message });
@@ -77,26 +82,6 @@ export function LoginPage() {
         {formError ? <ErrorState message={formError} /> : null}
 
         <form onSubmit={(event) => void onSubmit(event)} noValidate>
-          <Field label={t('auth.userType')} htmlFor="userType" hint={t('auth.userTypeHint')}>
-            <Controller
-              control={control}
-              name="userType"
-              render={({ field }) => (
-                <Select
-                  id="userType"
-                  value={field.value}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  options={[
-                    { value: 'Internal', label: t('auth.userTypeInternal') },
-                    { value: 'Pro', label: t('auth.userTypePro'), disabled: true },
-                    { value: 'Applicant', label: t('auth.userTypeApplicant'), disabled: true },
-                  ]}
-                />
-              )}
-            />
-          </Field>
-
           {/* Ant Design inputs expose an imperative handle, not the DOM node, so every field goes
               through <Controller> instead of RHF's ref-based register(). */}
           <Controller

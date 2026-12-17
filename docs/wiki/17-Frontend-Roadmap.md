@@ -59,7 +59,7 @@ Routes `/login`, `/login/verify`. API: `POST /api/v1/core/auth/login`, `POST /ap
 | FR-03 | i18n `en` + `ar` + RTL | i18next + react-i18next, `dir="rtl"` flip, AntD locale swap, persisted language choice, parity test on the key sets | ✅ |
 | FR-04 | HTTP client | Same-origin `/api`, Bearer injection, V1 envelope unwrap (`{success,message,data,errors[]}`), `ApiError{status,code,message,errors[]}`, field-error mapping, single-flight `refresh` on 401 + one retry, sign-out when refresh fails | ✅ |
 | FR-05 | Session store | Access + refresh pair, expiry, user snapshot (`roleCodes`, `permissions`, `employeeCode`, `orgUnitId`); "remember me" → `localStorage`, otherwise `sessionStorage`; rehydrate on boot; tokens never rendered or logged | ✅ |
-| FR-06 | Sign-in screen | User type (Internal active; Pro / Applicant disabled — they answer `501`), identifier, password, remember-me; RHF + Zod; server `errors[].field` red-lines the matching input; lockout / inactive / invalid-credentials banners | ✅ |
+| FR-06 | Sign-in screen | Employee code, password, remember-me (no user-type choice — the screen sends `userType: "Internal"`; PRO and Applicant get their own sign-in screens mapped by subdomain); RHF + Zod; server `errors[].field` red-lines the matching input; lockout / inactive / invalid-credentials banners | ✅ |
 | FR-07 | OTP challenge screen | `/login/verify` — challenge from `data.otp.challengeId` (only when the host echoes it; `VITE_DEV_OTP_STEP=true` sends `isDev: 1`), 6-digit input, `otp` field errors, "use a different account". The code is **never** displayed on screen | ✅ |
 | FR-08 | Route guards & role landing | `RequireAuth` / `RequireGuest`, post-login landing per role (table under Wave 2), return to the attempted route | ✅ |
 | FR-09 | Signed-in landing & minimal shell | `/home`: topbar with typographic **OptimaFY** wordmark, language switch, user menu (name, employee code, roles, sign out), and a placeholder stating what lands here in Wave 2. Sidebar belongs to Wave 1 | ✅ |
@@ -310,7 +310,8 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 ## Out of scope for this SPA
 
 - The applicant portal and the PRO / corporate portal — separate front-ends served under
-  `/api/v1/core/applicant` and the applicant guides (chapters 13 and 14).
+  `/api/v1/core/applicant` and the applicant guides (chapters 13 and 14); they get their own sign-in
+  screens mapped by subdomain, so the staff `/login` carries no user-type selector.
 - The SCE portal — external system.
 - Elsa Studio — until B2 is closed, no browser-reachable designer exists.
 - Dark theme, mobile-first layouts.
@@ -321,3 +322,4 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 |---|---|
 | 2026-12-17 | Page created. Wave 0 (FR-01 … FR-09) marked ✅ with the first delivered slice; every Wave 2 dashboard tile registered as its own item (FR-DA-01 … FR-DA-13, FR-DK-01 … FR-DK-08, FR-DO-01 … FR-DO-12); waves 3–7 and cross-cutting items registered as ⬜; backend gaps B1–B13 attached |
 | 2026-12-17 | Wave 0 slice delivered and verified: `frontend/` source + 53 tests (typecheck, build, tests clean); live smoke through the gateway confirmed the login contract, `isDev: 1` echo (tokens **and** `data.otp`), `verify-otp` and `otp_already_used` replay. FR-X-03 raised to 53 Wave 0 tests; FR-X-05 notes the Wave 0 bundle size (code splitting with the Wave 1 router). Getting Started and `frontend/README.md` document how to run the SPA on `:5173` |
+| 2026-12-17 | FR-06 amended per product direction: the user-type selector is gone from `/login`; the screen is the internal console only and sends `userType: "Internal"`. PRO / Applicant sign-in will be separate screens mapped by subdomain (54 tests) |

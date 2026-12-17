@@ -20,11 +20,6 @@
   "auth": {
     "title": "Sign in",
     "subtitle": "Staff access to the OptimaFY back-office.",
-    "userType": "User type",
-    "userTypeInternal": "Internal staff",
-    "userTypePro": "PRO — not available yet",
-    "userTypeApplicant": "Applicant — not available yet",
-    "userTypeHint": "PRO and Applicant sign-in arrive with their own portals.",
     "identifier": "Employee code",
     "identifierPlaceholder": "EMP-1001",
     "identifierRequired": "Enter your employee code.",
@@ -42,7 +37,7 @@
       "account_locked": "The account is locked after too many failed attempts. Try again later or contact an administrator.",
       "account_inactive": "This account is inactive. Contact an administrator.",
       "validation_failed": "Check the highlighted fields.",
-      "not_implemented": "That user type cannot sign in here yet. Choose Internal staff.",
+      "not_implemented": "That account type cannot sign in on this screen.",
       "dev_otp_not_enabled": "This host does not offer the code step. Turn VITE_DEV_OTP_STEP off.",
       "network_error": "The OptimaFY gateway did not answer. Check that it is running and try again.",
       "unknown": "Sign-in failed. Try again."

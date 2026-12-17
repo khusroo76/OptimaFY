@@ -20,11 +20,6 @@
   "auth": {
     "title": "تسجيل الدخول",
     "subtitle": "دخول الموظفين إلى لوحة OptimaFY.",
-    "userType": "نوع المستخدم",
-    "userTypeInternal": "موظف داخلي",
-    "userTypePro": "محترف — غير متاح بعد",
-    "userTypeApplicant": "متقدّم — غير متاح بعد",
-    "userTypeHint": "دخول المحترفين والمتقدمين يتوفر مع بواباتهم الخاصة.",
     "identifier": "الرقم الوظيفي",
     "identifierPlaceholder": "EMP-1001",
     "identifierRequired": "أدخل الرقم الوظيفي.",
@@ -42,7 +37,7 @@
       "account_locked": "تم قفل الحساب بعد محاولات فاشلة كثيرة. حاول لاحقاً أو تواصل مع المسؤول.",
       "account_inactive": "هذا الحساب غير نشط. تواصل مع المسؤول.",
       "validation_failed": "راجع الحقول المميّزة.",
-      "not_implemented": "هذا النوع من المستخدمين لا يمكنه الدخول هنا بعد. اختر موظف داخلي.",
+      "not_implemented": "هذا النوع من الحسابات لا يمكنه الدخول من هذه الشاشة.",
       "dev_otp_not_enabled": "هذا الخادم لا يوفّر خطوة الرمز. أوقف VITE_DEV_OTP_STEP.",
       "network_error": "لم تستجب بوابة OptimaFY. تأكد من تشغيلها وحاول مرة أخرى.",
       "unknown": "فشل تسجيل الدخول. حاول مرة أخرى."

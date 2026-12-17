@@ -1,13 +1,13 @@
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { loginSchema, otpSchema } from '@/modules/auth/schema';
+import { INTERNAL_USER_TYPE, loginSchema, otpSchema } from '@/modules/auth/schema';
 
 const t = i18n.t as TFunction;
 
 describe('loginSchema', () => {
   it('requires an identifier and a password', () => {
-    const result = loginSchema(t).safeParse({ userType: 'Internal', identifier: '   ', password: '', remember: false });
+    const result = loginSchema(t).safeParse({ identifier: '   ', password: '', remember: false });
 
     expect(result.success).toBe(false);
     const messages = result.success ? [] : result.error.issues.map((issue) => issue.message);
@@ -15,9 +15,8 @@ describe('loginSchema', () => {
     expect(messages).toContain('Enter your password.');
   });
 
-  it('trims the identifier and accepts the internal user type', () => {
+  it('trims the identifier and keeps remember-me', () => {
     const result = loginSchema(t).parse({
-      userType: 'Internal',
       identifier: '  EMP-1001 ',
       password: 'OptimaFY#2026',
       remember: true,
@@ -27,9 +26,10 @@ describe('loginSchema', () => {
     expect(result.remember).toBe(true);
   });
 
-  it('rejects a user type outside the contract', () => {
-    const result = loginSchema(t).safeParse({ userType: 'Vendor', identifier: 'EMP-1001', password: 'x', remember: false });
-    expect(result.success).toBe(false);
+  it('has no user-type field: the screen is internal staff only', () => {
+    const shape = loginSchema(t).shape;
+    expect(Object.keys(shape)).toEqual(['identifier', 'password', 'remember']);
+    expect(INTERNAL_USER_TYPE).toBe('Internal');
   });
 });
 

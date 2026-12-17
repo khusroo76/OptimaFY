@@ -29,6 +29,9 @@ npm run dev        # http://localhost:5173/login
 
 Seeded administrator: employee code `EMP-1001`, password `OptimaFY#2026`.
 
+`/login` is the internal staff console only — it always sends `userType: "Internal"` and has no
+user-type selector. PRO and Applicant sign-in are separate screens mapped by subdomain.
+
 | Script | What it does |
 | ------ | ------------ |
 | `npm run dev` | Vite dev server on `:5173` with the `/api` → gateway proxy |
