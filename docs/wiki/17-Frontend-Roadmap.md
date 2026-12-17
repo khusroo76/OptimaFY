@@ -1,0 +1,309 @@
+# Frontend roadmap — the OptimaFY back-office
+
+> **Name.** The product is **OptimaFY**. The working title `IMS_UI` is retired: it appears nowhere in the
+> folder name, the npm package, the browser title or the UI copy. The app lives in `frontend/` at the
+> repository root, package `optimafy-frontend`, and is served from the gateway origin so `/api` stays
+> same-origin — the backend configures no CORS ([Deployment](11-Deployment)).
+
+> **Why this page exists.** Every tile, tab, wizard step, queue and cross-cutting behaviour of the
+> back-office is a numbered roadmap item (`FR-*`). **Every item of every dashboard is a roadmap row** —
+> a widget is not "part of the dashboard screen", it is an item that is `⬜`, `🟡` or `✅` on its own.
+> A screen is done when its items are done; nothing ships implicitly.
+
+## Status legend
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Built, wired to a live endpoint, covered by a test |
+| 🟡 | Built against live endpoints, with a part backed by a clearly labelled sample (`Sample` chip) |
+| ⬜ | Planned — not yet built |
+| 🚫 | Blocked on a backend gap (`B*`, listed below) |
+| ➖ | Deliberately out of scope for the back-office SPA |
+
+## Status at a glance
+
+| Wave | Theme | Items | Done | State |
+|---|---|---|---|---|
+| 0 | Login (scaffold, tokens, HTTP, session, sign-in, OTP, guards) | FR-01 … FR-09 | 9 / 9 | ✅ delivered |
+| 1 | Application shell (sidebar, topbar, breadcrumbs, shared widgets) | FR-10 … FR-16 | 0 / 7 | ⬜ after Wave 2 kickoff |
+| 2 | Dashboards — admin, KAM, operations (every tile numbered) | FR-DA, FR-DK, FR-DO | 0 / 33 | ⬜ **next** |
+| 3 | Client management & onboarding wizard | FR-CL-01 … FR-CL-18 | 0 / 18 | ⬜ |
+| 4 | Configuration & catalogues | FR-CF-01 … FR-CF-12 | 0 / 12 | ⬜ |
+| 5 | Users, roles, organisation | FR-UM-01 … FR-UM-11 | 0 / 11 | ⬜ |
+| 6 | PSV operations (cases, validation, insuff, QA) | FR-OP-01 … FR-OP-12 | 0 / 12 | ⬜ |
+| 7 | Audit, reports, master data, system | FR-AD-01 … FR-AD-08 | 0 / 8 | ⬜ |
+| X | Cross-cutting (i18n, mock label, states, a11y, tests, security) | FR-X-01 … FR-X-10 | 3 / 10 | 🟡 standing |
+
+## Waves
+
+| Wave | Theme | Exit criterion |
+|---|---|---|
+| 0 | Login | A seeded staff user signs in at `/login`, lands on the signed-in shell, survives a reload via refresh, signs out; tokens never appear in the DOM or console |
+| 1 | Shell | Sidebar + topbar + breadcrumbs render from one `menu.ts`, every entry permission-gated; shared widgets exist for Waves 2–7 |
+| 2 | Dashboards | Admin, KAM and operations dashboards render every tile below with live data where an endpoint exists and a labelled sample where `B*` blocks it |
+| 3 | Clients | List → workspace (8 tabs) → wizard steps 1–5 → submit / approve / reject / publish round trip |
+| 4 | Configuration | Packages, check definitions, pricing, personal data, masters and workflow catalogue are editable |
+| 5 | Users & org | User lifecycle, role permissions, org tree, teams, calendars |
+| 6 | Operations | Case workspace and the validation → insuff → QA loop from the browser |
+| 7 | Audit & admin | Audit explorer, reports, lookups, system health |
+
+## Wave 0 — Login ✅
+
+Routes `/login`, `/login/verify`. API: `POST /api/v1/core/auth/login`, `POST /api/v1/core/auth/verify-otp`,
+`POST /api/v1/core/auth/refresh`, `POST /api/v1/core/auth/logout`, `GET /api/v1/core/auth/password-policy`.
+
+| ID | Item | What it delivers | State |
+|---|---|---|---|
+| FR-01 | Workspace scaffold | `frontend/` — Vite + React 18 + TypeScript (strict), `@/` alias, scripts `dev` / `build` / `typecheck` / `test` / `preview`, dev proxy `/api` → gateway `:5080` | ✅ |
+| FR-02 | Design tokens & Ant Design theme | OptimaFY palette (`#174A7E` primary, `#159D9A` accent, `#F5F7FA` layout), radius, spacing, shadows, Inter; one `ConfigProvider` theme; light theme only | ✅ |
+| FR-03 | i18n `en` + `ar` + RTL | i18next + react-i18next, `dir="rtl"` flip, AntD locale swap, persisted language choice, parity test on the key sets | ✅ |
+| FR-04 | HTTP client | Same-origin `/api`, Bearer injection, V1 envelope unwrap (`{success,message,data,errors[]}`), `ApiError{status,code,message,errors[]}`, field-error mapping, single-flight `refresh` on 401 + one retry, sign-out when refresh fails | ✅ |
+| FR-05 | Session store | Access + refresh pair, expiry, user snapshot (`roleCodes`, `permissions`, `employeeCode`, `orgUnitId`); "remember me" → `localStorage`, otherwise `sessionStorage`; rehydrate on boot; tokens never rendered or logged | ✅ |
+| FR-06 | Sign-in screen | User type (Internal active; Pro / Applicant disabled — they answer `501`), identifier, password, remember-me; RHF + Zod; server `errors[].field` red-lines the matching input; lockout / inactive / invalid-credentials banners | ✅ |
+| FR-07 | OTP challenge screen | `/login/verify` — challenge from `data.otp.challengeId` (only when the host echoes it; `VITE_DEV_OTP_STEP=true` sends `isDev: 1`), 6-digit input, `otp` field errors, "use a different account". The code is **never** displayed on screen | ✅ |
+| FR-08 | Route guards & role landing | `RequireAuth` / `RequireGuest`, post-login landing per role (table under Wave 2), return to the attempted route | ✅ |
+| FR-09 | Signed-in landing & minimal shell | `/home`: topbar with typographic **OptimaFY** wordmark, language switch, user menu (name, employee code, roles, sign out), and a placeholder stating what lands here in Wave 2. Sidebar belongs to Wave 1 | ✅ |
+
+**Guardrails carried by Wave 0**
+
+- Tokens, OTP codes and passwords are never written into the DOM, `console` or the URL.
+- The OTP step is entered only when the host answers with a challenge; on a host without
+  `AllowDevOtpResponse` the password step is a complete sign-in
+  ([04 · Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards)).
+- A failure never blanks the screen: field errors stay on the field, unexpected failures show a retry
+  affordance ([rules that apply to every recipe](14-Implementation-Guide/04-Login-and-Dashboards#rules-that-apply-to-every-recipe)).
+
+## Wave 1 — Application shell
+
+| ID | Item | What it delivers | State |
+|---|---|---|---|
+| FR-10 | Sidebar from `menu.ts` | One menu tree (section → item → route → required permission) drives the sidebar, the breadcrumbs and the route-level 403 page; entries the user cannot read are hidden, never dead links | ⬜ |
+| FR-11 | Topbar | Breadcrumbs, global search entry (client / case / user), notification bell (`🚫 B7` — no "my notifications" endpoint yet, so the bell shows a labelled sample), user menu | ⬜ 🚫 |
+| FR-12 | Permission helpers | `useCan(permission)`, `<Can permission>`, tile/button-level 403 copy ("not available for your role" — never a sign-out) | ⬜ |
+| FR-13 | Shared widgets | `PageHeader`, `DataTable` (paging, sort, empty, loading, error, column visibility), `KpiTile`, `StatusTag`, `EmptyState`, `ErrorState`, `MockBadge` (`Sample` chip) | ⬜ |
+| FR-14 | Session lifecycle | Proactive refresh before `expiresAt`, idle warning, cross-tab sign-out via `storage` event | ⬜ |
+| FR-15 | Error & offline UX | Global error boundary, per-widget failure isolation + retry, offline banner, correlation id shown on 5xx | ⬜ |
+| FR-16 | Accessibility baseline | Focus order, labelled inputs, AA contrast, keyboard-operable dialogs and menus | ⬜ |
+
+## Wave 2 — Dashboards (next)
+
+There is **no dashboard endpoint** — a dashboard is a recipe of read calls
+([04 · Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards)). Each tile below is its own
+roadmap item so a tile can be `✅` while its neighbour is still `🚫`.
+
+### 2.1 Admin dashboard — route `/dashboard` (permission `clients.reports.read`, + `audit.read` for the feed)
+
+Primary source: `GET /api/v1/core/reports/onboarding` → `{draft, submitted, rejected, approved, published,
+total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrencies}`.
+
+| ID | Dashboard item | Source | State |
+|---|---|---|---|
+| FR-DA-01 | **Total clients** KPI tile | report `total` | ⬜ |
+| FR-DA-02 | **Draft clients** KPI tile | report `draft` | ⬜ |
+| FR-DA-03 | **Awaiting KAM review** KPI tile | report `awaitingReview` | ⬜ |
+| FR-DA-04 | **Rejected clients** KPI tile | report `rejected` | ⬜ |
+| FR-DA-05 | **Approved clients** KPI tile | report `approved` | ⬜ |
+| FR-DA-06 | **Published clients** KPI tile | report `published` | ⬜ |
+| FR-DA-07 | **Live with unpublished changes** KPI tile | report `liveWithUnpublishedChanges` | ⬜ |
+| FR-DA-08 | **Recently updated clients** table | `GET /api/v1/core/clients` (paged, newest first; `B4` for the `onboardingStatus` column filter) | ⬜ |
+| FR-DA-09 | **Pending administrative actions** list | Composed from live counters; the per-client "next action" column is `🚫 B3/B4` → badged sample until the queue endpoint exists | ⬜ 🚫 |
+| FR-DA-10 | **Client onboarding status** breakdown | report `draft / submitted / rejected / approved / published` | ⬜ |
+| FR-DA-11 | **Recent activity** feed | `GET /api/v1/core/audit?page=1&pageSize=10` (`audit.read`) | ⬜ |
+| FR-DA-12 | **Quick actions** (add client, onboard client, invite user) | Buttons gated by `clients.write` / `users.write`; deep-links into Wave 3 / Wave 5 screens | ⬜ |
+| FR-DA-13 | **Configuration coverage** tiles (active packages, priced currencies) | report `activePackages`, `pricedCurrencies` | ⬜ |
+
+### 2.2 KAM dashboard — route `/kam` (role `key_account_manager`, permission `clients.read`)
+
+| ID | Dashboard item | Source | State |
+|---|---|---|---|
+| FR-DK-01 | **Awaiting my review** KPI tile | `GET /api/v1/core/reports/onboarding` `awaitingReview` (`🚫 B3`: not yet scoped to the signed-in KAM) | ⬜ 🚫 |
+| FR-DK-02 | **Approved — configuration pending** KPI tile | report `approved` minus published; per-KAM scoping `🚫 B3` | ⬜ 🚫 |
+| FR-DK-03 | **Packages incomplete** KPI tile | `GET /api/v1/core/clients` + `GET /api/v1/core/client-packages` composition; server-side count is `🚫 B3` → badged sample for the incomplete slice | ⬜ 🚫 |
+| FR-DK-04 | **Pricing incomplete** KPI tile | `GET /api/v1/core/client-packages` + priced currencies; server-side count `🚫 B3` → badged sample | ⬜ 🚫 |
+| FR-DK-05 | **Ready for publication** KPI tile | Derived from report counters; exact rule lands with `🚫 B3` | ⬜ 🚫 |
+| FR-DK-06 | **Published clients** KPI tile | report `published` | ⬜ |
+| FR-DK-07 | **My review queue** table — client, code, country, submitted date, status, next action | No queue endpoint exists (`🚫 B3`) → **badged sample** until it does; the shared widget is built now so the swap is a source change only | ⬜ 🚫 |
+| FR-DK-08 | **Recently actioned by me** list | `GET /api/v1/core/clients/{id}/audit` per client is the only trail today; cross-client "by me" is `🚫 B3/B4` → badged sample | ⬜ 🚫 |
+
+### 2.3 Operations dashboard — route `/operations` (any staff token; tiles gated per permission)
+
+| ID | Dashboard item | Source | State |
+|---|---|---|---|
+| FR-DO-01 | **Total cases** KPI tile | `GET /api/cases?page=1&pageSize=1` → `totalCount` | ⬜ |
+| FR-DO-02 | **Cases under validation** KPI tile | `GET /api/cases?stage=Pending&pageSize=1` → `totalCount` | ⬜ |
+| FR-DO-03 | **Insufficiency pending** KPI tile | `GET /api/insufficiencies?open=true` → `totals.open` | ⬜ |
+| FR-DO-04 | **Verification in progress** KPI tile | `GET /api/cases?status=…` per live stage/status pair; one aggregate is `🚫 B5` → composed from filtered `totalCount` | ⬜ 🚫 |
+| FR-DO-05 | **Awaiting QA** KPI tile | `GET /api/insufficiencies?status=HandedToQa` (repeatable `status` filter) | ⬜ |
+| FR-DO-06 | **Completed cases** KPI tile | `GET /api/cases?open=false` → `totalCount` | ⬜ |
+| FR-DO-07 | **SLA pressure by band** tile | `GET /api/insufficiencies?open=true` → `totals.byBand` (Green/Amber/Red/Purple/Black) | ⬜ |
+| FR-DO-08 | **My worklist** table | `GET /api/cases?ownerAgentId={sub}&open=true&pageSize=25` | ⬜ |
+| FR-DO-09 | **Unassigned insufficiencies** triage column | `GET /api/insufficiencies?unassigned=true&open=true` (team leader) | ⬜ |
+| FR-DO-10 | **Team caseload board** | `GET /api/core/users?role=validation_agent` → `openCaseload` per row (team leader) | ⬜ |
+| FR-DO-11 | **Applications waiting on the applicant** table | `GET /api/cases?stage=Pending&page=1&pageSize=25` | ⬜ |
+| FR-DO-12 | **Cases summary aggregate** (`/api/cases/summary`) | `🚫 B5` — one call instead of the per-tile filtered counts; blocked until the backend adds it | ⬜ 🚫 |
+
+### 2.4 Landing by role (FR-08 map)
+
+| Role (`roleCodes`) | Land after sign-in on | First call |
+|---|---|---|
+| `admin` (or `isSuperAdmin`) | `/dashboard` → falls back to `/operations` if `clients.reports.read` is absent | `GET /api/v1/core/reports/onboarding` |
+| `key_account_manager` | `/kam` | `GET /api/v1/core/reports/onboarding` |
+| `team_leader` | `/operations` | `GET /api/core/users?role=validation_agent` |
+| `validation_agent` | `/operations` | `GET /api/cases?ownerAgentId={sub}&open=true` |
+| `imt_agent` | `/operations` | `GET /api/insufficiencies?open=true&sort=dueDate&order=asc` |
+| `finance` | `/home` until Wave 7 (`🚫 B12` financial reports) | — |
+| any other / no role | `/home` | — |
+
+## Wave 3 — Client management
+
+| ID | Item | Route | State |
+|---|---|---|---|
+| FR-CL-01 | All clients list — search, status, country, pagination, row → workspace | `/clients` | ⬜ |
+| FR-CL-02 | `onboardingStatus` filter and `nextAction` column | `/clients` | ⬜ 🚫 B4 |
+| FR-CL-03 | Client workspace shell with 8 tabs and header summary | `/clients/:id` | ⬜ |
+| FR-CL-04 | Overview tab | `/clients/:id` | ⬜ |
+| FR-CL-05 | Basic information tab (edit `clients.write`) | `/clients/:id` | ⬜ |
+| FR-CL-06 | Onboarding / workflow tab (status ladder, submit, review, history, publication) | `/clients/:id` | ⬜ |
+| FR-CL-07 | Packages tab (client packages, active flag, completeness) | `/clients/:id` | ⬜ |
+| FR-CL-08 | Pricing tab (per-currency prices) | `/clients/:id` | ⬜ |
+| FR-CL-09 | Personal-data fields tab | `/clients/:id` | ⬜ |
+| FR-CL-10 | Checks tab (check definitions configured for the client) | `/clients/:id` | ⬜ |
+| FR-CL-11 | Audit / history tab (`GET /api/v1/core/clients/{id}/audit`) | `/clients/:id` | ⬜ |
+| FR-CL-12 | Add Client wizard step 1 — Basic Info | `/clients/new` | ⬜ |
+| FR-CL-13 | Add Client wizard step 2 — Workflow Config | `/clients/new` | ⬜ |
+| FR-CL-14 | Add Client wizard step 3 — Check Config | `/clients/new` | ⬜ |
+| FR-CL-15 | Add Client wizard step 4 — Review | `/clients/new` | ⬜ |
+| FR-CL-16 | Add Client wizard step 5 — Save Draft / Submit | `/clients/new` | ⬜ |
+| FR-CL-17 | KAM actions — approve, reject (reason), publish, reject-publication | `/clients/:id` | ⬜ |
+| FR-CL-18 | Publication snapshot viewer + trash/restore | `/clients/:id` | ⬜ 🚫 B13 |
+
+## Wave 4 — Configuration & catalogues
+
+| ID | Item | Route | State |
+|---|---|---|---|
+| FR-CF-01 | Packages catalogue list/create/edit | `/configuration/packages` | ⬜ |
+| FR-CF-02 | Package → checks editor | `/configuration/packages/:id` | ⬜ |
+| FR-CF-03 | Check definitions catalogue (per family) | `/configuration/checks` | ⬜ |
+| FR-CF-04 | Check parameter editor (JSON + `DefinitionJson` hints) | `/configuration/checks/:id` | ⬜ 🚫 B9 |
+| FR-CF-05 | Pricing catalogue (per client, per currency) | `/configuration/pricing` | ⬜ |
+| FR-CF-06 | Personal-data field catalogue | `/configuration/personal-data` | ⬜ |
+| FR-CF-07 | Client-scoped keywords | `/configuration/keywords` | ⬜ |
+| FR-CF-08 | Countries and currencies masters | `/configuration/masters` | ⬜ |
+| FR-CF-09 | Workflow definitions catalogue + JSON editor | `/configuration/workflows` | ⬜ 🚫 B2 (visual designer) |
+| FR-CF-10 | Issuing authorities / accreditors | `/configuration/authorities` | ⬜ 🚫 B12 |
+| FR-CF-11 | Attachment templates | `/configuration/attachments` | ⬜ 🚫 B12 |
+| FR-CF-12 | Survey templates | `/configuration/surveys` | ⬜ 🚫 B12 |
+
+## Wave 5 — Users, roles & organisation
+
+| ID | Item | Route | State |
+|---|---|---|---|
+| FR-UM-01 | Users list — filters (role, status, office, team), search, paging | `/users` | ⬜ |
+| FR-UM-02 | Create / edit user | `/users/new`, `/users/:id` | ⬜ |
+| FR-UM-03 | Deactivate / reactivate (`users.deactivate`) | `/users/:id` | ⬜ |
+| FR-UM-04 | Reset password / force change | `/users/:id` | ⬜ |
+| FR-UM-05 | Roles catalogue (read) | `/access/roles` | ⬜ |
+| FR-UM-06 | Role → permission editor (`roles.write`) | `/access/roles/:id` | ⬜ |
+| FR-UM-07 | Organisation tree — departments, offices, teams | `/organisation` | ⬜ |
+| FR-UM-08 | Teams and members | `/organisation/teams` | ⬜ |
+| FR-UM-09 | Per-office calendars and holidays | `/organisation/calendars` | ⬜ |
+| FR-UM-10 | "Reporting to" manager field | `/users/:id` | ⬜ 🚫 B11 |
+| FR-UM-11 | Applicant accounts administration | `/applicants` | ⬜ 🚫 B12 |
+
+## Wave 6 — PSV operations
+
+| ID | Item | Route | State |
+|---|---|---|---|
+| FR-OP-01 | Case list with stage/status/owner filters | `/cases` | ⬜ |
+| FR-OP-02 | Case workspace shell + header (`portalStatus` branch) | `/cases/:id` | ⬜ |
+| FR-OP-03 | Check panel (education / employment / certification) | `/cases/:id` | ⬜ |
+| FR-OP-04 | Validation actions (approve check / raise insuff) | `/cases/:id` | ⬜ |
+| FR-OP-05 | Insufficiency loop — raise, follow-up 1/2, resolve, return | `/cases/:id` | ⬜ |
+| FR-OP-06 | Evidence viewer (documents, hashes, links) | `/cases/:id` | ⬜ |
+| FR-OP-07 | SLA rings (`elapsed`/`band` rendered, never recomputed) | `/cases/:id` | ⬜ |
+| FR-OP-08 | QA hand-off and outcome | `/cases/:id` | ⬜ |
+| FR-OP-09 | Case notification history | `/cases/:id` | ⬜ |
+| FR-OP-10 | Assignment & caseload actions (assign, reassign, unassign) | `/cases` | ⬜ |
+| FR-OP-11 | Notification templates list + editor | `/messaging/templates` | ⬜ 🚫 B7 (route not proxied yet) |
+| FR-OP-12 | Queue-only work views (assignment, verification, QA queues) | `/queues/*` | ⬜ 🚫 B6 |
+
+## Wave 7 — Audit, reports, master data, system
+
+| ID | Item | Route | State |
+|---|---|---|---|
+| FR-AD-01 | Audit log explorer (filters, actor, entity, diff viewer) | `/audit` | ⬜ |
+| FR-AD-02 | Onboarding report page (full report + drill-down) | `/reports/onboarding` | ⬜ |
+| FR-AD-03 | Financial reports | `/reports/finance` | ⬜ 🚫 B12 |
+| FR-AD-04 | Lookup / reference-data administration | `/admin/lookups` | ⬜ |
+| FR-AD-05 | Global personal-data & pricing catalogue | `/admin/catalogues` | ⬜ 🚫 B8 |
+| FR-AD-06 | Background-jobs dashboard (Hangfire) | `/admin/jobs` | ⬜ 🚫 B12 |
+| FR-AD-07 | Service health tiles (gateway + host `/health`) | `/admin/system` | ⬜ |
+| FR-AD-08 | My notifications inbox | `/inbox` | ⬜ 🚫 B7 |
+
+## Cross-cutting items
+
+| ID | Item | State |
+|---|---|---|
+| FR-X-01 | **Data modes** — `VITE_DATA_MODE=live\|mixed\|mock`; any sample-backed widget wears a `Sample` chip (`MockBadge`) and names its `B*` gap. A silent fallback is a defect | ✅ |
+| FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (baseline present in `ErrorState`; applied per widget from Wave 2) |
+| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 0 covered; per-screen tests arrive with each wave) |
+| FR-X-04 | Accessibility — labels, focus order, AA contrast, keyboard dialogs | ⬜ |
+| FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | ⬜ |
+| FR-X-06 | Security — no token/OTP/password in DOM, console or URL; `localStorage` only on "remember me"; OTP code never rendered | ✅ |
+| FR-X-07 | i18n parity gate — `en` and `ar` key sets must match (test) | ✅ |
+| FR-X-08 | Polling policy — lists 30–60 s while focused, detail 15–30 s, paused when hidden | ⬜ |
+| FR-X-09 | Layout breakpoints — desktop first (≥1280), collapses to 1024 tablet, no phone layout for back-office | ⬜ |
+| FR-X-10 | Error observability — correlation id surfaced on 5xx with copy-to-clipboard | ⬜ |
+
+## Backend gaps this front-end depends on
+
+| Gap | Missing capability | Effect on the roadmap |
+|---|---|---|
+| B1 | No CORS / static hosting on the gateway | Dev uses the Vite proxy `/api` → `:5080`; production must serve the built SPA from the gateway origin under `/` |
+| B2 | Elsa API and studio not exposed (`Workflows:Enabled=false`, no `/elsa` route) | FR-CF-09 is a catalogue + JSON editor; no visual designer |
+| B3 | No KAM review queue / readiness endpoint | FR-DK-01 … FR-DK-08, FR-DA-09 rely on badged samples for per-KAM and "next action" slices |
+| B4 | Client list lacks `onboardingStatus` filter and `nextAction` | FR-CL-02, FR-DA-08 filter column |
+| B5 | No `/api/cases/summary` aggregate | FR-DO-04, FR-DO-12 compose per-filter counts |
+| B6 | `/api/cases` filter set is limited; no assignment / verification / QA queue routes | FR-OP-12 |
+| B7 | `/api/notification-templates` not routed; no "my notifications" endpoint | FR-OP-11, FR-AD-08, FR-11 bell |
+| B8 | No global personal-data / pricing catalogue endpoint | FR-AD-05 |
+| B9 | `DefinitionJson` is opaque — no form-schema contract | FR-CF-04 is a JSON editor with guidance, not generated forms |
+| B10 | Role slugs `super_admin`, `verification_agent`, `qa_user`, `reporting_user` do not exist | UI gates on permissions and the existing slugs (`admin`, `key_account_manager`, `validation_agent`, `imt_agent`, `team_leader`, `finance`, `pro`, `applicant`, `integration`, `internal`) — never on a missing slug |
+| B11 | No "Reporting To" manager field on users | FR-UM-10 |
+| B12 | No backend for issuing authorities, attachment templates, surveys, financial reports, drafts/trash, applicant accounts, Hangfire | FR-CF-10 … FR-CF-12, FR-AD-03, FR-AD-06, FR-UM-11 |
+| B13 | No soft-delete / trash | FR-CL-18 restore view |
+
+## Conventions and guardrails
+
+1. **One menu tree.** `menu.ts` is the only place a route, its label and its required permission are
+   declared; sidebar, breadcrumbs and 403s read it.
+2. **Envelope rules.** `/api/v1/core/**` answers `{success,message,data}` / `{success,message,errors[]}`
+   and the client unwraps it; engine lists answer bare pages (`items`, `page`, `pageSize`, `totalCount`,
+   `totalPages`, `hasNext`). One helper per shape, no ad-hoc parsing in components.
+3. **Tokens are storage, not UI.** Nothing renders or logs them. Sign-out calls
+   `POST /api/v1/core/auth/logout` with the refresh token and clears storage even if the call fails.
+4. **Labels, not codes.** Enum values from the wire (`PendingActionRequired`, `FollowUp2Issued`, …) are
+   shown through i18n label maps; raw enum text never reaches a heading.
+5. **Clock arithmetic is the server's.** `elapsed`, `band`, `dueAt`, `remainingDays` are rendered, never
+   recomputed ([rule 6](14-Implementation-Guide/04-Login-and-Dashboards#rules-that-apply-to-every-recipe)).
+6. **No silent mock.** Sample data is badged and traceable to a `B*` gap.
+
+## Definition of done (per item)
+
+The route is registered and guarded; it calls a live endpoint — or shows a badged sample naming its
+`B*` gap; `en` and `ar` strings exist; loading / empty / error / 403 states exist; the permission gate is
+declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with the wave's changelog row.
+
+## Out of scope for this SPA
+
+- The applicant portal and the PRO / corporate portal — separate front-ends served under
+  `/api/v1/core/applicant` and the applicant guides (chapters 13 and 14).
+- The SCE portal — external system.
+- Elsa Studio — until B2 is closed, no browser-reachable designer exists.
+- Dark theme, mobile-first layouts.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-17 | Page created. Wave 0 (FR-01 … FR-09) marked ✅ with the first delivered slice; every Wave 2 dashboard tile registered as its own item (FR-DA-01 … FR-DA-13, FR-DK-01 … FR-DK-08, FR-DO-01 … FR-DO-12); waves 3–7 and cross-cutting items registered as ⬜; backend gaps B1–B13 attached |

@@ -51,7 +51,8 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | `OptimaCacheDB` | **Target state only** — the separate client-serving database `OptimaQB` writes and OptimaPI reads (R13) |
 | Analysis layer, distributed cache, Reporting Engine, Package Engine, CXO dashboards | **Target state only** — sequenced as R9–R13 in [Target architecture and gap analysis](12-Target-Architecture-and-Gap-Analysis#d-implementation-roadmap) |
 | Not drawn at all | `OptimaFY.SpokeEngine` (education, employment and certification checks) and `OptimaFY.OptimumCore` (agent roster, token issuance, assignment lookup) |
-| SCE Portal, IMS_UI | Front-ends that live outside this repository |
+| SCE Portal | External front-end, outside this repository |
+| OptimaFY back-office SPA | `frontend/` in this repository — the React staff console, planned and tracked item by item in the [Frontend roadmap](17-Frontend-Roadmap) |
 
 ## Pages
 
@@ -74,6 +75,7 @@ with [stage 2](12-Target-Architecture-and-Gap-Analysis#stage-2-in-detail) opened
 | ↳ [01 User Management](14-Implementation-Guide/01-User-Management) · [02 Client Module](14-Implementation-Guide/02-Client-Module) · [03 Check Creation](14-Implementation-Guide/03-Check-Creation) · [04 Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards) · [05 Validation](14-Implementation-Guide/05-Validation) · [06 Insufficiency & Evidence](14-Implementation-Guide/06-Insufficiency-and-Evidence) · [07 Timers & SLA](14-Implementation-Guide/07-Timers-and-SLA) · [08 Templates & Messages](14-Implementation-Guide/08-Templates-and-Messages) · [09 Client Management](14-Implementation-Guide/09-Client-Management-Frontend) · [10 Packages & Check Intake](14-Implementation-Guide/10-Packages-and-Check-Intake) · [11 Client Onboarding](14-Implementation-Guide/11-Client-Onboarding) · [12 Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) · [13 Applicant Case Creation](14-Implementation-Guide/13-Applicant-Case-Creation) · [14 Applicant Website](14-Implementation-Guide/14-Applicant-Website) | The fourteen chapters of that manual, in business-flow order |
 | [Packages and check intake](15-Packages-and-Check-Intake) | Why a case now runs 1..N checks: the check code as identity, families as open metadata, client packages, client-scoped keywords, the intake flow and the P0→P8 plan with what is already built |
 | [Client onboarding (Stage 1)](16-Client-Onboarding) | The draft → submitted → approved/rejected → published ladder, what blocks a release, the immutable publication snapshot, per-currency prices, personal-data fields, the client audit trail and the country/currency masters |
+| [Frontend roadmap](17-Frontend-Roadmap) | The **OptimaFY** back-office SPA: waves 0–7, every screen, dashboard tile and cross-cutting behaviour as a numbered `FR-*` item, and the backend gaps (B1–B13) it depends on |
 
 ## Status at a glance
 

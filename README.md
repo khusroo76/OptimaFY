@@ -44,6 +44,7 @@ The wiki (`docs/wiki` in this repository) is the source of truth for the design:
 | [Target architecture and gap analysis](docs/wiki/12-Target-Architecture-and-Gap-Analysis.md) | Approved target architecture, compliance against the eight decisions, debt register, phased roadmap |
 | [OptimumCore](docs/wiki/13-OptimumCore.md) | Roles and permissions as data, the five-level hierarchy, caseload, audit trail, migrations |
 | [Implementation guide](docs/wiki/14-Implementation-Guide.md) | Front-end (React) guide: auth, conventions, errors, typed client, then one page per engine with request/response strings |
+| [Frontend roadmap](docs/wiki/17-Frontend-Roadmap.md) | OptimaFY back-office SPA (`frontend/`): waves, numbered `FR-*` items per screen and dashboard tile, backend gaps |
 
 ## Repository layout
 
