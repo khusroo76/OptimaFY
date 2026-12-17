@@ -57,6 +57,13 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
     /// <summary>The external PRO register: a partner officer, never a member of staff.</summary>
     public DbSet<Pro> Pros => Set<Pro>();
 
+    /// <summary>Corporates (the PRO / business-partner portal), their wallet ledger and the demo requests.</summary>
+    public DbSet<Corporate> Corporates => Set<Corporate>();
+
+    public DbSet<CorporateWalletEntry> CorporateWalletEntries => Set<CorporateWalletEntry>();
+
+    public DbSet<CorporateDemoRequest> CorporateDemoRequests => Set<CorporateDemoRequest>();
+
     /// <summary>One row per sign-in: the refresh token (hashed) and its revocation stamp.</summary>
     public DbSet<CoreUserSession> UserSessions => Set<CoreUserSession>();
 
@@ -188,6 +195,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureCredentials(modelBuilder);
         ConfigureOtpChallenges(modelBuilder);
         ConfigurePros(modelBuilder);
+        ConfigureCorporates(modelBuilder);
         ConfigureSessions(modelBuilder);
         ConfigureClients(modelBuilder);
         ConfigureDefinitions(modelBuilder);
@@ -238,6 +246,84 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.HasIndex(pro => pro.ProCode).IsUnique();
             entity.HasIndex(pro => pro.Email).IsUnique();
             entity.HasIndex(pro => pro.IsActive);
+
+            // Q20: a corporate's users are PRO rows that belong to a corporate; a standalone PRO has none.
+            entity.HasOne<Corporate>()
+                .WithMany()
+                .HasForeignKey(pro => pro.CorporateId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(pro => pro.CorporateId);
+        });
+    }
+
+    /// <summary>
+    /// Corporates, their wallet ledger and the demo requests (roadmap item 19). The email is unique because it
+    /// is the credential identifier of a corporate's user, and the corporate code is unique because it is the
+    /// display identifier the screens search on.
+    /// </summary>
+    private static void ConfigureCorporates(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Corporate>(entity =>
+        {
+            entity.ToTable("Corporates");
+            entity.HasKey(corporate => corporate.Id);
+            entity.Property(corporate => corporate.CorporateCode).HasMaxLength(20).IsRequired();
+            entity.Property(corporate => corporate.CorporateName).HasMaxLength(255).IsRequired();
+            entity.Property(corporate => corporate.CorporateRegistrationId).HasMaxLength(100);
+            entity.Property(corporate => corporate.CorporateType).HasMaxLength(50);
+            entity.Property(corporate => corporate.Sponsor).HasMaxLength(255);
+            entity.Property(corporate => corporate.LogoUrl).HasMaxLength(500);
+            entity.Property(corporate => corporate.ContactName).HasMaxLength(255).IsRequired();
+            entity.Property(corporate => corporate.Email).HasMaxLength(320).IsRequired();
+            entity.Property(corporate => corporate.PhoneNumber).HasMaxLength(32);
+            entity.Property(corporate => corporate.ContactType).HasMaxLength(50);
+            entity.Property(corporate => corporate.Address).HasMaxLength(500);
+            entity.Property(corporate => corporate.PaymentMethod).HasConversion<string>().HasMaxLength(30);
+            entity.Property(corporate => corporate.ReviewStatus).HasConversion<string>().HasMaxLength(20);
+            entity.Property(corporate => corporate.Remarks).HasMaxLength(1000);
+            entity.Property(corporate => corporate.RowVersion).IsRowVersion();
+            entity.Ignore(corporate => corporate.IsActive);
+
+            entity.HasIndex(corporate => corporate.CorporateCode).IsUnique();
+            entity.HasIndex(corporate => corporate.Email).IsUnique();
+            entity.HasIndex(corporate => corporate.ReviewStatus);
+            entity.HasIndex(corporate => corporate.PaymentMethod);
+        });
+
+        modelBuilder.Entity<CorporateWalletEntry>(entity =>
+        {
+            entity.ToTable("CorporateWalletEntries");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.EntryType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(entry => entry.SignedAmount).HasColumnType("decimal(18,2)");
+            entity.Property(entry => entry.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(entry => entry.Reference).HasMaxLength(100);
+            entity.Property(entry => entry.Note).HasMaxLength(500);
+            entity.Property(entry => entry.RowVersion).IsRowVersion();
+
+            entity.HasOne<Corporate>()
+                .WithMany()
+                .HasForeignKey(entry => entry.CorporateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(entry => new { entry.CorporateId, entry.OccurredAt });
+        });
+
+        modelBuilder.Entity<CorporateDemoRequest>(entity =>
+        {
+            entity.ToTable("CorporateDemoRequests");
+            entity.HasKey(request => request.Id);
+            entity.Property(request => request.FullName).HasMaxLength(255).IsRequired();
+            entity.Property(request => request.Email).HasMaxLength(320).IsRequired();
+            entity.Property(request => request.PhoneNumber).HasMaxLength(32);
+            entity.Property(request => request.CorporateName).HasMaxLength(255);
+            entity.Property(request => request.Message).HasMaxLength(1000);
+            entity.Property(request => request.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(request => request.Notes).HasMaxLength(1000);
+
+            entity.HasIndex(request => request.Status);
+            entity.HasIndex(request => request.CreatedAt);
         });
     }
 

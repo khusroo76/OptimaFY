@@ -260,6 +260,25 @@ public static class ErrorCodes
     public const string IdentityDocumentTypeNotAllowed = "identity_document_type_not_allowed";
     public const string IdentityDocumentNotFound = "identity_document_not_found";
 
+    // Corporates: the PRO / business-partner portal and the IMS corporate surface
+    /// <summary>The email already belongs to a staff member, another PRO or another corporate's user.</summary>
+    public const string DuplicateCorporateEmail = "duplicate_corporate_email";
+    public const string CorporateNotFound = "corporate_not_found";
+    public const string CorporateMemberNotFound = "corporate_member_not_found";
+
+    /// <summary>The corporate is pending review, suspended or rejected, so the portal refuses the action.</summary>
+    public const string CorporateNotActive = "corporate_not_active";
+
+    /// <summary>The review status or payment method is not one of the values the corporate review accepts.</summary>
+    public const string CorporateReviewInvalid = "corporate_review_invalid";
+
+    /// <summary>A wallet draw-down would take the balance below zero.</summary>
+    public const string CorporateWalletInsufficient = "corporate_wallet_insufficient";
+
+    /// <summary>A wallet movement is recorded in a different currency than the corporate's wallet.</summary>
+    public const string CorporateWalletCurrencyMismatch = "corporate_wallet_currency_mismatch";
+    public const string CorporateDemoRequestNotFound = "corporate_demo_request_not_found";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -281,10 +300,11 @@ public static class ErrorCodes
             or OrgUnitNotSeat or TeamMembershipRequired or TeamRoleInvalid or TeamReportsToInvalid
             or TeamNotInAgentUnit or PasswordPolicy or PasswordMismatch
             or CurrentPasswordInvalid or InvalidRole
-            or MrzUnreadable or MrzInvalid or IdentityDocumentTypeNotAllowed => 400,
+            or MrzUnreadable or MrzInvalid or IdentityDocumentTypeNotAllowed
+            or CorporateReviewInvalid => 400,
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
-            or DevOtpNotEnabled or ApplicantInactive => 403,
+            or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound
@@ -293,7 +313,8 @@ public static class ErrorCodes
             or PackageDefinitionNotFound or CheckKeywordNotFound
             or ClientPackageNotFound or ClientCheckNotFound
             or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
-            or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound => 404,
+            or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound
+            or CorporateNotFound or CorporateMemberNotFound or CorporateDemoRequestNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -317,6 +338,7 @@ public static class ErrorCodes
             or CheckKeywordExists
             or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
             or DuplicateProCode
+            or DuplicateCorporateEmail or CorporateWalletInsufficient or CorporateWalletCurrencyMismatch
             or DuplicateApplicant or CaseInProgress => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,

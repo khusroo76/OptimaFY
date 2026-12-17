@@ -111,6 +111,9 @@ public static class SecurityExtensions
             .AddPolicy(Policies.Administrator, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.Admin))
+            .AddPolicy(Policies.Corporate, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireRole(Roles.Pro, Roles.Admin))
             .AddPermissionPolicies();
 
         return services;

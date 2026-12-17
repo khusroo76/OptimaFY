@@ -232,6 +232,16 @@ public static class ErrorCatalog
         new(ErrorCodes.MrzOcrUnavailable, "MRZ OCR unavailable", "The payload is an image and this host has no OCR engine configured to read it."),
         new(ErrorCodes.IdentityDocumentTypeNotAllowed, "Identity document type not allowed", "The type is not in the identity-document-types reference-data set."),
         new(ErrorCodes.IdentityDocumentNotFound, "Identity document not found", "The applicant has no uploaded document with that id."),
+
+        // Corporates: the PRO / business-partner portal and the IMS corporate surface
+        new(ErrorCodes.DuplicateCorporateEmail, "Duplicate corporate email", "The email already belongs to a staff member, a PRO or another corporate's user."),
+        new(ErrorCodes.CorporateNotFound, "Corporate not found", "No corporate exists with that id."),
+        new(ErrorCodes.CorporateMemberNotFound, "Corporate member not found", "No user in this corporate has that id."),
+        new(ErrorCodes.CorporateNotActive, "Corporate not active", "The corporate is pending, suspended or rejected, so the portal refuses the action."),
+        new(ErrorCodes.CorporateReviewInvalid, "Corporate review invalid", "The review status or payment method is not one of the accepted values."),
+        new(ErrorCodes.CorporateWalletInsufficient, "Corporate wallet insufficient", "A draw-down would take the wallet balance below zero."),
+        new(ErrorCodes.CorporateWalletCurrencyMismatch, "Corporate wallet currency mismatch", "The movement is in a different currency than the corporate's wallet."),
+        new(ErrorCodes.CorporateDemoRequestNotFound, "Corporate demo request not found", "No demo request exists with that id."),
     ];
 
     private static readonly Dictionary<string, ErrorCodeInfo> ByCode =

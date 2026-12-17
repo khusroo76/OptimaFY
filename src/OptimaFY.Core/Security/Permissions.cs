@@ -37,6 +37,19 @@ public static class Permissions
     /// <summary>Registers a PRO and activates or deactivates one.</summary>
     public const string ProsWrite = "pros.write";
 
+    // Corporates: the PRO / business-partner organisations that submit cases on behalf of applicants
+    /// <summary>Reads corporates, their members, their wallets and the demo-request list.</summary>
+    public const string CorporatesRead = "corporates.read";
+
+    /// <summary>Registers, edits and deactivates a corporate and manages its member users.</summary>
+    public const string CorporatesWrite = "corporates.write";
+
+    /// <summary>Decides a corporate's review: status, payment method and remarks.</summary>
+    public const string CorporatesReview = "corporates.review";
+
+    /// <summary>Records a manual wallet top-up for a corporate.</summary>
+    public const string CorporatesWallet = "corporates.wallet";
+
     // Client master (OptimumCore, `docs/wiki/13-OptimumCore.md` §C)
     public const string ClientsRead = "clients.read";
     public const string ClientsWrite = "clients.write";
@@ -104,6 +117,7 @@ public static class Permissions
     [
         UsersRead, UsersWrite, UsersDeactivate, RolesRead, RolesWrite, OrgRead, OrgWrite, AuditRead,
         OrgCalendarWrite, TeamsRead, TeamsWrite, ProsRead, ProsWrite,
+        CorporatesRead, CorporatesWrite, CorporatesReview, CorporatesWallet,
         ClientsRead, ClientsWrite, ClientsDeactivate, ClientsKam, ClientsCaseflow, ClientsTat,
         WorkflowsRead, WorkflowsWrite, ChecksRead, ChecksWrite,
         ClientsOnboardingSubmit, ClientsReview, ClientsPublish,

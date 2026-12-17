@@ -24,6 +24,16 @@ public sealed class Pro
 
     public bool IsActive { get; private set; } = true;
 
+    /// <summary>
+    /// The corporate this user belongs to, or null for a standalone PRO. A corporate's users sign in with
+    /// their email (<see cref="Email"/>), not with <see cref="ProCode"/>, and the corporate's review status
+    /// gates what they may do (Q20).
+    /// </summary>
+    public Guid? CorporateId { get; private set; }
+
+    /// <summary>True for the user who registered the corporate; the profile edits and invitations hang off it.</summary>
+    public bool IsPrimaryOwner { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     /// <summary>Staff sub that registered the PRO: the register is maintained from the inside.</summary>
@@ -92,6 +102,24 @@ public sealed class Pro
 
     public void Deactivate(DateTimeOffset at)
     {
+        IsActive = false;
+        DeactivatedAt = at;
+        UpdatedAt = at;
+    }
+
+    /// <summary>Places the PRO inside a corporate. Called once at registration or when the corporate invites a user.</summary>
+    public void JoinCorporate(Guid corporateId, bool primaryOwner, DateTimeOffset at)
+    {
+        CorporateId = corporateId;
+        IsPrimaryOwner = primaryOwner;
+        UpdatedAt = at;
+    }
+
+    /// <summary>Removes the PRO from its corporate; the row stays for the audit trail and the person keeps no access.</summary>
+    public void DetachFromCorporate(DateTimeOffset at)
+    {
+        CorporateId = null;
+        IsPrimaryOwner = false;
         IsActive = false;
         DeactivatedAt = at;
         UpdatedAt = at;

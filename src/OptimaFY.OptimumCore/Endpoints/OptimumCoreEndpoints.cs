@@ -34,6 +34,8 @@ public static class OptimumCoreEndpoints
         endpoints.MapV1ReferenceDataEndpoints();
         endpoints.MapV1DefinitionEndpoints();
         endpoints.MapV1ApplicantEndpoints();
+        endpoints.MapV1CorporateEndpoints();
+        endpoints.MapV1CorporateAdminEndpoints();
 
         return endpoints;
     }

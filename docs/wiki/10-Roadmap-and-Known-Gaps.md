@@ -412,6 +412,18 @@ and **CorpPro Users List** (the corporate's own users with add / edit / delete /
 **Not in scope:** collecting card payments (the solution has no payment gateway — Q22), invoice
 documents, and a KAM-assignment workflow.
 
+**Built so far (slice 1, migration `AddCorporates`):** `Corporates`, `CorporateWalletEntries`,
+`CorporateDemoRequests`; `Pro.CorporateId` / `IsPrimaryOwner` (Q20); the `finance` role and the
+`corporates.read`, `corporates.write`, `corporates.review`, `corporates.wallet` permissions (Q21); public
+registration, the two-step sign-in and the refresh on the shared route (`/api/v1/core/corporate`); the
+profile and wallet reads; and the IMS surface (List Corporate with its summary counters and filters, the
+profile edit, the review, the corporate's users with invitation, the wallet ledger and top-up, the
+demo requests) — see
+[Corporate & PRO Portal](14-Implementation-Guide/15-Corporate-and-PRO-Portal).
+**Still open:** the B2B case submission and the three payment methods' draw-down, corporate password
+change/reset, the client gate on the item-18 switches (Q24), logo upload, and the *Filter by Services*
+filters.
+
 **Done when:** a corporate can register, be approved, sign in, top up, submit a B2B case under one of
 the three payment methods, and an IMS user can see the corporate, its users, its wallet and the demo
 requests — each covered by tests.

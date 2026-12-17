@@ -97,6 +97,14 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.Applicant
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantPasswords>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.ApplicantAuthentication>();
 
+// Corporates (roadmap item 19): the PRO / business-partner portal and the IMS corporate surface.
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCredentials>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateNotifications>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateRegistration>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAuthentication>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateDirectory>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
+
 // Applicant case creation: package discovery, per-check documents with OCR, drafts, payment, submission,
 // case view, activity log and the draft reminder sweep.
 builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Applicants.OcrOptions>()

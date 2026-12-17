@@ -123,6 +123,16 @@ public static class UserAuditActions
     public const string ApplicantProfileUpdated = "applicant.profile-updated";
     public const string ApplicantPasswordChanged = "applicant.password-changed";
     public const string ApplicantDocumentUploaded = "applicant.document-uploaded";
+
+    // Corporates: the PRO / business-partner portal and the IMS corporate surface (roadmap item 19)
+    public const string CorporateRegistered = "corporate.registered";
+    public const string CorporateUpdated = "corporate.updated";
+    public const string CorporateReviewed = "corporate.reviewed";
+    public const string CorporateWalletToppedUp = "corporate.wallet-topped-up";
+    public const string CorporateMemberAdded = "corporate.member-added";
+    public const string CorporateMemberUpdated = "corporate.member-updated";
+    public const string CorporateMemberRemoved = "corporate.member-removed";
+    public const string CorporateMemberInvited = "corporate.member-invited";
 }
 
 /// <summary>Entity type discriminator used by the audit queries.</summary>
@@ -137,4 +147,5 @@ public static class AuditEntityTypes
     public const string CheckDefinition = "check-definition";
     public const string CheckPackage = "check-package";
     public const string Applicant = "applicant";
+    public const string Corporate = "corporate";
 }

@@ -302,8 +302,14 @@ public sealed class PasswordSignIn
             return await RefreshApplicantAsync(rotated, cancellationToken);
         }
 
-        // A guard rather than a flow: no PRO sign-in exists, so no session row of that type can be minted yet,
-        // and answering "not built" is truer than inventing a PRO refresh contract.
+        // The corporate portal also refreshes here: its users sign in through their own two-step flow, but the
+        // session row they were given is rotated on the shared route.
+        if (rotated.UserType == UserType.Pro)
+        {
+            return await RefreshCorporateAsync(rotated, cancellationToken);
+        }
+
+        // A guard rather than a flow: no standalone PRO sign-in exists, so no other session type can be minted.
         if (rotated.UserType != UserType.Internal)
         {
             return Result<SignInResult>.Fail(ErrorCodes.NotImplemented,
@@ -320,6 +326,55 @@ public sealed class PasswordSignIn
         }
 
         return Result<SignInResult>.Ok(await ComposeAsync(agent, rotated.Grant, cancellationToken));
+    }
+
+    /// <summary>
+    /// Rebuilds the claims for a rotated corporate session: the PRO row is the record of truth for the name,
+    /// the role is always <c>pro</c>, and a corporate that has been suspended or rejected in the meantime
+    /// cannot refresh its way back in.
+    /// </summary>
+    private async Task<Result<SignInResult>> RefreshCorporateAsync(
+        RefreshedSession rotated,
+        CancellationToken cancellationToken)
+    {
+        var user = await _db.Pros
+            .FirstOrDefaultAsync(item => item.Id == rotated.SubjectId, cancellationToken);
+
+        var corporate = user?.CorporateId is { } corporateId
+            ? await _db.Corporates.FirstOrDefaultAsync(item => item.Id == corporateId, cancellationToken)
+            : null;
+
+        if (user is null || !user.IsActive || corporate is null
+            || corporate.ReviewStatus is CorporateReviewStatus.Suspended or CorporateReviewStatus.Rejected)
+        {
+            return Result<SignInResult>.Fail(ErrorCodes.AccountInactive,
+                "This account is deactivated. Contact your corporate administrator.");
+        }
+
+        var token = _tokens.Issue(
+            UserType.Pro,
+            user.Id,
+            user.FullName,
+            [Roles.Pro],
+            [],
+            CaseActor.Pro);
+
+        return Result<SignInResult>.Ok(new SignInResult(
+            token.AccessToken,
+            token.TokenType,
+            token.ExpiresAt,
+            new SignInUser(
+                user.Id,
+                nameof(UserType.Pro),
+                IsSuperAdmin: false,
+                EmployeeCode: null,
+                user.FullName,
+                [Roles.Pro],
+                [],
+                OrgUnitId: null),
+            rotated.Grant.SessionId,
+            rotated.Grant.RefreshToken,
+            rotated.Grant.RefreshExpiresAt));
     }
 
     /// <summary>

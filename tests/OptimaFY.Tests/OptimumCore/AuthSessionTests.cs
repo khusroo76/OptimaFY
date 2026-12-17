@@ -333,11 +333,11 @@ public sealed class AuthSessionTests
     }
 
     [Fact]
-    public async Task A_refresh_for_a_user_type_without_a_sign_in_answers_not_implemented()
+    public async Task A_refresh_for_a_pro_session_with_no_pro_row_answers_account_inactive()
     {
         await using var harness = await OptimumCoreHarness.CreateAsync();
 
-        // A PRO session cannot be opened by the public API yet, so the guard is exercised directly.
+        // A corporate user is a PRO row, so a Pro session whose row does not exist cannot refresh.
         // StartAsync leaves the commit to its caller, so the test commits the row the way a sign-in does.
         var grant = await harness.WriteAsync(async services =>
         {
@@ -351,8 +351,7 @@ public sealed class AuthSessionTests
 
         var refresh = await RefreshAsync(harness, grant.RefreshToken);
 
-        Assert.Equal(ErrorCodes.NotImplemented, refresh.Error!.Code);
-        Assert.Equal(501, ErrorCodes.ToStatusCode(refresh.Error.Code));
+        Assert.Equal(ErrorCodes.AccountInactive, refresh.Error!.Code);
     }
 
     [Fact]

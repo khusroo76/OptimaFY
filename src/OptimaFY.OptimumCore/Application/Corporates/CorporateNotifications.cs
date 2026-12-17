@@ -1,0 +1,66 @@
+using System.Globalization;
+using OptimaFY.Core.Messaging;
+using OptimaFY.Core.Time;
+using OptimaFY.OptimumCore.Domain;
+using OptimaFY.OptimumCore.Persistence;
+
+namespace OptimaFY.OptimumCore.Application.Corporates;
+
+/// <summary>
+/// The corporate portal's emails, each a command on the notification outbox rather than a direct send: the
+/// notification engine owns wording, retries and delivery. Nothing here commits - the caller's
+/// <c>SaveChanges</c> writes the outbox row in the same transaction as the change it announces.
+/// </summary>
+public sealed class CorporateNotifications
+{
+    /// <summary>The platform's one-time-code template; the corporate's contact name fills its greeting slot.</summary>
+    public const string OtpTemplate = "auth.otp";
+
+    /// <summary>The email channel byte, matching <c>NotificationChannel.Email</c> in the notification engine.</summary>
+    private const byte EmailChannel = 1;
+
+    private readonly OptimumCoreDbContext _db;
+    private readonly ISystemClock _clock;
+
+    public CorporateNotifications(OptimumCoreDbContext db, ISystemClock clock)
+    {
+        _db = db;
+        _clock = clock;
+    }
+
+    public void OtpIssued(Pro user, string code, int expiresInSeconds, string purpose) =>
+        _db.Enqueue(
+            Topics.NotificationCommands,
+            EventTypes.NotificationRequested,
+            new CorporateNotificationCommand(
+                null,
+                null,
+                user.Email,
+                EmailChannel,
+                OtpTemplate,
+                new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["applicantName"] = user.FullName,
+                    ["otpCode"] = code,
+                    ["expiresInMinutes"] = Math.Max(1, (int)Math.Ceiling(expiresInSeconds / 60.0))
+                        .ToString(CultureInfo.InvariantCulture),
+                    ["purpose"] = purpose,
+                },
+                null,
+                null,
+                null),
+            _clock.UtcNow,
+            EventContext.System);
+
+    /// <summary>Mirrors the notification engine's command shape; the outbox is the contract between them.</summary>
+    private sealed record CorporateNotificationCommand(
+        Guid? CaseId,
+        string? RecipientId,
+        string Recipient,
+        byte Channel,
+        string TemplateKey,
+        Dictionary<string, string?>? Data = null,
+        string? Locale = null,
+        string? Subject = null,
+        string? Body = null);
+}

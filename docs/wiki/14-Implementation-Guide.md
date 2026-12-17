@@ -41,6 +41,7 @@ error codes and a typed client you can paste. The chapters below are the busines
 | 12 | The master data every screen borrows from, FX history, and checks a client writes itself | OptimumCore | [Reference & Master Data](14-Implementation-Guide/12-Reference-Data-and-Lookups) |
 | 13 | Applicant portal: package discovery, per-check documents + OCR, draft, LOA signature, payment, case view | OptimumCore (+ CaseEngine internal intake) | [Applicant Case Creation](14-Implementation-Guide/13-Applicant-Case-Creation) |
 | 14 | The applicant website: every one of the 31 applicant endpoints with its request and response strings, from sign-up to activity log | OptimumCore (`/api/v1/core/applicant`) | [Applicant Website](14-Implementation-Guide/14-Applicant-Website) |
+| 15 | The corporate (PRO / business-partner) portal and the IMS corporate screens: registration, review, two-step sign-in, wallet and users | OptimumCore (`/api/v1/core/corporate`, `/api/v1/core/corporates`) | [Corporate & PRO Portal](14-Implementation-Guide/15-Corporate-and-PRO-Portal) |
 
 Almost every screen needs chapter **01** first — it is where sign-in, the permission claim and the org tree
 come from. Read chapter **04** when you need the landing screen of one role: it is a recipe of the read calls

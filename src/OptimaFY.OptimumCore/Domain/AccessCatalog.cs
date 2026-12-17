@@ -94,6 +94,10 @@ public static class AccessCatalog
         (Permissions.AuditRead, "audit", "Read the user, role and organisation audit trail."),
         (Permissions.ProsRead, "pros", "Read the external PRO register."),
         (Permissions.ProsWrite, "pros", "Register a PRO and activate or deactivate one."),
+        (Permissions.CorporatesRead, "corporates", "Read corporates, their member users, their wallets and the demo-request list."),
+        (Permissions.CorporatesWrite, "corporates", "Register, edit and deactivate a corporate and manage its member users."),
+        (Permissions.CorporatesReview, "corporates", "Decide a corporate's review: status, payment method and remarks."),
+        (Permissions.CorporatesWallet, "corporates", "Record a manual wallet top-up for a corporate."),
         (Permissions.ClientsRead, "clients", "Read the client master, its workflow binding and its check definitions."),
         (Permissions.ClientsWrite, "clients", "Register and update clients."),
         (Permissions.ClientsDeactivate, "clients", "Deactivate a client."),
@@ -128,6 +132,7 @@ public static class AccessCatalog
         (Roles.Admin, "Administrator", "Platform administration: holds every permission."),
         (Roles.Internal, "Internal Service", "Machine credential for service-to-service calls."),
         (Roles.Pro, "PRO", "External PRO: signs in with a PRO code, holds no platform permission and owns no caseload."),
+        (Roles.Finance, "Finance", "Reviews a corporate's payment method and records wallet top-ups."),
     ];
 
     /// <summary>Grants for the seeded roles. Roles absent from this table hold no permission.</summary>
@@ -144,7 +149,7 @@ public static class AccessCatalog
             // open a review without becoming the author of the record.
             Permissions.ClientsRead, Permissions.ClientsReview, Permissions.ClientsReportsRead,
             Permissions.ClientAuditRead, Permissions.LookupsRead, Permissions.WorkflowsRead,
-            Permissions.ChecksRead]),
+            Permissions.ChecksRead, Permissions.CorporatesRead]),
         (Roles.ValidationAgent, [Permissions.UsersRead, Permissions.OrgRead, Permissions.LookupsRead,
             Permissions.ClientsRead]),
         (Roles.ImtAgent, [Permissions.UsersRead, Permissions.OrgRead, Permissions.LookupsRead,
@@ -165,6 +170,18 @@ public static class AccessCatalog
             Permissions.WorkflowsRead, Permissions.ChecksRead,
             Permissions.PackagesWrite, Permissions.PricesWrite, Permissions.PersonalDataWrite,
             Permissions.LookupsRead, Permissions.ClientsReportsRead, Permissions.ClientAuditRead,
+            // The KAM is the corporate's account owner: it reads and edits the profile and its users, and
+            // opens the review - Finance records the payment method and the wallet (Q21).
+            Permissions.CorporatesRead, Permissions.CorporatesWrite, Permissions.CorporatesReview,
+        ]),
+
+        // Q21: Finance reviews the corporate's payment method and records top-ups. It reads clients only so
+        // the review screen can show which client a case would be pinned to, and holds no wallet write on
+        // any client record.
+        (Roles.Finance,
+        [
+            Permissions.CorporatesRead, Permissions.CorporatesReview, Permissions.CorporatesWallet,
+            Permissions.ClientsRead, Permissions.LookupsRead,
         ]),
         (Roles.Applicant, []),
         (Roles.Pro, []),

@@ -73,10 +73,17 @@ public static class Roles
     /// </summary>
     public const string Pro = "pro";
 
+    /// <summary>
+    /// Finance: an internal role that reviews a corporate's payment method and records wallet top-ups. It
+    /// drives no case transition (<see cref="CaseActorRoles.ToActor"/> maps it onto the read-only
+    /// observer), and it is the role the corporate review screens are wired to.
+    /// </summary>
+    public const string Finance = "finance";
+
     public static readonly string[] All =
     [
         Applicant, ValidationAgent, ImtAgent, TeamLeader, Integration, Admin, KeyAccountManager, Internal,
-        Pro,
+        Pro, Finance,
     ];
 }
 
@@ -106,6 +113,12 @@ public static class Policies
 
     /// <summary>Admins only (catalogue and configuration management).</summary>
     public const string Administrator = "policy.administrator";
+
+    /// <summary>
+    /// The corporate (PRO) portal: a member of an approved corporate, signed in on a <c>pro</c>
+    /// token. The administrator passes every policy, so it is listed too.
+    /// </summary>
+    public const string Corporate = "policy.corporate";
 }
 
 public static class AuthSchemes
@@ -137,6 +150,10 @@ public static class CaseActorRoles
         // Must come before the fallback: without this branch a KAM token would resolve to
         // CaseActor.System, which outranks every desk actor in the transition matrix.
         if (set.Contains(Roles.KeyAccountManager)) return CaseActor.KeyAccountManager;
+
+        // Finance is an internal role that reviews corporates and records top-ups; it never touches a
+        // case, so it is mapped onto the read-only observer rather than falling through to System.
+        if (set.Contains(Roles.Finance)) return CaseActor.KeyAccountManager;
 
         return CaseActor.System;
     }
