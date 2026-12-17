@@ -356,6 +356,66 @@ with `/api/spokes/**` kept as deprecated aliases. Remaining gaps: a live OCR pro
 real payment-gateway receipt check, and a background job host for the draft reminder sweep in environments
 where the OptimumCore process is not long-lived.
 
+## 18. Client management surface: profile, counters and contracts
+
+**Now:** the client master and its configuration are built and tested — client CRUD with the four
+service-configuration fields, the per-client workflow binding, check adoption, packages, the TAT
+agreement and the onboarding ladder (items 10, 11, 14). The IMS client screens (Add/Edit Client, Client
+detail, Portal Features) collect and display more than the API carries, so a screen either hides what the
+design shows or cannot save it. The audit against the four screens found:
+
+| Screen block | Fields the screen expects | Backend today |
+|---|---|---|
+| Identity | Alias Name, URL Name (the `(SCE-B2B)` label beside the client name is the URL name, not a second client) | — |
+| Service configuration | Service provider, service type, payment gateway, SMS gateway, authentication method | partial — service provider/type/payment gateway exist; SMS gateway and authentication method do not |
+| Portal features | Enable business partners (PRO), auto-approve business partners, reference-based registration, feedback | — |
+| Description | Description (EN), Description (AR) | — |
+| Branding and links | Base URL, home page, support URL, about us URL, privacy policy URL, terms of use URL, pricing URL, YouTube URL | — |
+| Logo | Upload / replace / remove; the list shows the logo | — (no object store; item 3 covers evidence storage) |
+| Counters | Forms (= checks adopted by the client), applications, applications in progress, business partners, client users, reference codes, feedback, last reference code used at | one of the eight (client checks) |
+| List | Filter on the five service-configuration fields and the four portal flags; sort on client code, name, created, updated, service provider, payment gateway; export | filters are narrower; no export |
+
+The Jira columns on the screen (`jiraIsDefault`, `jiraProjectKey`, `jiraId`) are dead: the solution has
+no Jira integration and the backend does not carry them. They are dropped from the contract, not
+modelled.
+
+**Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
+it, the eight counters are derived from rows that already exist plus the stores this item adds (the
+user→client link, reference codes, feedback), and the list filters, sorts and export are covered by tests.
+
+## 19. PRO / corporate portal: registration, review, B2B submission and wallet
+
+**Now:** nothing. The `Pro` register (`Domain/Pro.cs`, permissions `pros.read` / `pros.write`) is an
+individual partner officer who signs in with a `ProCode`; it is not a corporate organisation. There is no
+corporate entity, no public registration, no review step, no finance role, and no wallet or credit
+ledger.
+
+The flow the business described:
+
+1. The corporate registers on the public portal — company and contact details, password.
+2. It lands in **Pending** and is reviewed by a key account manager (profile) and Finance (payment
+   method and remarks). Setting **review status** and **payment method** and saving *is* the approval.
+3. An **Active** corporate submits cases on behalf of applicants (B2B), paying by one of three methods:
+   **Wallet Top-Up (Bundle)** — prepaid credit drawn down per submission; **Pay by monthly invoice** —
+   each submission is recorded and invoiced at month end; **Pay on submit** — the submission is held
+   until a payment reference is supplied.
+4. The wallet shows Topped Up Amount, Used Amount and Balance; the corporate's users are listed and
+   managed under the corporate; the profile mirrors the entity: Corporate Name, Name / Email / Mobile
+   No, Corporate ID / Type, Sponsor, Corporate Logo, Contact Type, Address, Payment Method, Review
+   Status, Remarks.
+
+IMS screens that must be served: **List Corporate** (counters *Total No. of Corporate Users*, *Total
+Wallet Balance*, *Total No. of Demo Requests*; filters on status, corporate type, payment method, e-mail
+and phone; *Filter by Services* with Form Type / Service Type / Corporate Type; the demo-request list)
+and **CorpPro Users List** (the corporate's own users with add / edit / delete / resend invite).
+
+**Not in scope:** collecting card payments (the solution has no payment gateway — Q22), invoice
+documents, and a KAM-assignment workflow.
+
+**Done when:** a corporate can register, be approved, sign in, top up, submit a B2B case under one of
+the three payment methods, and an IMS user can see the corporate, its users, its wallet and the demo
+requests — each covered by tests.
+
 ## Priority order
 
 The order that matters is the phased roadmap in
@@ -377,3 +437,5 @@ this list only maps today's items onto it:
 | 13. Check-package pipeline follow-ups | **R12** for the document object store; the other two are small and standalone |
 | 10a. Elsa escalation delays from `NextAttemptDueAt` | after **R7** — the runtime has to be live before the delays matter |
 | 5. Container images | not on the critical path — **ADR-006** prefers VMs until replica counts demand otherwise |
+| 18. Client management surface | product workstream, not an R phase — schema changes ride on **R1**; logo storage rides on item 3 (**R12**) |
+| 19. PRO / corporate portal | product workstream, not an R phase — needs **R1** for schema; partner invites follow item 3 (**R5**); the payment channel is **Q22** |
