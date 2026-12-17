@@ -1,21 +1,18 @@
-import { Avatar, Button, Dropdown, Layout, Menu, Space, type MenuProps } from 'antd';
-import { LogOut } from 'lucide-react';
+import type { MenuProps } from 'antd';
+import { Avatar, Breadcrumb, Button, Dropdown, Input, Layout, Menu, Popover, Skeleton, Space, Tooltip, Typography } from 'antd';
+import { Bell, LogOut, Menu as MenuIcon, Search } from 'lucide-react';
+import { Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/app/AuthProvider';
-import { navPathsFor } from '@/app/landing';
 import { BrandWordmark } from '@/components/BrandWordmark';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { MockBadge } from '@/components/MockBadge';
+import { SessionWatch } from '@/components/layout/SessionWatch';
+import { breadcrumbTrail, menuItemFor, visibleMenu, type MenuItem } from '@/routes/menu';
 
-const { Header, Content } = Layout;
-
-/** Translation key per navigable route; `navPathsFor` decides which ones a user sees. */
-const NAV_LABEL_KEYS: Record<string, string> = {
-  '/home': 'nav.home',
-  '/dashboard': 'nav.dashboard',
-  '/kam': 'nav.kam',
-  '/operations': 'nav.operations',
-};
+const { Header, Content, Sider } = Layout;
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -25,33 +22,51 @@ function initials(name: string): string {
 }
 
 /**
- * The shell: topbar (wordmark, shipped dashboard links, language, user menu) and the content
- * outlet. The navigation rail, full route menu and breadcrumbs arrive with the shell wave — see
- * docs/wiki/17-Frontend-Roadmap.md. Links come from `navPathsFor`, so a wave that has not shipped
- * never appears here.
+ * The shell (Wave 1): sidebar, topbar and content outlet. Every navigation entry comes from the
+ * one menu tree in `src/routes/menu.ts` — the sidebar renders the sections this user may read, the
+ * breadcrumbs resolve the current pathname through the same tree, and a user never sees an entry
+ * they cannot open. The route guards read `menuPermissionFor` in `router.tsx`.
  */
 export function AppShell() {
   const { session, signOut } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
   const user = session?.user;
+
+  const sections = useMemo(() => visibleMenu(user ?? null), [user]);
 
   if (!user) return null; // <RequireAuth> already redirects the anonymous case.
 
-  const paths = navPathsFor(user);
-  const navItems = paths.map((path) => ({
-    key: path,
-    label: t(NAV_LABEL_KEYS[path] ?? path),
-  }));
-  const selected = paths.find((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
+  const toMenuItem = (item: MenuItem): NonNullable<MenuProps['items']>[number] => {
+    const Icon = item.icon;
+    return {
+      key: item.path,
+      icon: <Icon size={16} aria-hidden />,
+      label: t(item.labelKey),
+    };
+  };
+
+  const menuItems: MenuProps['items'] = collapsed
+    ? sections.flatMap((section) => section.items.map(toMenuItem))
+    : sections.map((section) => ({
+        type: 'group' as const,
+        key: section.key,
+        label: t(section.labelKey),
+        children: section.items.map(toMenuItem),
+      }));
+
+  const match = menuItemFor(location.pathname);
+  const selectedKeys = match ? [match.item.path] : [];
+  const crumbs = breadcrumbTrail(location.pathname);
 
   const handleSignOut = async () => {
     await signOut();
     navigate('/login', { replace: true });
   };
 
-  const items: MenuProps['items'] = [
+  const userMenuItems: MenuProps['items'] = [
     {
       key: 'sign-out',
       icon: <LogOut size={16} aria-hidden />,
@@ -62,33 +77,82 @@ export function AppShell() {
     },
   ];
 
+  const notifications = (
+    <Space direction="vertical" size="small" style={{ maxWidth: 280 }}>
+      <MockBadge gap="B7" />
+      <Typography.Text type="secondary">{t('shell.notificationsGap')}</Typography.Text>
+    </Space>
+  );
+
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 'var(--of-space-lg)',
-          borderBottom: '1px solid var(--of-color-border-soft)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-        }}
+      <a className="of-skip-link" href="#of-main">
+        {t('shell.skipToContent')}
+      </a>
+
+      <Sider
+        collapsible
+        collapsed={collapsed}
+        trigger={null}
+        width={232}
+        collapsedWidth={64}
+        breakpoint="lg"
+        onBreakpoint={(broken) => setCollapsed(broken)}
+        className="of-sider"
       >
-        <BrandWordmark size={22} />
+        <div className="of-sider__brand">{collapsed ? null : <BrandWordmark size={20} />}</div>
+        <nav aria-label={t('nav.navigation')}>
+          <Menu
+            mode="inline"
+            items={menuItems}
+            selectedKeys={selectedKeys}
+            onClick={({ key }) => navigate(key)}
+            style={{ borderInlineEnd: 'none' }}
+          />
+        </nav>
+      </Sider>
 
-        <Menu
-          mode="horizontal"
-          items={navItems}
-          selectedKeys={selected ? [selected] : []}
-          onClick={({ key }) => navigate(key)}
-          style={{ flex: 1, minWidth: 0, background: 'transparent', borderBottom: 'none' }}
-        />
+      <Layout>
+        <Header className="of-shell__header">
+          <Space align="center" size="small" style={{ minWidth: 0 }}>
+            <Button
+              type="text"
+              icon={<MenuIcon size={18} aria-hidden />}
+              aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed((value) => !value)}
+            />
+            <Breadcrumb
+              items={crumbs.map((crumb) => ({
+                title: crumb.path ? <Link to={crumb.path}>{t(crumb.labelKey)}</Link> : t(crumb.labelKey),
+              }))}
+            />
+          </Space>
 
-        <Space size="middle" align="center">
-          <LanguageSwitch />
-          <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
+          <Space size="small" align="center">
+            <Tooltip title={t('shell.searchGap')}>
+              <span>
+                <Input
+                  disabled
+                  prefix={<Search size={16} aria-hidden />}
+                  placeholder={t('shell.searchPlaceholder')}
+                  aria-label={t('shell.searchLabel')}
+                  style={{ width: 240 }}
+                />
+              </span>
+            </Tooltip>
+
+            <Popover
+              trigger="click"
+              placement="bottomRight"
+              title={t('shell.notifications')}
+              content={notifications}
+            >
+              <Button type="text" icon={<Bell size={18} aria-hidden />} aria-label={t('shell.notifications')} />
+            </Popover>
+
+            <LanguageSwitch />
+            <Dropdown menu={{ items: userMenuItems }} trigger={['click']} placement="bottomRight">
             <Button type="text" style={{ height: 44, paddingInline: 8 }}>
               <Space size="small">
                 <Avatar size={30} style={{ backgroundColor: 'var(--of-color-primary)', fontSize: 12 }}>
@@ -110,12 +174,21 @@ export function AppShell() {
               </Space>
             </Button>
           </Dropdown>
-        </Space>
-      </Header>
+          </Space>
+        </Header>
 
-      <Content style={{ padding: 'var(--of-space-xl)', width: '100%', maxWidth: 1120, marginInline: 'auto' }}>
-        <Outlet />
-      </Content>
+        {/* AntD's `Content` already renders the page's single `<main>` landmark: the skip link and
+            the focus ring target it directly rather than nesting a second `<main>`. */}
+        <Content id="of-main" tabIndex={-1} className="of-shell__content">
+          <ErrorBoundary key={location.pathname}>
+            <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
+        </Content>
+      </Layout>
+
+      <SessionWatch />
     </Layout>
   );
 }

@@ -1,12 +1,16 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Button, Card, Col, Empty, List, Progress, Row, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Button, Card, Col, List, Progress, Row, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/app/AuthProvider';
+import { useCan } from '@/app/permissions';
+import { DataTable } from '@/components/DataTable';
+import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { GapTag } from '@/components/GapTag';
 import { KpiTile } from '@/components/KpiTile';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusTag } from '@/components/StatusTag';
 import { queryErrorText } from '@/components/queryHelpers';
 import { useOnboardingReport, useRecentActivity, useRecentClients } from '@/modules/dashboard/hooks';
 import type { AuditEntry, ClientListRow, OnboardingReport, V1Page } from '@/types/api';
@@ -17,8 +21,6 @@ const RECENT_CLIENTS_PARAMS = { sort: 'updatedAt', direction: 'desc', pageSize: 
 const RECENT_ACTIVITY_PARAMS = { pageSize: 8 } as const;
 
 const BREAKDOWN_KEYS = ['draft', 'submitted', 'rejected', 'approved', 'published'] as const;
-
-const CLIENT_STATUS_COLOR: Record<string, string> = { Active: 'green', Inactive: 'default' };
 
 function formatWhen(iso?: string | null): string {
   return iso ? dayjs(iso).format('YYYY-MM-DD HH:mm') : '—';
@@ -49,7 +51,7 @@ function BreakdownCard({
       ) : loading ? (
         <Skeleton active paragraph={{ rows: 5 }} title={false} />
       ) : !data || total === 0 ? (
-        <Empty description={t('dashboard.admin.breakdownEmpty')} />
+        <EmptyState description={t('dashboard.admin.breakdownEmpty')} />
       ) : (
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           {BREAKDOWN_KEYS.map((key) => {
@@ -136,9 +138,8 @@ function PendingCard({
  */
 function QuickActionsCard() {
   const { t } = useTranslation();
-  const { can } = useAuth();
-  const canWriteClients = can('clients.write');
-  const canWriteUsers = can('users.write');
+  const canWriteClients = useCan('clients.write');
+  const canWriteUsers = useCan('users.write');
 
   return (
     <Card title={t('dashboard.admin.quickActions')}>
@@ -202,7 +203,7 @@ function ClientsTable({ query }: { query: UseQueryResult<V1Page<ClientListRow>> 
       dataIndex: 'status',
       key: 'status',
       width: 110,
-      render: (value: string) => <Tag color={CLIENT_STATUS_COLOR[value] ?? 'default'}>{value}</Tag>,
+      render: (value: string) => <StatusTag kind="client" value={value} />,
     },
     {
       title: t('dashboard.columns.kam'),
@@ -231,25 +232,20 @@ function ClientsTable({ query }: { query: UseQueryResult<V1Page<ClientListRow>> 
       <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
         {t('dashboard.admin.recentClientsGap')}
       </Typography.Paragraph>
-      {query.isError ? (
-        <ErrorState
-          message={queryErrorText(query.error, t)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-        />
-      ) : (
-        <Table<ClientListRow>
-          rowKey="id"
-          size="small"
-          loading={query.isPending}
-          columns={columns}
-          dataSource={query.data?.items ?? []}
-          pagination={false}
-          scroll={{ x: 720 }}
-          locale={{ emptyText: t('dashboard.admin.recentClientsEmpty') }}
-        />
-      )}
+      <DataTable<ClientListRow>
+        rowKey="id"
+        size="small"
+        loading={query.isPending}
+        error={query.isError ? queryErrorText(query.error, t) : undefined}
+        onRetry={() => {
+          void query.refetch();
+        }}
+        columns={columns}
+        dataSource={query.data?.items ?? []}
+        pagination={false}
+        scroll={{ x: 720 }}
+        emptyText={t('dashboard.admin.recentClientsEmpty')}
+      />
     </Card>
   );
 }
@@ -260,8 +256,7 @@ function ClientsTable({ query }: { query: UseQueryResult<V1Page<ClientListRow>> 
  */
 function ActivityFeed({ query }: { query: UseQueryResult<V1Page<AuditEntry>> }) {
   const { t } = useTranslation();
-  const { can } = useAuth();
-  const canReadAudit = can('audit.read');
+  const canReadAudit = useCan('audit.read');
 
   return (
     <Card title={t('dashboard.admin.recentActivity')} style={{ height: '100%' }}>
@@ -355,14 +350,11 @@ export function AdminDashboardPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          {t('dashboard.admin.title')}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          {t('dashboard.admin.subtitle')} {t('dashboard.admin.kpiScope')}
-        </Typography.Paragraph>
-      </div>
+      <PageHeader
+        title={t('dashboard.admin.title')}
+        subtitle={t('dashboard.admin.subtitle')}
+        note={t('dashboard.admin.kpiScope')}
+      />
 
       <Row gutter={[16, 16]}>
         {tiles.map((tile) => (

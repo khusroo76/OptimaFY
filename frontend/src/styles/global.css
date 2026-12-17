@@ -123,3 +123,81 @@ body {
   gap: var(--of-space-md);
   margin-bottom: var(--of-space-lg);
 }
+
+/* Skip link (FR-16): first tab stop on every shell screen, visible only while focused. */
+.of-skip-link {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: -60px;
+  z-index: 1000;
+  padding: 8px 12px;
+  background: var(--of-color-primary);
+  color: #ffffff;
+  border-radius: var(--of-radius-md);
+  font-weight: 600;
+}
+
+.of-skip-link:focus {
+  top: 8px;
+}
+
+/* Shell skeleton (FR-10/FR-11): sider, sticky topbar and the centred content column. */
+.of-sider {
+  border-inline-end: 1px solid var(--of-color-border-soft);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+}
+
+.of-sider__brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 60px;
+  padding-inline: var(--of-space-md);
+}
+
+.of-shell__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--of-space-lg);
+  border-bottom: 1px solid var(--of-color-border-soft);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.of-shell__content {
+  padding: var(--of-space-xl);
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+}
+
+/* The skip link parks focus on <main>; the container itself needs no ring. */
+#of-main:focus {
+  outline: none;
+}
+
+/* Shared page heading (FR-13): text block plus optional actions, wrapping on narrow screens. */
+.of-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--of-space-md);
+  flex-wrap: wrap;
+  margin-bottom: var(--of-space-lg);
+}
+
+.of-page-header__text {
+  min-width: 0;
+}
+
+/* DataTable column-visibility menu sits above the table, aligned to the reading end. */
+.of-table__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--of-space-xs);
+}

@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { msUntilRefresh } from '@/app/sessionTiming';
 import { authApi, type PasswordLoginInput } from '@/services/authApi';
 import { refreshSession, setUnauthorizedHandler } from '@/services/http';
 import {
@@ -80,6 +81,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
+
+  // FR-14: rotate the access token before `expiresAt` so an open screen never 401s mid-task. The
+  // timer re-arms from the new expiry after each rotation; a failed refresh ends the local session
+  // (the host has already rejected the refresh token — there is nothing left to keep).
+  const expiresAt = session?.expiresAt;
+
+  useEffect(() => {
+    if (!expiresAt) return;
+
+    const delay = msUntilRefresh(expiresAt, Date.now());
+    if (delay === null) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const next = await refreshSession();
+          if (!cancelled) setSession(next);
+        } catch {
+          if (cancelled) return;
+          clearSession();
+          setSession(null);
+        }
+      })();
+    }, delay);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [expiresAt]);
 
   const signIn = useCallback(async (input: PasswordLoginInput, remember: boolean) => {
     const { data } = await authApi.login(input);

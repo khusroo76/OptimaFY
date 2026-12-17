@@ -14,9 +14,12 @@
     "english": "English",
     "arabic": "العربية",
     "sample": "عيّنة",
+    "noData": "لا توجد بيانات لعرضها بعد.",
+    "columns": "الأعمدة",
     "notAvailableForRole": "غير متاح لدورك",
     "requiresPermission": "هذه الشاشة تحتاج صلاحية {{permission}}.",
-    "unexpectedError": "حدث خطأ ما. حاول مرة أخرى."
+    "unexpectedError": "حدث خطأ ما. حاول مرة أخرى.",
+    "errorWithRef": "{{message}} (المرجع {{ref}})"
   },
   "auth": {
     "title": "تسجيل الدخول",
@@ -73,14 +76,36 @@
     "noRoles": "لا يوجد دور مُسند",
     "sessionExpires": "تنتهي الجلسة",
     "dashboardReady": "لوحة التحكم",
-    "dashboardReadyBody": "اكتملت الموجة الثانية: تسجيل الدخول يوصلك الآن إلى لوحة تحكمك. افتحها من هنا أو من الشريط العلوي.",
+    "dashboardReadyBody": "اكتملت الموجة الثانية: تسجيل الدخول يوصلك الآن إلى لوحة تحكمك. افتحها من هنا أو من القائمة الجانبية.",
     "openDashboard": "فتح لوحة التحكم"
   },
   "nav": {
     "home": "الرئيسية",
     "dashboard": "لوحة التحكم",
     "kam": "مدير الحساب",
-    "operations": "العمليات"
+    "operations": "العمليات",
+    "sections": {
+      "overview": "نظرة عامة",
+      "dashboards": "لوحات المعلومات"
+    },
+    "navigation": "التنقل الرئيسي",
+    "collapse": "طيّ القائمة",
+    "expand": "توسيع القائمة"
+  },
+  "shell": {
+    "skipToContent": "الانتقال إلى المحتوى",
+    "searchLabel": "البحث الشامل",
+    "searchPlaceholder": "ابحث في العملاء والحالات والمستخدمين",
+    "searchGap": "البحث الشامل غير موصول بعد: لا توجد نقطة نهاية بحث موحّدة — للعملاء والمستخدمين بحث خاص بهم ولا يوجد للحالات. لكل مساحة عمل مرشحاتها الخاصة.",
+    "notifications": "الإشعارات",
+    "notificationsGap": "لا توجد نقطة نهاية «إشعاراتي» بعد (فجوة الخادم B7)؛ الجرس لا يجلب شيئًا.",
+    "offline": "أنت غير متصل بالإنترنت. ستُعاد محاولة تحميل الشاشات عند عودة الاتصال.",
+    "errorTitle": "حدث خطأ غير متوقع في هذه الشاشة",
+    "errorBody": "بقية وحدة التحكم ما زالت تعمل. أعد التحميل لمحاولة هذه الشاشة مرة أخرى.",
+    "reload": "إعادة التحميل",
+    "idleTitle": "هل ما زلت تعمل؟",
+    "idleBody": "بقيت خاملاً لفترة. سيتم تسجيل خروجك خلال {{minutes}} دقيقة تقريبًا ما لم تتابع.",
+    "idleStay": "ابقَ مسجّل الدخول"
   },
   "dashboard": {
     "columns": {
@@ -203,6 +228,58 @@
       "reviewQueueBody": "القائمة (العميل، الرمز، الدولة، تاريخ التقديم، الحالة، الإجراء التالي) تحتاج نقطة قائمة مراجعة لكل مدير حساب؛ وإلى أن تتوفر تعرض البطاقة الفجوة بدل صفوف تجريبية.",
       "recentlyActioned": "أحدث ما نفّذته",
       "recentlyActionedBody": "لا يوجد مسار «بواسطتي» عبر العملاء بعد؛ سجل التدقيق لكل عميل موجود، لذا تعرض هذه القائمة الفجوة بدل صفوف تجريبية."
+    }
+  },
+  "status": {
+    "client": {
+      "Active": "نشط",
+      "Inactive": "غير نشط"
+    },
+    "caseStage": {
+      "Submitted": "مُقدَّم",
+      "InProgress": "قيد التنفيذ",
+      "Pending": "بانتظار إجراء مقدّم الطلب",
+      "UnderReview": "قيد المراجعة",
+      "Sufficient": "كافٍ",
+      "Finalised": "مُنهى",
+      "HandedToQa": "مُحوَّل إلى ضمان الجودة",
+      "Cancelled": "ملغى"
+    },
+    "caseStatus": {
+      "None": "—",
+      "AgentReview": "مراجعة المدقق",
+      "ParallelChecksRunning": "الفحوصات المتوازية جارية",
+      "AggregationPending": "بانتظار التجميع",
+      "Aggregated": "تم التجميع",
+      "InsufficiencyIdentified": "تم تحديد النقص",
+      "RaisedToApplicant": "أُرسل النقص إلى مقدّم الطلب",
+      "FollowUp1Issued": "أُرسلت المتابعة الأولى",
+      "FollowUp2Issued": "أُرسلت المتابعة الثانية",
+      "ResponseReceived": "ورد الرد",
+      "Resolved": "تمت المعالجة",
+      "Returned": "مُعاد",
+      "FulfilmentUnsuccessful": "تعذّر الاستيفاء",
+      "CorrectionsReceived": "وردت التصحيحات",
+      "AwaitingFinalisation": "بانتظار الإنهاء",
+      "ClientDeactivated": "أُوقف العميل"
+    },
+    "insufficiency": {
+      "Identified": "تم التحديد",
+      "RaisedToApplicant": "أُرسل إلى مقدّم الطلب",
+      "FollowUp1Issued": "أُرسلت المتابعة الأولى",
+      "FollowUp2Issued": "أُرسلت المتابعة الثانية",
+      "ResponseReceived": "ورد الرد",
+      "Resolved": "تمت المعالجة",
+      "Returned": "مُعاد",
+      "FulfilmentUnsuccessful": "تعذّر الاستيفاء",
+      "HandedToQa": "مُحوَّل إلى ضمان الجودة"
+    },
+    "band": {
+      "Green": "أخضر",
+      "Amber": "كهرماني",
+      "Red": "أحمر",
+      "Purple": "بنفسجي",
+      "Black": "أسود"
     }
   }
 }

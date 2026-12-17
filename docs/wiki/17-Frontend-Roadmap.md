@@ -25,14 +25,14 @@
 | Wave | Theme | Items | Done | State |
 |---|---|---|---|---|
 | 0 | Login (scaffold, tokens, HTTP, session, sign-in, OTP, guards) | FR-01 … FR-09 | 9 / 9 | ✅ delivered |
-| 1 | Application shell (sidebar, topbar, breadcrumbs, shared widgets) | FR-10 … FR-16 | 0 / 7 | ⬜ after Wave 2 kickoff |
-| 2 | Dashboards — admin, KAM, operations (every tile numbered) | FR-DA, FR-DK, FR-DO | 0 / 33 | ⬜ **next** |
+| 1 | Application shell (sidebar, topbar, breadcrumbs, shared widgets) | FR-10 … FR-16 | 7 / 7 | ✅ delivered |
+| 2 | Dashboards — admin, KAM, operations (every tile numbered) | FR-DA, FR-DK, FR-DO | 27 / 33 | ✅ delivered (6 tiles 🚫 on B3 / B5 / B6 / B14) |
 | 3 | Client management & onboarding wizard | FR-CL-01 … FR-CL-18 | 0 / 18 | ⬜ |
 | 4 | Configuration & catalogues | FR-CF-01 … FR-CF-12 | 0 / 12 | ⬜ |
 | 5 | Users, roles, organisation | FR-UM-01 … FR-UM-11 | 0 / 11 | ⬜ |
 | 6 | PSV operations (cases, validation, insuff, QA) | FR-OP-01 … FR-OP-12 | 0 / 12 | ⬜ |
 | 7 | Audit, reports, master data, system | FR-AD-01 … FR-AD-08 | 0 / 8 | ⬜ |
-| X | Cross-cutting (i18n, mock label, states, a11y, tests, security) | FR-X-01 … FR-X-10 | 3 / 10 | 🟡 standing |
+| X | Cross-cutting (i18n, mock label, states, a11y, tests, security) | FR-X-01 … FR-X-10 | 4 / 10 | 🟡 standing |
 
 ## Waves
 
@@ -86,19 +86,31 @@ landing map, login + OTP integration incl. return-to-route). `npm run typecheck`
 401 `invalid_credentials` (field `password`); `isDev: 1` → 200 with `data.otp {challengeId, code,
 expiresAt, expiresInSeconds}`; `verify-otp` → 200; replayed code → 400 `otp_already_used`.
 
-## Wave 1 — Application shell
+## Wave 1 — Application shell ✅
 
 | ID | Item | What it delivers | State |
 |---|---|---|---|
-| FR-10 | Sidebar from `menu.ts` | One menu tree (section → item → route → required permission) drives the sidebar, the breadcrumbs and the route-level 403 page; entries the user cannot read are hidden, never dead links | ⬜ |
-| FR-11 | Topbar | Breadcrumbs, global search entry (client / case / user), notification bell (`🚫 B7` — no "my notifications" endpoint yet, so the bell shows a labelled sample), user menu | ⬜ 🚫 |
-| FR-12 | Permission helpers | Every screen reads `useAuth().can(permission)`; route-level `<RequirePermission>` shows "not available for your role" + the missing code instead of a 403 wall; tile/button-level 403 copy comes from the same keys (never a sign-out). The `useCan` hook / `<Can>` component wrappers land with the shell wave | 🟡 |
-| FR-13 | Shared widgets | `PageHeader`, `DataTable` (paging, sort, empty, loading, error, column visibility), `KpiTile`, `StatusTag`, `EmptyState`, `ErrorState`, `MockBadge` (`Sample` chip) | ⬜ |
-| FR-14 | Session lifecycle | Proactive refresh before `expiresAt`, idle warning, cross-tab sign-out via `storage` event | ⬜ |
-| FR-15 | Error & offline UX | Global error boundary, per-widget failure isolation + retry, offline banner, correlation id shown on 5xx | ⬜ |
-| FR-16 | Accessibility baseline | Focus order, labelled inputs, AA contrast, keyboard-operable dialogs and menus | ⬜ |
+| FR-10 | Sidebar from `menu.ts` | One menu tree (`src/routes/menu.ts`: section → item → route → required permission) drives the sidebar groups, the breadcrumbs and the route-level 403 (`menuPermissionFor` read by `<RequirePermission>` in `router.tsx`); entries the user cannot read are hidden, never dead links. `/operations` is deliberately open to every signed-in staff member (its tiles self-gate); `/dashboard` (`clients.reports.read`) and `/kam` (`clients.read`) are gated | ✅ |
+| FR-11 | Topbar | Breadcrumbs (Home › Section › Entry, ancestors linked), global search entry — an honestly disabled control with the gap tooltip until a cross-entity search endpoint exists — notification bell (`🚫 B7`: shows the gap chip, fetches nothing), language switch, user menu (name, employee code, sign out) | ✅ 🚫 |
+| FR-12 | Permission helpers | `useAuth().can(permission)` stays the provider rule; `useCan(permission)` and `<Can permission fallback>` (`src/app/permissions.tsx`) wrap it for tiles and buttons and the three boards read `useCan`; route-level `<RequirePermission>` shows "not available for your role" + the missing code instead of a 403 wall; tile/button 403 copy comes from the same keys (never a sign-out) | ✅ |
+| FR-13 | Shared widgets | `PageHeader`, `DataTable` (loading, shared empty state, error + retry, column-visibility menu that never hides the last column, server-side paging / sort passthrough), `KpiTile`, `StatusTag` (client / caseStage / caseStatus / insufficiency / band, unknown value falls back to the wire code), `EmptyState`, `ErrorState`, `MockBadge` (`Sample` chip). All three Wave 2 boards use `PageHeader` / `DataTable` / `StatusTag` | ✅ |
+| FR-14 | Session lifecycle | Proactive refresh before `expiresAt` (`msUntilRefresh`, 60 s lead, re-armed after each rotation), `SessionWatch` idle guard (warning after 25 idle minutes with "Stay signed in", sign-out at 30, activity restarts the window), cross-tab sign-out through the `storage` event (`subscribeToSession`) | ✅ |
+| FR-15 | Error & offline UX | `ErrorBoundary` keyed by pathname around the shell outlet, per-widget failure isolation + retry (query failure → `ErrorState` / `DataTable` `error`), `OfflineBanner` on `navigator.onLine` + the window's `online` / `offline` events, correlation id appended to 5xx copy by `queryErrorText` | ✅ |
+| FR-16 | Accessibility baseline | Skip link to `#of-main` (AntD `Content` is the page's single `<main>` and the focus target), labelled nav landmark, `aria-expanded` on the sider toggle, labelled search and bell, keyboard-operable AntD menus and the idle dialog, AA palette from the theme tokens, `dir="rtl"` flip with the AntD locale | ✅ |
 
-## Wave 2 — Dashboards (next)
+**Delivered slice (2026-12-17)** — source in `frontend/src`: `routes/menu.ts` (the one tree + `canOpen`,
+`visibleMenu`, `menuPaths`, `menuItemFor`, `menuPermissionFor`, `breadcrumbTrail`),
+`app/{permissions,sessionTiming,useOnline}`, `components/{PageHeader,EmptyState,StatusTag,DataTable,ErrorBoundary,OfflineBanner}`,
+`components/layout/SessionWatch`, the rewritten `components/layout/AppShell` (collapsible sider from
+`visibleMenu`, breadcrumbs from `breadcrumbTrail`, disabled search with the gap tooltip, B7 bell popover,
+account menu), the menu-driven `app/router.tsx` (lazy page chunks per route) and the refreshed
+`app/AuthProvider` (proactive refresh timer, storage-event session sync). The three Wave 2 boards were
+retrofitted onto the shared widgets in the same pass (no raw `Table` / `Tag` on a dashboard any more).
+Tests added: `routes/menu.test.ts`, `app/{permissions,sessionTiming}.test.*`, `components/{DataTable,StatusTag,ErrorBoundary,OfflineBanner,queryHelpers}.test.*`,
+`components/layout/{AppShell,SessionWatch}.test.tsx` and a cross-tab sign-out case in `app/guards.test.tsx`
+— `npm run typecheck`, `npm run build` and `npm test` are clean (160 tests, 23 files).
+
+## Wave 2 — Dashboards ✅
 
 There is **no dashboard endpoint** — a dashboard is a recipe of read calls
 ([04 · Login & Dashboards](14-Implementation-Guide/04-Login-and-Dashboards)). Each tile below is its own
@@ -266,15 +278,15 @@ total, awaitingReview, liveWithUnpublishedChanges, activePackages, pricedCurrenc
 | ID | Item | State |
 |---|---|---|
 | FR-X-01 | **Data modes** — `VITE_DATA_MODE=live\|mixed\|mock`; any sample-backed widget wears a `Sample` chip (`MockBadge`) and names its `B*` gap. A silent fallback is a defect | ✅ |
-| FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (`KpiTile` + the Wave 2 tables ship skeleton / empty `—` / error + retry / 403 copy from `queryErrorText`; wrapped in the shared table for the remaining waves) |
-| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (Wave 2 covered — 91 tests in 13 files: Wave 0 unit/integration, Wave 2 service reads, dashboard render suites and route-guard tests; per-screen tests arrive with each wave) |
-| FR-X-04 | Accessibility — labels, focus order, AA contrast, keyboard dialogs | ⬜ |
-| FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | ⬜ (Wave 0 bundle 1.15 MB raw / 364 kB gzip; splitting lands with the Wave 1 router) |
+| FR-X-02 | Widget states — skeleton, empty, error + retry, 403 "not available for your role" for every tile and table | 🟡 (`KpiTile` + `DataTable` / `EmptyState` / `ErrorState` ship skeleton / empty / error + retry / 403 copy from `queryErrorText`; all Wave 2 boards use them and the shared widgets are ready for Waves 3–7) |
+| FR-X-03 | Tests — unit for schemas, session and error mapping; component smoke per form; route smoke per registered screen | 🟡 (160 tests in 23 files: Wave 0 unit/integration, Wave 1 menu / shell / widget / session-timing suites, Wave 2 service reads and dashboard render suites; per-screen tests arrive with each wave) |
+| FR-X-04 | Accessibility — labels, focus order, AA contrast, keyboard dialogs | ✅ (Wave 1 baseline: skip link, single `<main>` landmark, labelled controls, keyboard AntD menus / dialog, AA token palette; no automated axe run yet) |
+| FR-X-05 | Performance — route-level code splitting, query `staleTime`, table virtualization above 200 rows | 🟡 (pages load through dynamic `import()` per route (`AdminDashboardPage` 35 kB, `OperationsDashboardPage` 8.6 kB, `KamDashboardPage` 2.1 kB, `HomePage` 12 kB chunks); the shared vendor chunk is still 1.08 MB raw / 342 kB gzip; queries carry `staleTime`; virtualization above 200 rows still ⬜) |
 | FR-X-06 | Security — no token/OTP/password in DOM, console or URL; `localStorage` only on "remember me"; OTP code never rendered | ✅ |
 | FR-X-07 | i18n parity gate — `en` and `ar` key sets must match (test) | ✅ |
 | FR-X-08 | Polling policy — lists 30–60 s while focused, detail 15–30 s, paused when hidden | ⬜ |
-| FR-X-09 | Layout breakpoints — desktop first (≥1280), collapses to 1024 tablet, no phone layout for back-office | ⬜ |
-| FR-X-10 | Error observability — correlation id surfaced on 5xx with copy-to-clipboard | ⬜ |
+| FR-X-09 | Layout breakpoints — desktop first (≥1280), collapses to 1024 tablet, no phone layout for back-office | ⬜ (the shell sider auto-collapses below `lg`; no dedicated 1024 layout pass yet) |
+| FR-X-10 | Error observability — correlation id surfaced on 5xx with copy-to-clipboard | 🟡 (the correlation id is appended to every 5xx message by `queryErrorText`; copy-to-clipboard is not built) |
 
 ## Backend gaps this front-end depends on
 
@@ -334,5 +346,6 @@ declared in `menu.ts`; a unit or smoke test covers it; this page says ✅ with t
 | 2026-12-17 | FR-06 amended per product direction: the user-type selector is gone from `/login`; the screen is the internal console only and sends `userType: "Internal"`. PRO / Applicant sign-in will be separate screens mapped by subdomain (54 tests) |
 | 2026-12-17 | Wave 2 delivered: `/dashboard` (FR-DA-01 … FR-DA-13 ✅; FR-DA-09 partial 🚫 B3/B4), `/kam` (FR-DK-01/02/06 ✅ with the B3 scoping gap named, FR-DK-03/04/05/07/08 🚫) and `/operations` (FR-DO-01 … FR-DO-11 ✅; FR-DO-04 partial 🚫 B5/B6, FR-DO-12 🚫 B5). Gaps render `—` or a gap name, never sample rows; quick actions stay disabled until Wave 3 / Wave 5. Added gap B14 (`CaseDeskRead` roles on `GET /api/cases`). Topbar gains the permission-aware navigation from `navPathsFor`, and sign-in now lands on the role's dashboard (85 tests, typecheck and build clean) |
 | 2026-12-17 | Route-guard tests added (`app/guards.test.tsx`, 6 tests against the real `AuthProvider`): `RequirePermission` passes with the code or a super admin and shows the role notice naming the missing code otherwise; `RequireAuth` bounces anonymous visitors; `RequireGuest` forwards signed-in users to their landing board. FR-12 raised to 🟡 (route-level `RequirePermission` shipped), FR-X-02/FR-X-03 notes refreshed (91 tests, 13 files) |
+| 2026-12-17 | Wave 1 delivered: FR-10 … FR-16 ✅ (FR-11 🚫 on B7 for the bell). One menu tree in `src/routes/menu.ts` drives the sidebar, breadcrumbs and the 403 guard; the shell gains a collapsible sider, breadcrumbs, the disabled-with-gap search and the B7 bell popover; `useCan` / `<Can>` wrap `can()`; shared `PageHeader` / `DataTable` / `StatusTag` / `EmptyState` / `ErrorBoundary` / `OfflineBanner` land and the three Wave 2 boards are retrofitted onto them; `SessionWatch` supplies the idle warning / sign-out and `AuthProvider` rotates the token 60 s before `expiresAt` and follows the `storage` event across tabs; pages load as lazy route chunks. Wave 2's six `🚫` tiles (FR-DK-03/04/05/07/08 on B3, FR-DO-12 on B5) stay blocked, so Wave 2 shows 27 / 33. FR-X-04 ✅ (a11y baseline), FR-X-05 / FR-X-10 🟡. 160 tests in 23 files; typecheck, build and tests clean |
 
 

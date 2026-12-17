@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { AuthProvider } from '@/app/AuthProvider';
 import { RequireAuth, RequireGuest, RequirePermission } from '@/app/guards';
-import { saveSession, type Session } from '@/services/session';
+import { SESSION_STORAGE_KEY, clearSession, saveSession, type Session } from '@/services/session';
 import type { SignInUser } from '@/types/api';
 
 /**
@@ -101,6 +101,24 @@ describe('RequirePermission', () => {
 describe('RequireAuth', () => {
   it('sends an anonymous visitor to sign-in', async () => {
     renderGuarded('/dashboard');
+
+    expect(await screen.findByText('Staff sign-in')).toBeInTheDocument();
+    expect(screen.queryByText('Protected admin board')).toBeNull();
+  });
+});
+
+describe('cross-tab sign-out', () => {
+  it('sends this tab back to sign-in when another tab clears the session', async () => {
+    saveSession(sessionFor(staff({ permissions: ['clients.reports.read'] })));
+
+    renderGuarded('/dashboard');
+
+    expect(await screen.findByText('Protected admin board')).toBeInTheDocument();
+
+    act(() => {
+      clearSession();
+      window.dispatchEvent(new StorageEvent('storage', { key: SESSION_STORAGE_KEY }));
+    });
 
     expect(await screen.findByText('Staff sign-in')).toBeInTheDocument();
     expect(screen.queryByText('Protected admin board')).toBeNull();

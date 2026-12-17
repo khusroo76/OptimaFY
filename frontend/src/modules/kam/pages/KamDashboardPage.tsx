@@ -1,8 +1,9 @@
 import { Card, Col, Row, Space, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/app/AuthProvider';
+import { useCan } from '@/app/permissions';
 import { GapTag } from '@/components/GapTag';
 import { KpiTile } from '@/components/KpiTile';
+import { PageHeader } from '@/components/PageHeader';
 import { queryErrorText } from '@/components/queryHelpers';
 import { useOnboardingReport } from '@/modules/dashboard/hooks';
 
@@ -14,10 +15,9 @@ import { useOnboardingReport } from '@/modules/dashboard/hooks';
  */
 export function KamDashboardPage() {
   const { t } = useTranslation();
-  const { can } = useAuth();
   const report = useOnboardingReport();
 
-  const canReadReport = can('clients.reports.read');
+  const canReadReport = useCan('clients.reports.read');
   const data = report.data;
   const loading = canReadReport && report.isPending;
   const error = !canReadReport
@@ -67,17 +67,15 @@ export function KamDashboardPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          {t('dashboard.kam.title')}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 4 }}>
-          {t('dashboard.kam.subtitle')}
-        </Typography.Paragraph>
-        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          {t('dashboard.kam.orgScope', { gap: 'B3' })} <GapTag gap="B3" />
-        </Typography.Paragraph>
-      </div>
+      <PageHeader
+        title={t('dashboard.kam.title')}
+        subtitle={t('dashboard.kam.subtitle')}
+        note={
+          <>
+            {t('dashboard.kam.orgScope', { gap: 'B3' })} <GapTag gap="B3" />
+          </>
+        }
+      />
 
       <Row gutter={[16, 16]}>
         {tiles.map((tile) => (

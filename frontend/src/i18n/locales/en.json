@@ -14,9 +14,12 @@
     "english": "English",
     "arabic": "العربية",
     "sample": "Sample",
+    "noData": "Nothing to show yet.",
+    "columns": "Columns",
     "notAvailableForRole": "Not available for your role",
     "requiresPermission": "This screen needs the {{permission}} permission.",
-    "unexpectedError": "Something went wrong. Try again."
+    "unexpectedError": "Something went wrong. Try again.",
+    "errorWithRef": "{{message}} (reference {{ref}})"
   },
   "auth": {
     "title": "Sign in",
@@ -73,14 +76,36 @@
     "noRoles": "No role assigned",
     "sessionExpires": "Session expires",
     "dashboardReady": "Your dashboard",
-    "dashboardReadyBody": "Wave 2 has shipped: sign-in lands on your dashboard now. Open it here or from the top bar.",
+    "dashboardReadyBody": "Wave 2 has shipped: sign-in lands on your dashboard now. Open it here or from the sidebar.",
     "openDashboard": "Open dashboard"
   },
   "nav": {
     "home": "Home",
     "dashboard": "Dashboard",
     "kam": "KAM",
-    "operations": "Operations"
+    "operations": "Operations",
+    "sections": {
+      "overview": "Overview",
+      "dashboards": "Dashboards"
+    },
+    "navigation": "Main navigation",
+    "collapse": "Collapse navigation",
+    "expand": "Expand navigation"
+  },
+  "shell": {
+    "skipToContent": "Skip to content",
+    "searchLabel": "Global search",
+    "searchPlaceholder": "Search clients, cases, users",
+    "searchGap": "Global search is not wired yet: there is no cross-entity search endpoint — clients and users have their own search and cases have none. Each workspace ships its own filters.",
+    "notifications": "Notifications",
+    "notificationsGap": "There is no \"my notifications\" endpoint yet (backend gap B7); the bell fetches nothing.",
+    "offline": "You are offline. Screens will retry once the connection returns.",
+    "errorTitle": "This screen hit an unexpected error",
+    "errorBody": "The rest of the console still works. Reload to try this screen again.",
+    "reload": "Reload",
+    "idleTitle": "Still working?",
+    "idleBody": "You have been idle for a while. You will be signed out in about {{minutes}} min unless you continue.",
+    "idleStay": "Stay signed in"
   },
   "dashboard": {
     "columns": {
@@ -203,6 +228,58 @@
       "reviewQueueBody": "The queue (client, code, country, submitted date, status, next action) needs a per-KAM review-queue endpoint; until then this card names the gap instead of showing sample rows.",
       "recentlyActioned": "Recently actioned by me",
       "recentlyActionedBody": "A cross-client \"by me\" trail is not exposed yet; the per-client audit exists, so this list names the gap instead of showing sample rows."
+    }
+  },
+  "status": {
+    "client": {
+      "Active": "Active",
+      "Inactive": "Inactive"
+    },
+    "caseStage": {
+      "Submitted": "Submitted",
+      "InProgress": "In progress",
+      "Pending": "Pending — action required",
+      "UnderReview": "Under review",
+      "Sufficient": "Sufficient",
+      "Finalised": "Finalised",
+      "HandedToQa": "Handed to QA",
+      "Cancelled": "Cancelled"
+    },
+    "caseStatus": {
+      "None": "—",
+      "AgentReview": "Agent review",
+      "ParallelChecksRunning": "Checks running",
+      "AggregationPending": "Aggregation pending",
+      "Aggregated": "Aggregated",
+      "InsufficiencyIdentified": "Insufficiency identified",
+      "RaisedToApplicant": "Raised to applicant",
+      "FollowUp1Issued": "Follow-up 1 issued",
+      "FollowUp2Issued": "Follow-up 2 issued",
+      "ResponseReceived": "Response received",
+      "Resolved": "Resolved",
+      "Returned": "Returned",
+      "FulfilmentUnsuccessful": "Fulfilment unsuccessful",
+      "CorrectionsReceived": "Corrections received",
+      "AwaitingFinalisation": "Awaiting finalisation",
+      "ClientDeactivated": "Client deactivated"
+    },
+    "insufficiency": {
+      "Identified": "Identified",
+      "RaisedToApplicant": "Raised to applicant",
+      "FollowUp1Issued": "Follow-up 1 issued",
+      "FollowUp2Issued": "Follow-up 2 issued",
+      "ResponseReceived": "Response received",
+      "Resolved": "Resolved",
+      "Returned": "Returned",
+      "FulfilmentUnsuccessful": "Fulfilment unsuccessful",
+      "HandedToQa": "Handed to QA"
+    },
+    "band": {
+      "Green": "Green",
+      "Amber": "Amber",
+      "Red": "Red",
+      "Purple": "Purple",
+      "Black": "Black"
     }
   }
 }

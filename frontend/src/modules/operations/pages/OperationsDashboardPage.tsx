@@ -1,13 +1,17 @@
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
-import { Alert, Card, Col, Row, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Card, Col, Row, Skeleton, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/app/AuthProvider';
+import { useCan } from '@/app/permissions';
+import { DataTable } from '@/components/DataTable';
 import { ErrorState } from '@/components/ErrorState';
 import { GapTag } from '@/components/GapTag';
 import { KpiTile } from '@/components/KpiTile';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusTag } from '@/components/StatusTag';
 import { queryErrorText } from '@/components/queryHelpers';
 import {
   canReadCaseDesk,
@@ -24,14 +28,6 @@ import {
 import type { CaseListRow, InsufficiencyListRow, SlaBand, StaffListRow } from '@/types/api';
 
 const SLA_BANDS: SlaBand[] = ['Green', 'Amber', 'Red', 'Purple', 'Black'];
-
-const BAND_COLOR: Record<string, string> = {
-  Green: 'green',
-  Amber: 'gold',
-  Red: 'red',
-  Purple: 'purple',
-  Black: 'default',
-};
 
 /** The slice of a TanStack result the tiles and tables read; keeps the sub-components decoupled. */
 interface QuerySlice<TData> {
@@ -81,25 +77,20 @@ function ListCard<T extends object>({
 
   return (
     <Card title={title} extra={extra} style={{ height: '100%' }}>
-      {query.isError ? (
-        <ErrorState
-          message={queryErrorText(query.error, t)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-        />
-      ) : (
-        <Table<T>
-          rowKey={rowKey}
-          size="small"
-          loading={query.isPending}
-          columns={columns}
-          dataSource={query.data?.items ?? []}
-          pagination={false}
-          scroll={{ x: 640 }}
-          locale={{ emptyText }}
-        />
-      )}
+      <DataTable<T>
+        rowKey={rowKey}
+        size="small"
+        loading={query.isPending}
+        error={query.isError ? queryErrorText(query.error, t) : undefined}
+        onRetry={() => {
+          void query.refetch();
+        }}
+        columns={columns}
+        dataSource={query.data?.items ?? []}
+        pagination={false}
+        scroll={{ x: 640 }}
+        emptyText={emptyText}
+      />
     </Card>
   );
 }
@@ -134,9 +125,7 @@ function SlaPressureCard({
         <Space direction="vertical" size="small" style={{ width: '100%' }}>
           {SLA_BANDS.map((band) => (
             <div key={band} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <Tag color={BAND_COLOR[band] ?? 'default'} style={{ marginInlineEnd: 0 }}>
-                {band}
-              </Tag>
+              <StatusTag kind="band" value={band} />
               <Typography.Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {byBand?.[band] ?? 0}
               </Typography.Text>
@@ -156,9 +145,9 @@ function SlaPressureCard({
  */
 export function OperationsDashboardPage() {
   const { t } = useTranslation();
-  const { user, can } = useAuth();
+  const { user } = useAuth();
   const caseDesk = canReadCaseDesk(user);
-  const canReadUsers = can('users.read');
+  const canReadUsers = useCan('users.read');
 
   const totalCases = useTotalCases();
   const completedCases = useCompletedCases();
@@ -187,14 +176,15 @@ export function OperationsDashboardPage() {
       title: t('dashboard.operations.columns.stage'),
       dataIndex: 'stage',
       key: 'stage',
-      width: 120,
-      render: (value: string) => <Tag>{value}</Tag>,
+      width: 180,
+      render: (value: string) => <StatusTag kind="caseStage" value={value} />,
     },
     {
       title: t('dashboard.operations.columns.status'),
       dataIndex: 'status',
       key: 'status',
-      width: 120,
+      width: 160,
+      render: (value?: string | null) => <StatusTag kind="caseStatus" value={value} />,
     },
     {
       title: t('dashboard.operations.columns.submitted'),
@@ -229,8 +219,8 @@ export function OperationsDashboardPage() {
       title: t('dashboard.operations.columns.band'),
       dataIndex: 'band',
       key: 'band',
-      width: 100,
-      render: (value: string) => <Tag color={BAND_COLOR[value] ?? 'default'}>{value}</Tag>,
+      width: 110,
+      render: (value: string) => <StatusTag kind="band" value={value} />,
     },
     {
       title: t('dashboard.operations.columns.raised'),
@@ -326,19 +316,17 @@ export function OperationsDashboardPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          {t('dashboard.operations.title')}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 4 }}>
-          {t('dashboard.operations.subtitle')}
-        </Typography.Paragraph>
-        {caseDesk ? (
-          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-            {t('dashboard.operations.casesScopeGap', { gap: 'B5' })} <GapTag gap="B5" />
-          </Typography.Paragraph>
-        ) : null}
-      </div>
+      <PageHeader
+        title={t('dashboard.operations.title')}
+        subtitle={t('dashboard.operations.subtitle')}
+        note={
+          caseDesk ? (
+            <>
+              {t('dashboard.operations.casesScopeGap', { gap: 'B5' })} <GapTag gap="B5" />
+            </>
+          ) : undefined
+        }
+      />
 
       {!caseDesk ? <Alert type="info" showIcon message={t('dashboard.operations.caseDeskNotice')} /> : null}
 

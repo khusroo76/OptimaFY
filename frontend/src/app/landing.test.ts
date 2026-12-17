@@ -87,7 +87,8 @@ describe('navPathsFor', () => {
 
   it('never offers /dashboard to a key account manager', () => {
     const kam = staff({ roleCodes: ['key_account_manager'], permissions: ['clients.read'] });
-    expect(navPathsFor(kam)).toEqual(['/home', '/kam']);
+    // /operations is the shared desk board (its tiles gate themselves), so it stays open to every role.
+    expect(navPathsFor(kam)).toEqual(['/home', '/kam', '/operations']);
   });
 
   it('offers the KAM board and operations to an operations role that can read clients', () => {
@@ -102,7 +103,8 @@ describe('navPathsFor', () => {
     ]);
   });
 
-  it('gives a role with no dashboard only /home', () => {
-    expect(navPathsFor(staff({ roleCodes: ['auditor'] }))).toEqual(['/home']);
+  it('offers every code-free entry to a role with no permission codes', () => {
+    // /home and /operations carry no permission in menu.ts, so the menu shows them to every staff member.
+    expect(navPathsFor(staff({ roleCodes: ['auditor'] }))).toEqual(['/home', '/operations']);
   });
 });

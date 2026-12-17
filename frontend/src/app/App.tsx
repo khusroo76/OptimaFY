@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { RouterProvider } from 'react-router-dom';
 import { AuthProvider } from '@/app/AuthProvider';
 import { router } from '@/app/router';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { antdTheme } from '@/theme/antdTheme';
 
 const queryClient = new QueryClient({
@@ -31,7 +33,10 @@ export function App() {
       <AntApp>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <RouterProvider router={router} />
+            <OfflineBanner />
+            <ErrorBoundary>
+              <RouterProvider router={router} />
+            </ErrorBoundary>
           </AuthProvider>
         </QueryClientProvider>
       </AntApp>

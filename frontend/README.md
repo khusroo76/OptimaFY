@@ -9,7 +9,7 @@ i18next (English / العربية, RTL). This is the staff console; the roadmap 
 | Wave | Scope | Status |
 | ---- | ----- | ------ |
 | 0 | Login (FR-01…FR-09), auth/session/i18n/theme foundations | shipped |
-| 1 | Shell: navigation rail, route menu, breadcrumbs | not started (the topbar carries the interim nav from `navPathsFor`) |
+| 1 | Shell: sidebar from `menu.ts`, breadcrumbs, topbar, shared widgets, session/offline UX (FR-10…FR-16) | shipped — the bell states the B7 gap instead of fetching notifications; global search is disabled until a cross-entity endpoint exists |
 | 2 | Dashboards (`/dashboard`, `/kam`, `/operations`) | shipped — admin and operations boards live; KAM slices that need the review queue (B3) render `—` with the gap named |
 
 ## Prerequisites
@@ -80,13 +80,17 @@ read it from the network response while wiring the step up. A replayed code answ
 
 ```
 src/
-  app/            App root, router, AuthProvider, route guards, landing map
+  app/            App root, router (lazy routes), AuthProvider (token rotation, storage-event sync),
+                  route guards, landing map, permission wrappers (useCan / <Can>), session timing
+                  rules, useOnline hook
   components/     shared UI (wordmark, language switch, field, error state, sample badge, KpiTile,
-                  GapTag, query helpers, shell)
+                  GapTag, query helpers, PageHeader, EmptyState, StatusTag, DataTable,
+                  ErrorBoundary, OfflineBanner, layout/{AppShell, SessionWatch})
   config/         env reader (build-time only)
   i18n/           i18next bootstrap + en/ar locale JSON (key parity is tested)
   modules/        auth/ (pages, zod schemas, error mapping), home/ (fallback landing),
                   dashboard/ (admin board + hooks), kam/ (KAM board), operations/ (board + hooks)
+  routes/         menu.ts — the one menu tree (sections, entries, permissions, breadcrumbs)
   services/       session store, axios instance + envelope handling, auth API, Wave 2 reads
                   (coreApi, operationsApi)
   styles/         design tokens (CSS variables) and global CSS
@@ -97,12 +101,16 @@ src/
 
 ## Tests
 
-`npm test` runs 91 tests: session storage/expiry, envelope/error mapping, en/ar key parity,
-zod schemas, role → landing map + shell navigation, the Wave 2 service reads, an integration test of
-the login + OTP flow (including the return-to-attempted-route guard), route-guard tests
-(`RequirePermission` / `RequireAuth` / `RequireGuest` against the real `AuthProvider`), and render
-suites for the three dashboards (tile values, permission-gated queries that never fire without the
-code, and the gap copy that replaces sample rows).
+`npm test` runs 160 tests in 23 files: session storage/expiry, envelope/error mapping, en/ar key
+parity, zod schemas, role → landing map, the Wave 2 service reads, an integration test of the login +
+OTP flow (including the return-to-attempted-route guard), route-guard tests (`RequirePermission` /
+`RequireAuth` / `RequireGuest` against the real `AuthProvider`, plus cross-tab sign-out through the
+`storage` event), the menu tree (`routes/menu.test.ts`), the shell (`components/layout/AppShell.test.tsx`
+— visible entries, breadcrumbs, navigation, disabled search, B7 bell, sign-out), the idle guard
+(`SessionWatch`), the shared widgets (`DataTable`, `StatusTag`, `ErrorBoundary`, `OfflineBanner`,
+`queryHelpers`), `useCan` / `<Can>`, the session timing rules, and render suites for the three
+dashboards (tile values, permission-gated queries that never fire without the code, and the gap copy
+that replaces sample rows).
 
 Two environment notes for anyone extending the tests:
 
