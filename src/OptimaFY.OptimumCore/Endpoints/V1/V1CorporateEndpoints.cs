@@ -2,9 +2,13 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using OptimaFY.Core.Common.Errors;
+using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Security;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.Applicants;
 using OptimaFY.OptimumCore.Application.Corporates;
+using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Web;
 
@@ -132,8 +136,120 @@ public static class V1CorporateEndpoints
             .WithName("V1CorporateWallet");
 
         MapPortalUsers(corporate);
+        MapCases(corporate);
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// The B2B case surface (roadmap item 19, slice 5): the packages of the corporate's client, the
+    /// submission on behalf of an applicant, the case dashboard and one case view. Every handler scopes to
+    /// the token's corporate - the corporate id never comes from the body - and the service runs the trade
+    /// gate (<c>create_case</c> for a submission, an Active corporate for the reads).
+    /// </summary>
+    private static void MapCases(RouteGroupBuilder corporate)
+    {
+        corporate.MapGet("/packages", async (
+                ClaimsPrincipal principal,
+                CorporateGate gate,
+                ApplicantPackageCatalog catalog,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), cancellationToken: cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                if (context.Value.Corporate.ClientId is not { } clientId)
+                {
+                    return V1Response.Fail(AppError.Create(
+                        ErrorCodes.CorporateClientMissing,
+                        "The corporate is not bound to a client yet, so it has no packages."));
+                }
+
+                return (await catalog.ListForClientAsync(clientId, cancellationToken)).Match(
+                    packages => V1Response.Ok(packages),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePackages");
+
+        corporate.MapGet("/packages/{packageCode}", async (
+                ClaimsPrincipal principal,
+                string packageCode,
+                CorporateGate gate,
+                ApplicantPackageCatalog catalog,
+                CancellationToken cancellationToken) =>
+            {
+                var context = await gate.RequireActiveAsync(
+                    SubjectOf(principal), cancellationToken: cancellationToken);
+
+                if (context.IsFailure)
+                {
+                    return V1Response.Fail(context.Error!);
+                }
+
+                if (context.Value.Corporate.ClientId is not { } clientId)
+                {
+                    return V1Response.Fail(AppError.Create(
+                        ErrorCodes.CorporateClientMissing,
+                        "The corporate is not bound to a client yet, so it has no packages."));
+                }
+
+                return (await catalog.GetForClientAsync(clientId, packageCode, cancellationToken)).Match(
+                    package => V1Response.Ok(package),
+                    error => V1Response.Fail(error));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporatePackage");
+
+        corporate.MapPost("/cases", async (
+                ClaimsPrincipal principal,
+                CorporateCaseSubmitRequest request,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+                (await cases.SubmitAsync(SubjectOf(principal), request, cancellationToken)).Match(
+                    created => V1Response.Created(created, $"Case {created.ReferenceNumber} submitted."),
+                    error => V1Response.Fail(error, "applicantName")))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateSubmitCase");
+
+        corporate.MapGet("/cases", async (
+                ClaimsPrincipal principal,
+                string? status,
+                string? keyword,
+                DateTimeOffset? from,
+                DateTimeOffset? to,
+                int? pageNumber,
+                int? pageSize,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+            {
+                var page = V1Paging.Normalise(pageNumber, pageSize);
+
+                return (await cases.ListAsync(
+                    SubjectOf(principal),
+                    new CorporateCaseQuery(status, keyword, from, to, page.Page, page.PageSize),
+                    cancellationToken)).Match(
+                    list => V1Response.Ok(list),
+                    error => V1Response.Fail(error, "status"));
+            })
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateCases");
+
+        corporate.MapGet("/cases/{referenceNumber}", async (
+                ClaimsPrincipal principal,
+                string referenceNumber,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+                (await cases.GetAsync(SubjectOf(principal), referenceNumber, cancellationToken)).Match(
+                    detail => V1Response.Ok(detail),
+                    error => V1Response.Fail(error)))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateCase");
     }
 
     /// <summary>

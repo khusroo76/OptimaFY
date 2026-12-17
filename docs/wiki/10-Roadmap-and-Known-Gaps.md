@@ -460,7 +460,21 @@ corporate (`corporate_not_active`), a missing permission and a deactivated accou
 (list, invite, edit, remove, resend — gated on `manage_users`); and `permissions` on the member request and
 response.
 
-**Still open:** the B2B case submission and the three payment methods' draw-down, corporate-specific email
+**Built since (slice 5, CaseEngine migration `AddCaseSubmitter`):** the B2B submission — a corporate user
+with `create_case` submits on behalf of an applicant, the applicant row is created once per client and
+mailbox (`{CLIENTCODE}:{email}`, so the person keeps the case and can be given a password later), and the
+intake carries `SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName` onto the case
+(`CaseFile` columns, `CaseResponse`, `CaseListItem`, `ApplicantCaseItem`); CaseEngine's internal
+`GET /internal/cases/by-corporate/{corporateId}` and `.../by-reference/{reference}` (a reference another
+corporate submitted answers 404); the portal's `GET /corporate/packages[/{packageCode}]` (the corporate's
+client catalogue), `POST /corporate/cases`, `GET /corporate/cases` (cards: total / pending / in progress /
+closed; filters: status, keyword, date window; paging; rows print client, applicant, package, submitted by;
+only own rows without `view_all_cases`) and `GET /corporate/cases/{referenceNumber}`; the IMS corporate
+Applications tab (`GET /corporates/{id}/applications` and `/applications/summary`); `corporate_client_missing`
+(409) for a corporate with no client; and the `corporate.case-submitted` audit action.
+
+**Still open:** the three payment methods' draw-down (slice 6), the corporate-side insufficiency document
+upload and notification log (deferred from slice 5), corporate-specific email
 wording (the code and password-changed emails reuse the applicant templates), logo upload, and the
 *Filter by Services* filters (the corporate is now bound to a client, but not to a service or a form type).
 
@@ -475,7 +489,7 @@ auto-approved without a payment method **signs in but is refused at submission**
 |---|---|---|
 | 3 | Client binding + the item-18 gate (above) | **built** |
 | 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | **built** |
-| 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | planned |
+| 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | **built** (insufficiency upload / notification log still open) |
 | 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | planned |
 | 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | planned |
 | 8 | IMS List Corporate and detail tabs catch-up (KPIs, filters, counters, Applications/Users/Billing tabs, export if the client list has one) | planned |

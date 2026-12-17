@@ -202,6 +202,15 @@ namespace OptimaFY.CaseEngine.Migrations
                     b.Property<DateTimeOffset>("SubmittedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("SubmittedByCorporateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SubmittedByUserId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SubmittedByUserName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ReferenceNumber")

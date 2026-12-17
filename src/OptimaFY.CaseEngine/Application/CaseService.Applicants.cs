@@ -44,6 +44,50 @@ public sealed partial class CaseService
                 file.Configuration?.Package?.PackageCode,
                 file.SubmittedAt,
                 file.LastTransitionAt,
-                file.ClosedAt)).ToArray());
+                file.ClosedAt,
+                file.SubmittedByCorporateId,
+                file.SubmittedByUserId,
+                file.SubmittedByUserName,
+                file.ApplicantName)).ToArray());
+    }
+
+    /// <summary>
+    /// Every case one corporate submitted through the portal (roadmap item 19, slice 5), newest first, capped
+    /// at 200. An empty id answers an empty list rather than every case: the filter is the only thing keeping
+    /// one corporate out of another's list.
+    /// </summary>
+    public async Task<CorporateCasesResult> GetForCorporateAsync(
+        Guid corporateId,
+        CancellationToken cancellationToken = default)
+    {
+        if (corporateId == Guid.Empty)
+        {
+            return new CorporateCasesResult(corporateId, []);
+        }
+
+        var files = await _db.Cases
+            .AsNoTracking()
+            .Where(file => file.SubmittedByCorporateId == corporateId)
+            .OrderByDescending(file => file.SubmittedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        return new CorporateCasesResult(
+            corporateId,
+            files.Select(file => new ApplicantCaseItem(
+                file.Id,
+                file.ReferenceNumber,
+                file.CustomerId,
+                file.Stage,
+                file.Status,
+                file.PortalStatus,
+                file.Configuration?.Package?.PackageCode,
+                file.SubmittedAt,
+                file.LastTransitionAt,
+                file.ClosedAt,
+                file.SubmittedByCorporateId,
+                file.SubmittedByUserId,
+                file.SubmittedByUserName,
+                file.ApplicantName)).ToArray());
     }
 }

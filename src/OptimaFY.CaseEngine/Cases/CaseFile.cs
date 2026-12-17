@@ -43,6 +43,15 @@ public sealed partial class CaseFile
 
     public string? SubjectName { get; private set; }
 
+    // Roadmap item 19, slice 5: a case submitted through the corporate portal carries who submitted it, so
+    // the IMS list can print "SUBMITTED BY" and a corporate can find its own cases. All three stay null
+    // for an applicant's own submission.
+    public Guid? SubmittedByCorporateId { get; private set; }
+
+    public string? SubmittedByUserId { get; private set; }
+
+    public string? SubmittedByUserName { get; private set; }
+
     /// <summary>
     /// Customer (client) the case belongs to. The insuff engine uses it to pick the response window, so
     /// it must be carried on every event that can raise an insufficiency.
@@ -119,7 +128,10 @@ public sealed partial class CaseFile
         string? subjectName,
         DateTimeOffset now,
         string? customerId = null,
-        string? applicantPhone = null)
+        string? applicantPhone = null,
+        Guid? submittedByCorporateId = null,
+        string? submittedByUserId = null,
+        string? submittedByUserName = null)
     {
         var file = new CaseFile
         {
@@ -130,6 +142,11 @@ public sealed partial class CaseFile
             ApplicantEmail = applicantEmail,
             ApplicantPhone = string.IsNullOrWhiteSpace(applicantPhone) ? null : applicantPhone.Trim(),
             SubjectName = subjectName,
+            SubmittedByCorporateId = submittedByCorporateId,
+            SubmittedByUserId = string.IsNullOrWhiteSpace(submittedByUserId) ? null : submittedByUserId.Trim(),
+            SubmittedByUserName = string.IsNullOrWhiteSpace(submittedByUserName)
+                ? null
+                : submittedByUserName.Trim(),
             CustomerId = string.IsNullOrWhiteSpace(customerId) ? null : customerId.Trim(),
             Stage = CaseStage.Submitted,
             Status = CaseStatusId.None,

@@ -170,6 +170,33 @@ public sealed class Applicant
     };
 
     /// <summary>
+    /// An applicant a corporate user submitted a case on behalf of (roadmap item 19, slice 5): the row exists
+    /// so the person owns the case and can be given a password later through the forgot-password flow. It is
+    /// addressed like any self-registered applicant - <c>{CLIENTCODE}:{email}</c> - and belongs to the
+    /// corporate's client.
+    /// </summary>
+    public static Applicant RegisterOnBehalf(
+        string clientCode,
+        string email,
+        string fullName,
+        string? phoneNumber,
+        DateTimeOffset now)
+    {
+        var normalisedEmail = NormaliseEmail(email);
+
+        return new Applicant
+        {
+            ExternalId = ComposeExternalId(clientCode, normalisedEmail),
+            Email = normalisedEmail,
+            FullName = fullName.Trim(),
+            CustomerId = clientCode.Trim().ToUpperInvariant(),
+            PhoneNumber = Blank(phoneNumber),
+            IsActive = true,
+            CreatedAt = now,
+        };
+    }
+
+    /// <summary>
     /// Self sign-up against a published client. The applicant is active from the start: ownership of the
     /// mailbox is proven by the one-time code at sign-in, not by a second confirmation link.
     /// </summary>

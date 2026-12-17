@@ -11,7 +11,10 @@ public sealed record SubmitCaseRequest(
     string ApplicantEmail,
     string? SubjectName = null,
     string? CustomerId = null,
-    string? ApplicantPhone = null);
+    string? ApplicantPhone = null,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserId = null,
+    string? SubmittedByUserName = null);
 
 public sealed record AssignCaseRequest(string AgentId);
 
@@ -47,7 +50,10 @@ public sealed record IntakeCaseRequest(
     IReadOnlyList<string>? SelectedOptionalChecks = null,
     string? FreeText = null,
     string? Locale = null,
-    IReadOnlyList<IntakeDocument>? Documents = null);
+    IReadOnlyList<IntakeDocument>? Documents = null,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserId = null,
+    string? SubmittedByUserName = null);
 
 /// <summary>
 /// One check of a case. <c>CheckCode</c> is the identity of the check; <c>Family</c> is the reporting bucket
@@ -95,7 +101,10 @@ public sealed record CaseResponse(
     int? PackageVersion = null,
     decimal? PackagePrice = null,
     string? PackageCurrency = null,
-    decimal? QuoteTotal = null)
+    decimal? QuoteTotal = null,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserId = null,
+    string? SubmittedByUserName = null)
 {
     public static CaseResponse From(CaseFile file) => new(
         file.Id,
@@ -137,7 +146,10 @@ public sealed record CaseResponse(
         file.Configuration?.Package?.Currency,
         file.Configuration is null || file.Configuration.Package is null
             ? null
-            : file.Configuration.QuoteTotal);
+            : file.Configuration.QuoteTotal,
+        file.SubmittedByCorporateId,
+        file.SubmittedByUserId,
+        file.SubmittedByUserName);
 }
 
 /// <summary>Row of the agent worklist ("My cases") and of the applicant's case history.</summary>
@@ -150,11 +162,14 @@ public sealed record CaseListItem(
     PortalStatus PortalStatus,
     string? OwnerAgentId,
     DateTimeOffset SubmittedAt,
-    DateTimeOffset LastTransitionAt)
+    DateTimeOffset LastTransitionAt,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserName = null)
 {
     public static CaseListItem From(CaseFile file) => new(
         file.Id, file.ReferenceNumber, file.ApplicantName, file.Stage, file.Status,
-        file.PortalStatus, file.OwnerAgentId, file.SubmittedAt, file.LastTransitionAt);
+        file.PortalStatus, file.OwnerAgentId, file.SubmittedAt, file.LastTransitionAt,
+        file.SubmittedByCorporateId, file.SubmittedByUserName);
 }
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount)
@@ -169,7 +184,8 @@ public sealed record CaseQuery(
     bool? Open = null,
     int Page = 1,
     int PageSize = 25,
-    IReadOnlyCollection<string>? ClientCodes = null);
+    IReadOnlyCollection<string>? ClientCodes = null,
+    Guid? CorporateId = null);
 
 /// <summary>
 /// One in-flight case, as OptimumCore sees it when it has to decide whether a definition may be
@@ -216,13 +232,27 @@ public sealed record ApplicantCaseItem(
     string? PackageCode,
     DateTimeOffset SubmittedAt,
     DateTimeOffset LastTransitionAt,
-    DateTimeOffset? ClosedAt);
+    DateTimeOffset? ClosedAt,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserId = null,
+    string? SubmittedByUserName = null,
+    string? ApplicantName = null);
 
 /// <summary>
 /// Every case of one applicant, newest first. OptimumCore reads it for the dashboard and for the profile lock
 /// (any case that has not reached a terminal stage locks the profile).
 /// </summary>
 public sealed record ApplicantCasesResult(string ApplicantId, IReadOnlyList<ApplicantCaseItem> Cases)
+{
+    public int Count => Cases.Count;
+}
+
+/// <summary>
+/// Every case a corporate submitted through the portal, newest first (roadmap item 19, slice 5). The
+/// corporate dashboard, the IMS Applications tab and the corporate ownership check of one reference all
+/// read this one internal answer.
+/// </summary>
+public sealed record CorporateCasesResult(Guid CorporateId, IReadOnlyList<ApplicantCaseItem> Cases)
 {
     public int Count => Cases.Count;
 }

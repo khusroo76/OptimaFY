@@ -288,6 +288,9 @@ public static class ErrorCodes
     /// <summary>The corporate user's permissions do not include the one the action needs (roadmap item 19, slice 4).</summary>
     public const string CorporatePermissionDenied = "corporate_permission_denied";
 
+    /// <summary>The corporate is not bound to a client yet, so it has no packages to submit against (slice 5).</summary>
+    public const string CorporateClientMissing = "corporate_client_missing";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -350,6 +353,7 @@ public static class ErrorCodes
             or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
             or DuplicateProCode
             or DuplicateCorporateEmail or CorporateWalletInsufficient or CorporateWalletCurrencyMismatch
+            or CorporateClientMissing
             or DuplicateApplicant or CaseInProgress => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,

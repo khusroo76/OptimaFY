@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 644 tests, all green
+dotnet test tests/OptimaFY.Tests          # 648 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -54,6 +54,7 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Corporate passwords | `OptimumCore/CorporatePasswordTests` | A change request needs the right current password, a mismatch or weak new password is refused **without** burning the code, a wrong code is `otp_invalid`, confirm replaces the password, revokes the session, audits and queues `auth.password-changed`, forgot-password names the account and issues a reset code, an invited member sets a first password through the forgot flow, a sign-in code cannot open a password reset, and a suspended corporate cannot replace a password |
 | Corporate client binding (item 18) | `OptimumCore/CorporateClientBindingTests` | The public picker lists only active, published clients with the business-partner switch on, an unknown or closed client is refused at registration, a registration binds the client and carries the profile fields, the portal edits the new fields but cannot rebind the client, a client with auto-approval lands the corporate `Active`, the IMS list filters by `clientCode` and prints the reviewer's name, and the IMS can rebind a corporate |
 | Corporate permissions | `OptimumCore/CorporatePermissionTests` | The primary owner's token carries all four `corporate_permission` claims with the role still `pro`, a member holds only what is granted and the array replaces wholesale, the primary owner cannot be demoted and an unknown code is refused, the gate refuses a pending corporate, a missing permission and a deactivated user, and an invited member signs in with the granted permissions (a refresh re-reads them from the row) |
+| Corporate B2B cases | `OptimumCore/CorporateCaseSubmissionTests` | A corporate user submits on behalf of an applicant and the intake carries the corporate, the user and the user's name (the applicant row is created once under `{CLIENTCODE}:{email}`), the dashboard cards / status / keyword / date filters hold and a member without `view_all_cases` sees only their own rows and is refused another user's detail, a pending corporate and a member without `create_case` are refused, and the IMS Applications tab lists every case with its cards |
 | Client portal features (item 18) | `OptimumCore/ClientPortalFeatureTests` | Both switches default off, an omitted switch keeps its value, turning registration off turns auto-approval off with it, and an unknown client is not found |
 | Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
 | Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |

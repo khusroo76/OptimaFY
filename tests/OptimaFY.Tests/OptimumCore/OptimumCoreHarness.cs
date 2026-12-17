@@ -9,6 +9,7 @@ using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Application;
 using OptimaFY.OptimumCore.Application.Applicants;
 using OptimaFY.OptimumCore.Application.Clients;
+using OptimaFY.OptimumCore.Application.Corporates;
 using OptimaFY.OptimumCore.Application.V1;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
@@ -201,8 +202,13 @@ internal sealed class TestApplicantCases : IApplicantCaseGateway
             created.CaseId, reference, request.ClientCode, "Submitted", "None", "InProgress",
             request.PackageCode, OptimumCoreHarness.Now, OptimumCoreHarness.Now, null));
 
+        Created?.Invoke(request, created);
+
         return Task.FromResult(Result<ApplicantCaseCreated>.Ok(created));
     }
+
+    /// <summary>Lets the corporate case gateway pick up what the intake created (the corporate submitter).</summary>
+    public Action<ApplicantIntakeRequest, ApplicantCaseCreated>? Created { get; set; }
 
     public Task<Result<ApplicantCaseDetail>> GetCaseAsync(
         Guid applicantId,
@@ -220,6 +226,98 @@ internal sealed class TestApplicantCases : IApplicantCaseGateway
         return detail is not null
                && string.Equals(detail.ReferenceNumber, referenceNumber, StringComparison.OrdinalIgnoreCase)
                && string.Equals(detail.ApplicantId, applicantId.ToString("D"), StringComparison.Ordinal)
+            ? Task.FromResult(Result<ApplicantCaseDetail>.Ok(detail))
+            : Task.FromResult(Result<ApplicantCaseDetail>.Fail(
+                ErrorCodes.NotFound, $"Case '{referenceNumber}' does not exist."));
+    }
+}
+
+/// <summary>
+/// Stands in for CaseEngine's by-corporate surface: the corporate case dashboard, the IMS Applications tab
+/// and the ownership check of one reference. A submission through the intake is recorded here too, so the
+/// submitter stamp is visible to the dashboard read.
+/// </summary>
+internal sealed class TestCorporateCases : ICorporateCaseGateway
+{
+    private readonly List<(Guid CorporateId, CorporateCaseSummary Summary)> _cases = [];
+
+    public bool Unavailable { get; set; }
+
+    public ApplicantCaseDetail? Detail { get; set; }
+
+    public TestCorporateCases Seed(
+        Guid corporateId,
+        string referenceNumber = "FY-B2B-0001",
+        string stage = "Submitted",
+        string portalStatus = "InProgress",
+        string? submittedByUserId = null,
+        string? submittedByUserName = null,
+        string? applicantName = "Layla Hassan",
+        DateTimeOffset? submittedAt = null,
+        string clientCode = "ACME")
+    {
+        var at = submittedAt ?? OptimumCoreHarness.Now;
+
+        _cases.Add((corporateId, new CorporateCaseSummary(
+            Guid.NewGuid(), referenceNumber, clientCode, stage, "None", portalStatus, "PACK_STANDARD",
+            at, at,
+            stage is "Finalised" or "HandedToQa" or "Cancelled" ? at : null,
+            corporateId, submittedByUserId, submittedByUserName, applicantName)));
+
+        return this;
+    }
+
+    public void Record(ApplicantIntakeRequest request, ApplicantCaseCreated created)
+    {
+        if (request.SubmittedByCorporateId is not { } corporateId)
+        {
+            return;
+        }
+
+        _cases.Add((corporateId, new CorporateCaseSummary(
+            created.CaseId,
+            created.ReferenceNumber,
+            request.ClientCode,
+            created.Stage,
+            created.Status,
+            created.PortalStatus,
+            created.PackageCode,
+            created.SubmittedAt,
+            created.SubmittedAt,
+            null,
+            corporateId,
+            request.SubmittedByUserId,
+            request.SubmittedByUserName,
+            request.ApplicantName)));
+    }
+
+    public Task<Result<CorporateCasesPayload>> GetAsync(
+        Guid corporateId,
+        CancellationToken cancellationToken = default) =>
+        Unavailable
+            ? Task.FromResult(Result<CorporateCasesPayload>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."))
+            : Task.FromResult(Result<CorporateCasesPayload>.Ok(new CorporateCasesPayload(
+                corporateId,
+                _cases.Where(item => item.CorporateId == corporateId)
+                    .Select(item => item.Summary)
+                    .ToArray())));
+
+    public Task<Result<ApplicantCaseDetail>> GetCaseAsync(
+        Guid corporateId,
+        string referenceNumber,
+        CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            return Task.FromResult(Result<ApplicantCaseDetail>.Fail(
+                ErrorCodes.DependencyUnavailable, "CaseEngine is not reachable."));
+        }
+
+        var detail = Detail;
+
+        return detail is not null
+               && string.Equals(detail.ReferenceNumber, referenceNumber, StringComparison.OrdinalIgnoreCase)
             ? Task.FromResult(Result<ApplicantCaseDetail>.Ok(detail))
             : Task.FromResult(Result<ApplicantCaseDetail>.Fail(
                 ErrorCodes.NotFound, $"Case '{referenceNumber}' does not exist."));
@@ -265,12 +363,14 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         FixedSystemClock clock,
         TestInFlightCases inFlight,
         TestApplicantCases applicantCases,
+        TestCorporateCases corporateCases,
         TestNotifications notifications)
     {
         _provider = provider;
         Clock = clock;
         InFlight = inFlight;
         ApplicantCases = applicantCases;
+        CorporateCases = corporateCases;
         Notifications = notifications;
     }
 
@@ -282,6 +382,9 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
 
     /// <summary>The case engine's by-applicant state as the applicant portal sees it.</summary>
     public TestApplicantCases ApplicantCases { get; }
+
+    /// <summary>The case engine's by-corporate state as the corporate portal sees it.</summary>
+    public TestCorporateCases CorporateCases { get; }
 
     /// <summary>The notification engine's recipient history as the applicant portal sees it.</summary>
     public TestNotifications Notifications { get; }
@@ -296,13 +399,16 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         var clock = new FixedSystemClock(now ?? Now);
         var inFlight = new TestInFlightCases();
         var applicantCases = new TestApplicantCases();
+        var corporateCases = new TestCorporateCases();
         var notifications = new TestNotifications();
+        applicantCases.Created = corporateCases.Record;
         services.AddLogging();
         services.AddDbContext<OptimumCoreDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<ICurrentUser>(actor ?? TestCurrentUser.Administrator);
         services.AddSingleton<IInFlightCaseGateway>(inFlight);
         services.AddSingleton<IApplicantCaseGateway>(applicantCases);
+        services.AddSingleton<ICorporateCaseGateway>(corporateCases);
         services.AddSingleton<IApplicantNotificationGateway>(notifications);
         services.AddSingleton<IMrzReader, PassportMrzReader>();
         services.AddSingleton<IDocumentOcrEngine, StubDocumentOcrEngine>();
@@ -335,6 +441,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateMembers>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<UserAdmin>();
@@ -395,7 +502,7 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
             await scope.ServiceProvider.GetRequiredService<OptimumCoreDbContext>().Database.EnsureCreatedAsync();
         }
 
-        return new OptimumCoreHarness(provider, clock, inFlight, applicantCases, notifications);
+        return new OptimumCoreHarness(provider, clock, inFlight, applicantCases, corporateCases, notifications);
     }
 
     public async Task<T> ReadAsync<T>(Func<IServiceProvider, Task<T>> work)

@@ -84,8 +84,49 @@ public static class V1CorporateAdminEndpoints
         MapMembers(corporates);
         MapWallet(corporates);
         MapDemoRequests(corporates);
+        MapApplications(corporates);
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// The corporate detail screen's Applications tab (roadmap item 19, slice 5): the cards, the filtered
+    /// rows (submitted by printed) and the paging, read off CaseEngine's by-corporate surface.
+    /// </summary>
+    private static void MapApplications(RouteGroupBuilder corporates)
+    {
+        corporates.MapGet("/{corporateId:guid}/applications", async (
+                Guid corporateId,
+                string? status,
+                string? keyword,
+                DateTimeOffset? from,
+                DateTimeOffset? to,
+                int? pageNumber,
+                int? pageSize,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+            {
+                var page = V1Paging.Normalise(pageNumber, pageSize);
+
+                return (await cases.ListForImsAsync(
+                    corporateId,
+                    new CorporateCaseQuery(status, keyword, from, to, page.Page, page.PageSize),
+                    cancellationToken)).Match(
+                    list => V1Response.Ok(list),
+                    error => V1Response.Fail(error, "status"));
+            })
+            .RequirePermission(Permissions.CorporatesRead)
+            .WithName("V1CorporateApplications");
+
+        corporates.MapGet("/{corporateId:guid}/applications/summary", async (
+                Guid corporateId,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+                (await cases.SummaryForImsAsync(corporateId, cancellationToken)).Match(
+                    cards => V1Response.Ok(cards),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.CorporatesRead)
+            .WithName("V1CorporateApplicationsSummary");
     }
 
     private static void MapMembers(RouteGroupBuilder corporates)

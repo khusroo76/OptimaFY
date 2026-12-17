@@ -106,7 +106,10 @@ public sealed partial class CaseService
             request.SubjectName?.Trim(),
             now,
             resolution.ClientCode,
-            request.ApplicantPhone?.Trim());
+            request.ApplicantPhone?.Trim(),
+            request.SubmittedByCorporateId,
+            request.SubmittedByUserId,
+            request.SubmittedByUserName);
 
         if (_assignment.AutoAssign)
         {

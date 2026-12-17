@@ -108,6 +108,13 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAdmin>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateMembers>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
+
+// The corporate portal's window on CaseEngine: the cases one corporate submitted (roadmap item 19, slice 5).
+builder.Services.AddHttpClient<
+        OptimaFY.OptimumCore.Application.Corporates.ICorporateCaseGateway,
+        OptimaFY.OptimumCore.Application.Corporates.CaseEngineCorporateCases>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5));
 
 // Applicant case creation: package discovery, per-check documents with OCR, drafts, payment, submission,
 // case view, activity log and the draft reminder sweep.

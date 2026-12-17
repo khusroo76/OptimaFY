@@ -87,7 +87,10 @@ public sealed partial class CaseService
             request.SubjectName?.Trim(),
             now,
             request.CustomerId?.Trim(),
-            request.ApplicantPhone?.Trim());
+            request.ApplicantPhone?.Trim(),
+            request.SubmittedByCorporateId,
+            request.SubmittedByUserId,
+            request.SubmittedByUserName);
 
         if (_assignment.AutoAssign)
         {
@@ -166,6 +169,12 @@ public sealed partial class CaseService
             cases = cases.Where(file => file.ApplicantId == query.ApplicantId);
         }
 
+        // Roadmap item 19, slice 5: a corporate's own view and the IMS corporate Applications tab.
+        if (query.CorporateId is { } corporateId)
+        {
+            cases = cases.Where(file => file.SubmittedByCorporateId == corporateId);
+        }
+
         // The key account manager's view: only the clients it owns. An empty set matches nothing, which
         // is the intended "see nothing" answer - never "see everything".
         if (query.ClientCodes is not null)
@@ -204,6 +213,8 @@ public sealed partial class CaseService
                 file.OwnerAgentId,
                 file.SubmittedAt,
                 file.LastTransitionAt,
+                file.SubmittedByCorporateId,
+                file.SubmittedByUserName,
             })
             .ToArrayAsync(cancellationToken);
 
@@ -217,7 +228,9 @@ public sealed partial class CaseService
                 CaseStatusCatalog.ToPortalStatus(row.Stage),
                 row.OwnerAgentId,
                 row.SubmittedAt,
-                row.LastTransitionAt))
+                row.LastTransitionAt,
+                row.SubmittedByCorporateId,
+                row.SubmittedByUserName))
             .ToArray();
 
         return new PagedResult<CaseListItem>(items, page, pageSize, total);

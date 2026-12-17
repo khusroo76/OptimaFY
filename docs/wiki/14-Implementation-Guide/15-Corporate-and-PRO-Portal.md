@@ -1,10 +1,10 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-4).** Registration against a client (the item-18 business-partner
+> **Status: built (roadmap item 19, slices 1-5).** Registration against a client (the item-18 business-partner
 > switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger, the
-> corporate users and the corporate permission flags (with the portal's own `/users` surface) are implemented
-> and tested. The B2B case submission with its three payment methods is **not built yet** — see
-> [What is not built](#what-is-not-built-yet).
+> corporate users, the corporate permission flags (with the portal's own `/users` surface) and the B2B case
+> submission with the case dashboard (portal and IMS) are implemented and tested. The three payment methods'
+> draw-down is **not built yet** — see [What is not built](#what-is-not-built-yet).
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -210,6 +210,11 @@ change, because the session that asked for it is revoked too.
 | `PUT /api/v1/core/corporate/users/{proId}` | `pro` token + `manage_users` | Edit name/phone, replace `permissions`, activate or deactivate |
 | `DELETE /api/v1/core/corporate/users/{proId}` | `pro` token + `manage_users` | Remove a user (the primary owner is refused) |
 | `POST /api/v1/core/corporate/users/{proId}/resend-invite` | `pro` token + `manage_users` | Fresh invitation hash + set-password flag |
+| `GET /api/v1/core/corporate/packages` | `pro` token (Active) | The packages of the corporate's client, each with its checks and prices |
+| `GET /api/v1/core/corporate/packages/{packageCode}` | `pro` token (Active) | One package with the frozen field schema of each check |
+| `POST /api/v1/core/corporate/cases` | `pro` token + `create_case` | B2B submission on behalf of an applicant → **201** |
+| `GET /api/v1/core/corporate/cases` | `pro` token (Active) | Case dashboard: cards, filtered rows, paging |
+| `GET /api/v1/core/corporate/cases/{referenceNumber}` | `pro` token (Active) | One case view |
 
 The profile shape (`GET /profile`, also the `profile` of the verified session):
 
@@ -279,6 +284,73 @@ The wallet is the sum of its ledger, never a stored number:
 }
 ```
 
+### B2B case submission and the case dashboard
+
+A corporate user with `create_case` submits **on behalf of a person** - the applicant:
+
+```http
+POST /api/v1/core/corporate/cases
+
+{
+  "applicantName": "Huda Nasser",
+  "applicantEmail": "huda@example.com",
+  "applicantPhone": "966500000333",
+  "subjectName": null,
+  "packageCode": "PACK_STANDARD",
+  "selectedOptionalChecks": [],
+  "documents": [
+    { "checkCode": "SALARY", "fileName": "salary.pdf", "contentType": "application/pdf", "contentBase64": "JVBERi…" }
+  ]
+}
+```
+
+The handler runs the trade gate (`create_case`, Active corporate, `corporate_client_missing` when the corporate
+has no client), resolves the package against the corporate's client (`IntakeResolution`), finds or creates the
+applicant row for `{CLIENTCODE}:{email}` under that client, and sends the intake to CaseEngine with
+`submittedByCorporateId` / `submittedByUserId` / `submittedByUserName` stamped on the case. The applicant gets a
+`case.created` activity; the case creation is audited as `corporate.case-submitted`. A refused intake leaves no
+applicant row behind. Documents are validated by CaseEngine's intake (the same frozen-schema check the
+applicant portal gets).
+
+`GET /api/v1/core/corporate/cases` answers the dashboard:
+
+```json
+{
+  "cards": { "total": 3, "pending": 1, "inProgress": 1, "closed": 1 },
+  "rows": [
+    {
+      "caseId": "…",
+      "referenceNumber": "032026-ACME-000001",
+      "clientCode": "ACME",
+      "clientName": "Acme Identity Services",
+      "applicantName": "Huda Nasser",
+      "packageCode": "PACK_STANDARD",
+      "stage": "InProgress",
+      "status": "InProgress",
+      "portalStatus": "InProgress",
+      "submittedByUserId": "…",
+      "submittedByUserName": "Layla Hassan",
+      "submittedAt": "2026-12-17T09:00:00+00:00",
+      "lastTransitionAt": "2026-12-17T09:00:00+00:00",
+      "closedAt": null,
+      "isOpen": true
+    }
+  ],
+  "totalCount": 3,
+  "page": 1,
+  "pageSize": 25
+}
+```
+
+Query filters: `status` (`pending` for Submitted, `in_progress` for the active stages, `closed` for
+Finalised / HandedToQa / Cancelled), `keyword` (reference, client code, package, submitter), `from` / `to` (the
+submitted-date window) and `pageNumber` / `pageSize`. The cards always describe the caller's scoped set, before
+the filters. **A user without `view_all_cases` sees only the cases they submitted themselves** - in the rows,
+the cards and the detail (another user's reference answers 404).
+
+`GET /api/v1/core/corporate/cases/{referenceNumber}` returns the case view (stage, checks, package, quote) for
+a case the corporate submitted; any other reference answers 404.
+
 ## The IMS endpoints (`/api/v1/core/corporates`)
 
 | Method and path | Permission | What it does |
@@ -295,6 +367,8 @@ The wallet is the sum of its ledger, never a stored number:
 | `POST /{corporateId}/users/{proId}/resend-invite` | `corporates.write` | Fresh invitation hash + set-password flag |
 | `GET /{corporateId}/wallet` | `corporates.read` | The wallet header and its entries |
 | `POST /{corporateId}/wallet/top-ups` | `corporates.wallet` | `{ amount, currency, reference?, note? }` — Finance records the payment |
+| `GET /{corporateId}/applications` | `corporates.read` | The corporate's Applications tab: the four cards and the rows (with `submittedByUserName`), filters `status`, `keyword`, `from`, `to`, paging |
+| `GET /{corporateId}/applications/summary` | `corporates.read` | The four cards only |
 | `GET /demo-requests` | `corporates.read` | The demo requests, `status` filter (`new`, `contacted`, `closed`) |
 | `PATCH /demo-requests/{id}` | `corporates.write` | `{ status, notes? }` |
 
@@ -312,6 +386,7 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `corporate_user_not_found` | 404 | No corporate user has that email (forgot password) |
 | `corporate_not_active` | 403 | The corporate is pending, suspended or rejected and the action is a trade action |
 | `corporate_permission_denied` | 403 | The corporate user does not hold the permission the action needs |
+| `corporate_client_missing` | 409 | The corporate is not bound to a client yet, so it has no packages to submit against |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
 | `corporate_registration_closed` | 403 | The client named by `clientCode` is inactive, unpublished or does not enable business partners |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |
@@ -320,9 +395,11 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 
 ## What is not built yet
 
-- **B2B case submission and the three payment methods' draw-down** (`wallet_top_up` debits the ledger,
-  `monthly_invoice` records the submission for month-end invoicing, `pay_on_submit` holds the submission for
-  a payment reference). The payment method is stored and enforced at sign-in; no submission consumes it yet.
+- **The three payment methods' draw-down** (`wallet_top_up` debits the ledger, `monthly_invoice` records the
+  submission for month-end invoicing, `pay_on_submit` holds the submission for a payment reference). The
+  submission itself is built; nothing consumes the corporate's payment method yet.
+- **The corporate-side insufficiency document upload and notification log** — the case view is readable, but
+  the applicant portal's upload and notification routes are not yet exposed under `/corporate/cases`.
 - **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`
   and `auth.password-changed` templates, whose seeded copy addresses an "applicant account".
 - **Logo upload** — `logoUrl` is a link; the solution has no object store for corporate logos yet.

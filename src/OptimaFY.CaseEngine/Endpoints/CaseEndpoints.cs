@@ -111,6 +111,39 @@ public static class CaseEndpoints
             .WithTags("Internal")
             .WithName("GetApplicantCases");
 
+        // Machine-to-machine: the cases one corporate submitted through the portal (roadmap item 19, slice 5).
+        // OptimumCore reads it for the corporate dashboard and the IMS corporate Applications tab.
+        endpoints.MapGet("/internal/cases/by-corporate/{corporateId:guid}", async (
+                Guid corporateId,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+                Results.Ok(await service.GetForCorporateAsync(corporateId, cancellationToken)))
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("GetCorporateCases");
+
+        // Machine-to-machine corporate case view: one case by reference, only while the corporate submitted
+        // it. A reference the corporate did not submit answers 404, never 403.
+        endpoints.MapGet("/internal/cases/by-corporate/{corporateId:guid}/by-reference/{referenceNumber}", async (
+                Guid corporateId,
+                string referenceNumber,
+                CaseService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetByReferenceAsync(referenceNumber, cancellationToken);
+
+                return result.IsSuccess
+                       && result.Value.SubmittedByCorporateId == corporateId
+                    ? Results.Ok(result.Value)
+                    : Results.Problem(
+                        detail: $"Case '{referenceNumber}' does not exist.",
+                        statusCode: StatusCodes.Status404NotFound,
+                        extensions: new Dictionary<string, object?> { ["code"] = ErrorCodes.NotFound });
+            })
+            .RequireAuthorization(Policies.InternalService)
+            .WithTags("Internal")
+            .WithName("GetCorporateCaseByReference");
+
         // The applicant portal's own case list. The applicant id comes from the token, never from the query.
         endpoints.MapGet("/api/applicant/cases", async (
                 ClaimsPrincipal principal,

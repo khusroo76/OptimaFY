@@ -50,7 +50,11 @@ public sealed record ApplicantIntakeDocument(
     string ContentBase64,
     Dictionary<string, System.Text.Json.JsonElement>? Values = null);
 
-/// <summary>The internal intake request: a validated draft assembled into what CaseEngine accepts.</summary>
+/// <summary>
+/// The internal intake request: a validated draft assembled into what CaseEngine accepts. The three
+/// <c>SubmittedBy</c> members are set only for a case a corporate user submitted through the portal
+/// (roadmap item 19, slice 5).
+/// </summary>
 public sealed record ApplicantIntakeRequest(
     string ApplicantId,
     string ApplicantName,
@@ -60,7 +64,10 @@ public sealed record ApplicantIntakeRequest(
     string? ApplicantPhone = null,
     string? PackageCode = null,
     IReadOnlyList<string>? SelectedOptionalChecks = null,
-    IReadOnlyList<ApplicantIntakeDocument>? Documents = null);
+    IReadOnlyList<ApplicantIntakeDocument>? Documents = null,
+    Guid? SubmittedByCorporateId = null,
+    string? SubmittedByUserId = null,
+    string? SubmittedByUserName = null);
 
 /// <summary>Mirror of one check on a case detail.</summary>
 public sealed record ApplicantCaseCheck(
