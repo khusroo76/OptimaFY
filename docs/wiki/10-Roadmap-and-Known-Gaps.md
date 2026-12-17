@@ -408,8 +408,16 @@ service-configuration fields (`serviceProvider`, `serviceType`, `paymentGateway`
 `enableFeedback`), sorts on `clientCode` / `clientName` / `createdAt` / `updatedAt` / `serviceProvider` /
 `paymentGateway` in `asc` / `desc` (an unknown key falls back to `clientCode`; every ordering ends on the
 client code so paging is stable), and `GET /api/v1/core/clients/export` (`clients.read`) downloads the same
-filtered, sorted rows unpaged as RFC 4180 CSV (`ClientListExport`, 20 columns). **Still open from the table
-above:** the logo (item 3 / R12) and the eight counters.
+filtered, sorted rows unpaged as RFC 4180 CSV (`ClientListExport`, 20 columns).
+
+**Still open from the table above:** the logo (blocked on item 3 / R12 — no object store) and the eight
+counters. The counters are not started because five of the eight need surfaces that do not exist yet and
+were deliberately not invented: *Applications* (the total, not just in flight) needs a
+count-by-client-code route on CaseEngine beside the in-flight filter `IInFlightCaseGateway` reads today;
+*Client users* needs a staff-user→client link; *Reference codes*, *Feedback* and *Last reference code used
+at* need their stores (recorded in the "Done when" above as "the stores this item adds"). *Forms* (the
+client's adopted checks), *Applications in progress* (the in-flight count) and *Business partners*
+(`Corporate.ClientId`) are derivable from rows that already exist whenever the rest is taken up.
 
 **Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
 it, the eight counters are derived from rows that already exist plus the stores this item adds (the
