@@ -212,7 +212,9 @@ public static class V1CorporateEndpoints
                 CorporateCases cases,
                 CancellationToken cancellationToken) =>
                 (await cases.SubmitAsync(SubjectOf(principal), request, cancellationToken)).Match(
-                    created => V1Response.Created(created, $"Case {created.ReferenceNumber} submitted."),
+                    submitted => submitted.Case is { } created
+                        ? V1Response.Created(submitted, $"Case {created.ReferenceNumber} submitted.")
+                        : V1Response.Ok(submitted, "Submission held until the payment reference is recorded."),
                     error => V1Response.Fail(error, "applicantName")))
             .RequireAuthorization(Policies.Corporate)
             .WithName("V1CorporateSubmitCase");
@@ -250,6 +252,19 @@ public static class V1CorporateEndpoints
                     error => V1Response.Fail(error)))
             .RequireAuthorization(Policies.Corporate)
             .WithName("V1CorporateCase");
+
+        // Slice 6: releases a held pay-on-submit submission once the payment reference is recorded.
+        corporate.MapPost("/submissions/{submissionId:guid}/payment", async (
+                ClaimsPrincipal principal,
+                Guid submissionId,
+                CorporateSubmissionPaymentRequest request,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+                (await cases.PayAsync(SubjectOf(principal), submissionId, request, cancellationToken)).Match(
+                    submitted => V1Response.Ok(submitted, "Payment recorded and the case released."),
+                    error => V1Response.Fail(error, "paymentReference")))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateSubmissionPayment");
     }
 
     /// <summary>

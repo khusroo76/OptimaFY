@@ -246,6 +246,9 @@ public static class ErrorCatalog
         new(ErrorCodes.CorporateDemoRequestNotFound, "Corporate demo request not found", "No demo request exists with that id."),
         new(ErrorCodes.CorporatePermissionDenied, "Corporate permission denied", "The corporate user does not hold the permission this action needs (create_case, view_billing, view_all_cases or manage_users)."),
         new(ErrorCodes.CorporateClientMissing, "Corporate client missing", "The corporate is not bound to a client yet, so it has no packages to submit a case against."),
+        new(ErrorCodes.CorporatePaymentMethodRequired, "Corporate payment method required", "The corporate has no payment method yet, so Finance has to set one before it can submit a case."),
+        new(ErrorCodes.CorporatePendingSubmissionNotFound, "Corporate pending submission not found", "No held pay-on-submit submission with that id belongs to this corporate."),
+        new(ErrorCodes.CorporatePaymentReferenceInvalid, "Corporate payment reference invalid", "The payment reference is missing, already settles another charge, or the amount does not cover the submission price."),
     ];
 
     private static readonly Dictionary<string, ErrorCodeInfo> ByCode =

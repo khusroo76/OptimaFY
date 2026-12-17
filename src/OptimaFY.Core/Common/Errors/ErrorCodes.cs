@@ -291,6 +291,15 @@ public static class ErrorCodes
     /// <summary>The corporate is not bound to a client yet, so it has no packages to submit against (slice 5).</summary>
     public const string CorporateClientMissing = "corporate_client_missing";
 
+    /// <summary>An Active corporate with no payment method cannot submit a case until Finance sets one (slice 6).</summary>
+    public const string CorporatePaymentMethodRequired = "corporate_payment_method_required";
+
+    /// <summary>No held pay-on-submit submission with that id belongs to this corporate (slice 6).</summary>
+    public const string CorporatePendingSubmissionNotFound = "corporate_pending_submission_not_found";
+
+    /// <summary>The payment reference is missing, already used, or the amount does not cover the price (slice 6).</summary>
+    public const string CorporatePaymentReferenceInvalid = "corporate_payment_reference_invalid";
+
     /// <summary>Maps a domain error code onto the HTTP status code returned by the API.</summary>
     public static int ToStatusCode(string code) => code switch
     {
@@ -313,7 +322,7 @@ public static class ErrorCodes
             or TeamNotInAgentUnit or PasswordPolicy or PasswordMismatch
             or CurrentPasswordInvalid or InvalidRole
             or MrzUnreadable or MrzInvalid or IdentityDocumentTypeNotAllowed
-            or CorporateReviewInvalid => 400,
+            or CorporateReviewInvalid or CorporatePaymentReferenceInvalid => 400,
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
             or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive
@@ -328,7 +337,7 @@ public static class ErrorCodes
             or PersonalDataFieldNotFound or CountryNotFound or CurrencyNotFound
             or LookupItemNotFound or ApplicantNotFound or IdentityDocumentNotFound
             or CorporateNotFound or CorporateMemberNotFound or CorporateUserNotFound
-            or CorporateDemoRequestNotFound => 404,
+            or CorporateDemoRequestNotFound or CorporatePendingSubmissionNotFound => 404,
         OwnerUnchanged or InsufficiencyAlreadyOpen or AttemptAlreadyPerformed
             or AttemptOutOfSequence or ResultImmutable or SpokeNotTerminal
             or NotificationNotRetryable or NotificationTemplateExists
@@ -353,7 +362,7 @@ public static class ErrorCodes
             or LookupItemExists or LookupInUse or LookupDeleteNotSupported or CurrencyRateExists
             or DuplicateProCode
             or DuplicateCorporateEmail or CorporateWalletInsufficient or CorporateWalletCurrencyMismatch
-            or CorporateClientMissing
+            or CorporateClientMissing or CorporatePaymentMethodRequired
             or DuplicateApplicant or CaseInProgress => 409,
         // A burned challenge is a throttling answer, not a validation one: try again later.
         OtpAttemptsExceeded => 429,

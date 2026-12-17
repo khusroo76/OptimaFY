@@ -64,6 +64,10 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
 
     public DbSet<CorporateDemoRequest> CorporateDemoRequests => Set<CorporateDemoRequest>();
 
+    public DbSet<CorporateCharge> CorporateCharges => Set<CorporateCharge>();
+
+    public DbSet<CorporatePendingSubmission> CorporatePendingSubmissions => Set<CorporatePendingSubmission>();
+
     /// <summary>One row per sign-in: the refresh token (hashed) and its revocation stamp.</summary>
     public DbSet<CoreUserSession> UserSessions => Set<CoreUserSession>();
 
@@ -196,6 +200,7 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
         ConfigureOtpChallenges(modelBuilder);
         ConfigurePros(modelBuilder);
         ConfigureCorporates(modelBuilder);
+        ConfigureCorporateBilling(modelBuilder);
         ConfigureSessions(modelBuilder);
         ConfigureClients(modelBuilder);
         ConfigureDefinitions(modelBuilder);
@@ -208,6 +213,52 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
     /// The second-factor store. Only the salted hash of a code is kept, so this table is safe to back
     /// up and safe to read: it cannot be used to complete a sign-in.
     /// </summary>
+    /// <summary>
+    /// The corporate's charges and the pay-on-submit submissions held until paid (roadmap item 19, slice 6).
+    /// Amounts are decimal(18,2) like the wallet; the payment reference is indexed because a reference may
+    /// only settle one charge.
+    /// </summary>
+    private static void ConfigureCorporateBilling(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<CorporateCharge>(entity =>
+        {
+            entity.ToTable("CorporateCharges");
+            entity.HasKey(charge => charge.Id);
+            entity.Property(charge => charge.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(charge => charge.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(charge => charge.Status).HasConversion<string>().HasMaxLength(30);
+            entity.Property(charge => charge.CaseReference).HasMaxLength(100);
+            entity.Property(charge => charge.PaymentReference).HasMaxLength(100);
+            entity.Property(charge => charge.RowVersion).IsRowVersion();
+
+            entity.HasOne<Corporate>()
+                .WithMany()
+                .HasForeignKey(charge => charge.CorporateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(charge => new { charge.CorporateId, charge.Status });
+            entity.HasIndex(charge => charge.CaseReference);
+            entity.HasIndex(charge => charge.PaymentReference);
+        });
+
+        modelBuilder.Entity<CorporatePendingSubmission>(entity =>
+        {
+            entity.ToTable("CorporatePendingSubmissions");
+            entity.HasKey(submission => submission.Id);
+            entity.Property(submission => submission.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(submission => submission.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(submission => submission.CaseReference).HasMaxLength(100);
+            entity.Property(submission => submission.RowVersion).IsRowVersion();
+
+            entity.HasOne<Corporate>()
+                .WithMany()
+                .HasForeignKey(submission => submission.CorporateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(submission => new { submission.CorporateId, submission.CreatedAt });
+        });
+    }
+
     private static void ConfigureOtpChallenges(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<CoreOtpChallenge>(entity =>

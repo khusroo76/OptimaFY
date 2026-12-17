@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
+using OptimaFY.Core.Messaging;
 using OptimaFY.Core.Security;
 using OptimaFY.Core.Time;
 using OptimaFY.OptimumCore.Application.Applicants;
@@ -122,11 +123,12 @@ public sealed class CorporateCases
     }
 
     /// <summary>
-    /// Submits a B2B case on behalf of an applicant. The gate needs <c>create_case</c> and an Active
-    /// corporate; the corporate must be bound to a client (its packages are the client's). The applicant row
-    /// is created once per client and mailbox, so the person keeps the case and can be given a password later.
+    /// Submits a B2B case on behalf of an applicant and charges it under the corporate's payment method
+    /// (roadmap item 19, slices 5-6): <c>wallet_top_up</c> debits the wallet at once, <c>monthly_invoice</c>
+    /// records an unbilled charge, and <c>pay_on_submit</c> holds the submission until its payment reference
+    /// is recorded - nothing reaches CaseEngine while it is held.
     /// </summary>
-    public async Task<Result<CorporateCaseCreatedResponse>> SubmitAsync(
+    public async Task<Result<CorporateCaseSubmissionResponse>> SubmitAsync(
         Guid proId,
         CorporateCaseSubmitRequest request,
         CancellationToken cancellationToken = default)
@@ -135,14 +137,292 @@ public sealed class CorporateCases
 
         if (gate.IsFailure)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(gate.Error!);
+            return Result<CorporateCaseSubmissionResponse>.Fail(gate.Error!);
         }
 
         var (user, corporate) = gate.Value;
 
+        if (corporate.PaymentMethod is not { } method)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                ErrorCodes.CorporatePaymentMethodRequired,
+                "The corporate has no payment method yet, so Finance has to set one before it can submit a case.");
+        }
+
+        var prepared = await PrepareAsync(corporate, request, cancellationToken);
+
+        if (prepared.IsFailure)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(prepared.Error!);
+        }
+
+        var submission = prepared.Value;
+        var now = _clock.UtcNow;
+        var price = submission.Resolution.QuoteTotal;
+        var currency = CorporateWalletEntry.NormaliseCurrency(submission.Resolution.Currency);
+
+        if (method == CorporatePaymentMethod.WalletTopUp)
+        {
+            var wallet = await WalletBalanceAsync(corporate.Id, currency, cancellationToken);
+
+            if (wallet.IsFailure)
+            {
+                return Result<CorporateCaseSubmissionResponse>.Fail(wallet.Error!);
+            }
+
+            if (wallet.Value < price)
+            {
+                return Result<CorporateCaseSubmissionResponse>.Fail(
+                    ErrorCodes.CorporateWalletInsufficient,
+                    $"The wallet balance {wallet.Value:0.00} {currency} does not cover the submission price {price:0.00} {currency}.");
+            }
+
+            var created = await DispatchAsync(user, corporate, submission, cancellationToken);
+
+            if (created.IsFailure)
+            {
+                return Result<CorporateCaseSubmissionResponse>.Fail(created.Error!);
+            }
+
+            _db.CorporateWalletEntries.Add(CorporateWalletEntry.Usage(
+                corporate.Id, price, currency, created.Value.ReferenceNumber, recordedBy: null, now));
+
+            _db.CorporateCharges.Add(CorporateCharge.Record(
+                corporate.Id,
+                price,
+                currency,
+                CorporateChargeStatus.PaidWallet,
+                user.Id,
+                now,
+                caseId: created.Value.CaseId,
+                caseReference: created.Value.ReferenceNumber,
+                paidAt: now));
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return Result<CorporateCaseSubmissionResponse>.Ok(Submitted(
+                method, CorporateChargeStatus.PaidWallet, created.Value));
+        }
+
+        if (method == CorporatePaymentMethod.MonthlyInvoice)
+        {
+            var created = await DispatchAsync(user, corporate, submission, cancellationToken);
+
+            if (created.IsFailure)
+            {
+                return Result<CorporateCaseSubmissionResponse>.Fail(created.Error!);
+            }
+
+            _db.CorporateCharges.Add(CorporateCharge.Record(
+                corporate.Id,
+                price,
+                currency,
+                CorporateChargeStatus.Unbilled,
+                user.Id,
+                now,
+                caseId: created.Value.CaseId,
+                caseReference: created.Value.ReferenceNumber));
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return Result<CorporateCaseSubmissionResponse>.Ok(Submitted(
+                method, CorporateChargeStatus.Unbilled, created.Value));
+        }
+
+        var payload = new CorporateCaseSubmitRequest(
+            submission.ApplicantName,
+            submission.ApplicantEmail,
+            submission.ApplicantPhone,
+            submission.SubjectName,
+            submission.PackageCode,
+            submission.SelectedOptional,
+            request.Documents);
+
+        var held = CorporatePendingSubmission.Hold(
+            corporate.Id, user.Id, JsonSerializer.Serialize(payload, EventSerializer.Options), price, currency, now);
+
+        _db.CorporatePendingSubmissions.Add(held);
+
+        _db.CorporateCharges.Add(CorporateCharge.Record(
+            corporate.Id,
+            price,
+            currency,
+            CorporateChargeStatus.AwaitingPayment,
+            user.Id,
+            now,
+            pendingSubmissionId: held.Id));
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<CorporateCaseSubmissionResponse>.Ok(new CorporateCaseSubmissionResponse(
+            "awaiting_payment",
+            CorporatePaymentMethods.ToCode(method),
+            CorporateChargeStatuses.ToCode(CorporateChargeStatus.AwaitingPayment),
+            null,
+            new CorporatePendingSubmissionResponse(
+                held.Id,
+                held.Amount,
+                held.Currency,
+                $"Transfer {held.Amount:0.00} {held.Currency} and record the payment reference to release the case.",
+                held.CreatedAt)));
+    }
+
+    private static CorporateCaseSubmissionResponse Submitted(
+        CorporatePaymentMethod method,
+        CorporateChargeStatus status,
+        CorporateCaseCreatedResponse created) =>
+        new("submitted", CorporatePaymentMethods.ToCode(method), CorporateChargeStatuses.ToCode(status),
+            created, null);
+
+    private async Task<Result<decimal>> WalletBalanceAsync(
+        Guid corporateId,
+        string currency,
+        CancellationToken cancellationToken)
+    {
+        var entries = await _db.CorporateWalletEntries.AsNoTracking()
+            .Where(entry => entry.CorporateId == corporateId)
+            .Select(entry => new { entry.SignedAmount, entry.Currency })
+            .ToArrayAsync(cancellationToken);
+
+        var walletCurrency = entries.Select(entry => entry.Currency).FirstOrDefault();
+
+        if (walletCurrency is not null && !string.Equals(walletCurrency, currency, StringComparison.Ordinal))
+        {
+            return Result<decimal>.Fail(
+                ErrorCodes.CorporateWalletCurrencyMismatch,
+                $"This wallet is held in {walletCurrency}; a charge in {currency} is not accepted.");
+        }
+
+        return Result<decimal>.Ok(entries.Sum(entry => entry.SignedAmount));
+    }
+
+    /// <summary>
+    /// Releases a held pay-on-submit submission (roadmap item 19, slice 6): the payment reference must be
+    /// present and unused, the amount (when given) must cover the held price, and only then does the case
+    /// reach CaseEngine. The charge turns <c>paid_on_submit</c> and the original submitter is stamped on the
+    /// case, even when somebody else records the payment.
+    /// </summary>
+    public async Task<Result<CorporateCaseSubmissionResponse>> PayAsync(
+        Guid proId,
+        Guid submissionId,
+        CorporateSubmissionPaymentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var gate = await _gate.RequireActiveAsync(proId, CorporatePermission.CreateCase, cancellationToken);
+
+        if (gate.IsFailure)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(gate.Error!);
+        }
+
+        var (user, corporate) = gate.Value;
+
+        var held = await _db.CorporatePendingSubmissions.FirstOrDefaultAsync(
+            item => item.Id == submissionId && item.CorporateId == corporate.Id, cancellationToken);
+
+        if (held is null)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                ErrorCodes.CorporatePendingSubmissionNotFound, "No such submission in this corporate.");
+        }
+
+        if (held.ReleasedAt is not null)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                AppError.Validation("submission", "This submission has already been released."));
+        }
+
+        var charge = await _db.CorporateCharges.FirstOrDefaultAsync(
+            item => item.PendingSubmissionId == submissionId, cancellationToken);
+
+        if (charge is null || charge.Status != CorporateChargeStatus.AwaitingPayment)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                AppError.Validation("submission", "This submission has no open charge."));
+        }
+
+        var reference = (request.PaymentReference ?? string.Empty).Trim();
+
+        if (reference.Length is 0 or > 100)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                ErrorCodes.CorporatePaymentReferenceInvalid, "A payment reference is required.");
+        }
+
+        if (request.Amount is { } amount && amount < charge.Amount)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(AppError.Validation(
+                "amount", $"The amount must cover the submission price {charge.Amount:0.00} {charge.Currency}."));
+        }
+
+        if (await _db.CorporateCharges.AnyAsync(
+                item => item.PaymentReference == reference && item.Id != charge.Id, cancellationToken))
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                ErrorCodes.CorporatePaymentReferenceInvalid,
+                $"Payment reference '{reference}' already settles another charge.");
+        }
+
+        var now = _clock.UtcNow;
+
+        if (request.PaidAt is { } paidAt && paidAt > now)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                AppError.Validation("paidAt", "The payment date cannot be in the future."));
+        }
+
+        var payload = JsonSerializer.Deserialize<CorporateCaseSubmitRequest>(
+            held.RequestJson, EventSerializer.Options);
+
+        if (payload is null)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(
+                AppError.Validation("submission", "The held submission could not be read."));
+        }
+
+        var submitter = await _db.Pros.AsNoTracking()
+            .FirstOrDefaultAsync(member => member.Id == held.SubmittedByProId, cancellationToken) ?? user;
+
+        var prepared = await PrepareAsync(corporate, payload, cancellationToken);
+
+        if (prepared.IsFailure)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(prepared.Error!);
+        }
+
+        var created = await DispatchAsync(submitter, corporate, prepared.Value, cancellationToken);
+
+        if (created.IsFailure)
+        {
+            return Result<CorporateCaseSubmissionResponse>.Fail(created.Error!);
+        }
+
+        charge.MarkPaid(CorporateChargeStatus.PaidOnSubmit, reference, request.PaidAt ?? now);
+        charge.AttachCase(created.Value.CaseId, created.Value.ReferenceNumber);
+        held.Release(created.Value.CaseId, created.Value.ReferenceNumber, now);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<CorporateCaseSubmissionResponse>.Ok(new CorporateCaseSubmissionResponse(
+            "submitted",
+            CorporatePaymentMethods.ToCode(CorporatePaymentMethod.PayOnSubmit),
+            CorporateChargeStatuses.ToCode(CorporateChargeStatus.PaidOnSubmit),
+            created.Value,
+            null));
+    }
+
+    /// <summary>
+    /// Validates the request, resolves the package against the corporate's client and finds the applicant
+    /// row - everything the submission needs before anything is created or charged.
+    /// </summary>
+    private async Task<Result<PreparedSubmission>> PrepareAsync(
+        Corporate corporate,
+        CorporateCaseSubmitRequest request,
+        CancellationToken cancellationToken)
+    {
         if (corporate.ClientId is not { } clientId)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(
+            return Result<PreparedSubmission>.Fail(
                 ErrorCodes.CorporateClientMissing,
                 "The corporate is not bound to a client yet, so it has no packages to submit against.");
         }
@@ -166,7 +446,7 @@ public sealed class CorporateCases
 
         if (errors.Count > 0)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(AppError.Validation(errors));
+            return Result<PreparedSubmission>.Fail(AppError.Validation(errors));
         }
 
         var client = await _db.Clients.AsNoTracking()
@@ -174,7 +454,7 @@ public sealed class CorporateCases
 
         if (client is null || !client.IsActive)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(
+            return Result<PreparedSubmission>.Fail(
                 ErrorCodes.ClientNotFound, "The corporate's client is not active.");
         }
 
@@ -190,28 +470,20 @@ public sealed class CorporateCases
 
         if (resolved.IsFailure)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(resolved.Error!);
+            return Result<PreparedSubmission>.Fail(resolved.Error!);
         }
 
-        var resolution = resolved.Value;
-        var now = _clock.UtcNow;
         var email = Applicant.NormaliseEmail(request.ApplicantEmail);
-        var fullName = request.ApplicantName!.Trim();
         var externalId = Applicant.ComposeExternalId(client.ClientCode, email);
 
-        var applicant = await _db.Applicants
+        var existing = await _db.Applicants
             .FirstOrDefaultAsync(row => row.ExternalId == externalId, cancellationToken);
 
-        if (applicant is not null && !applicant.IsActive)
+        if (existing is not null && !existing.IsActive)
         {
-            return Result<CorporateCaseCreatedResponse>.Fail(
+            return Result<PreparedSubmission>.Fail(
                 ErrorCodes.ApplicantInactive, "This applicant account is deactivated.");
         }
-
-        var isNewApplicant = applicant is null;
-
-        applicant ??= Applicant.RegisterOnBehalf(
-            client.ClientCode, email, fullName, request.ApplicantPhone, now);
 
         var documents = (request.Documents ?? [])
             .Select(document => new ApplicantIntakeDocument(
@@ -222,17 +494,51 @@ public sealed class CorporateCases
                 document.Values))
             .ToArray();
 
+        return Result<PreparedSubmission>.Ok(new PreparedSubmission(
+            client,
+            resolved.Value,
+            packageCode,
+            selectedOptional,
+            request.ApplicantName!.Trim(),
+            email,
+            string.IsNullOrWhiteSpace(request.ApplicantPhone) ? null : request.ApplicantPhone.Trim(),
+            string.IsNullOrWhiteSpace(request.SubjectName) ? null : request.SubjectName.Trim(),
+            documents,
+            existing));
+    }
+
+    /// <summary>
+    /// Sends the prepared submission to CaseEngine, creating the applicant row when it is new, recording the
+    /// applicant's activity and auditing the submission - one unit of work, so a refused intake leaves no
+    /// applicant row behind.
+    /// </summary>
+    private async Task<Result<CorporateCaseCreatedResponse>> DispatchAsync(
+        Pro user,
+        Corporate corporate,
+        PreparedSubmission prepared,
+        CancellationToken cancellationToken)
+    {
+        var now = _clock.UtcNow;
+        var isNewApplicant = prepared.ExistingApplicant is null;
+
+        var applicant = prepared.ExistingApplicant ?? Applicant.RegisterOnBehalf(
+            prepared.Client.ClientCode,
+            prepared.ApplicantEmail,
+            prepared.ApplicantName,
+            prepared.ApplicantPhone,
+            now);
+
         var created = await _cases.SubmitIntakeAsync(
             new ApplicantIntakeRequest(
                 applicant.Id.ToString("D"),
-                fullName,
-                email,
-                client.ClientCode,
-                string.IsNullOrWhiteSpace(request.SubjectName) ? null : request.SubjectName.Trim(),
-                string.IsNullOrWhiteSpace(request.ApplicantPhone) ? null : request.ApplicantPhone.Trim(),
-                resolution.PackageCode ?? packageCode,
-                selectedOptional,
-                documents,
+                prepared.ApplicantName,
+                prepared.ApplicantEmail,
+                prepared.Client.ClientCode,
+                prepared.SubjectName,
+                prepared.ApplicantPhone,
+                prepared.Resolution.PackageCode ?? prepared.PackageCode,
+                prepared.SelectedOptional,
+                prepared.Documents,
                 corporate.Id,
                 user.Id.ToString("D"),
                 user.FullName),
@@ -262,18 +568,18 @@ public sealed class CorporateCases
             UserAuditActions.CorporateCaseSubmitted,
             AuditEntityTypes.Corporate,
             corporate.Id,
-            $"Case {created.Value.ReferenceNumber} submitted for {email} by {user.FullName}.");
+            $"Case {created.Value.ReferenceNumber} submitted for {prepared.ApplicantEmail} by {user.FullName}.");
 
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result<CorporateCaseCreatedResponse>.Ok(new CorporateCaseCreatedResponse(
             created.Value.CaseId,
             created.Value.ReferenceNumber,
-            client.ClientCode,
+            prepared.Client.ClientCode,
             applicant.Id.ToString("D"),
-            fullName,
-            email,
-            created.Value.PackageCode ?? resolution.PackageCode ?? packageCode,
+            prepared.ApplicantName,
+            prepared.ApplicantEmail,
+            created.Value.PackageCode ?? prepared.Resolution.PackageCode ?? prepared.PackageCode,
             created.Value.Stage,
             created.Value.Status,
             created.Value.PortalStatus,
@@ -281,6 +587,18 @@ public sealed class CorporateCases
             user.Id,
             user.FullName));
     }
+
+    private sealed record PreparedSubmission(
+        Client Client,
+        IntakeResolution Resolution,
+        string PackageCode,
+        string[] SelectedOptional,
+        string ApplicantName,
+        string ApplicantEmail,
+        string? ApplicantPhone,
+        string? SubjectName,
+        ApplicantIntakeDocument[] Documents,
+        Applicant? ExistingApplicant);
 
     private static bool IsEmail(string? email)
     {
@@ -528,3 +846,28 @@ public sealed class CorporateCases
                 _ => null,
             };
 }
+
+/// <summary>A pay-on-submit submission that is held until its payment reference is recorded.</summary>
+public sealed record CorporatePendingSubmissionResponse(
+    Guid SubmissionId,
+    decimal Amount,
+    string Currency,
+    string PaymentInstructions,
+    DateTimeOffset CreatedAt);
+
+/// <summary>
+/// What a submission answers: <c>submitted</c> with the created case, or <c>awaiting_payment</c> with the
+/// held submission to pay (roadmap item 19, slice 6).
+/// </summary>
+public sealed record CorporateCaseSubmissionResponse(
+    string Status,
+    string PaymentMethod,
+    string? ChargeStatus,
+    CorporateCaseCreatedResponse? Case,
+    CorporatePendingSubmissionResponse? PendingSubmission);
+
+/// <summary>The payment reference that releases a held submission: the reference, when it was paid, and the amount.</summary>
+public sealed record CorporateSubmissionPaymentRequest(
+    string? PaymentReference,
+    DateTimeOffset? PaidAt = null,
+    decimal? Amount = null);

@@ -473,8 +473,19 @@ only own rows without `view_all_cases`) and `GET /corporate/cases/{referenceNumb
 Applications tab (`GET /corporates/{id}/applications` and `/applications/summary`); `corporate_client_missing`
 (409) for a corporate with no client; and the `corporate.case-submitted` audit action.
 
-**Still open:** the three payment methods' draw-down (slice 6), the corporate-side insufficiency document
-upload and notification log (deferred from slice 5), corporate-specific email
+**Built since (slice 6, migration `AddCorporateCharges`):** `CorporateCharge` (paid_wallet / paid_on_submit /
+unbilled / awaiting_payment / invoiced / void) and `CorporatePendingSubmission`; the three payment methods'
+draw-down at submission — `wallet_top_up` debits the wallet with a `Usage` ledger entry (insufficient balance
+answers `corporate_wallet_insufficient`, another currency `corporate_wallet_currency_mismatch`),
+`monthly_invoice` records an `Unbilled` charge, and `pay_on_submit` holds the submission
+(`POST /corporate/submissions/{submissionId}/payment { paymentReference, paidAt?, amount? }` releases it once
+the reference is present and unused and the amount covers the price; nothing reaches CaseEngine while it is
+held, and the original submitter stays stamped on the case); `corporate_payment_method_required` (409) for an
+Active corporate with no method, `corporate_pending_submission_not_found` (404),
+`corporate_payment_reference_invalid` (400).
+
+**Still open:** the corporate-side insufficiency document upload and notification log (deferred from slice 5),
+invoices and the Finance dashboard (slice 7), corporate-specific email
 wording (the code and password-changed emails reuse the applicant templates), logo upload, and the
 *Filter by Services* filters (the corporate is now bound to a client, but not to a service or a form type).
 
@@ -490,7 +501,7 @@ auto-approved without a payment method **signs in but is refused at submission**
 | 3 | Client binding + the item-18 gate (above) | **built** |
 | 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | **built** |
 | 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | **built** (insufficiency upload / notification log still open) |
-| 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | planned |
+| 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | **built** |
 | 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | planned |
 | 8 | IMS List Corporate and detail tabs catch-up (KPIs, filters, counters, Applications/Users/Billing tabs, export if the client list has one) | planned |
 | 9 | Polish: corporate email wording, *Filter by Services* via the client binding; logo upload stays blocked on item 3 / R12 | planned |

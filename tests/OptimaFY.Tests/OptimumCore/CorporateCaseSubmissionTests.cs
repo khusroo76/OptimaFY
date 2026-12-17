@@ -19,7 +19,8 @@ public sealed class CorporateCaseSubmissionTests
 {
     private const string Package = ApplicantCasePortalFixture.PackageCode;
 
-    private static async Task<(OptimumCoreHarness Harness, Corporate Corporate, Guid OwnerId)> ApprovedAsync()
+    private static async Task<(OptimumCoreHarness Harness, Corporate Corporate, Guid OwnerId)> ApprovedAsync(
+        string paymentMethod = "monthly_invoice")
     {
         var harness = await OptimumCoreHarness.CreateAsync(authOptions: CorporateFixture.DevOptions);
         await ApplicantFixture.PrepareAsync(harness);
@@ -27,7 +28,8 @@ public sealed class CorporateCaseSubmissionTests
 
         var corporate = await CorporateFixture.ApprovedAsync(
             harness,
-            CorporateFixture.RegisterRequest(clientCode: ApplicantCasePortalFixture.ClientCode));
+            CorporateFixture.RegisterRequest(clientCode: ApplicantCasePortalFixture.ClientCode),
+            paymentMethod);
         var ownerId = await CorporateFixture.OwnerIdAsync(harness, corporate.Id);
 
         return (harness, corporate, ownerId);
@@ -44,10 +46,14 @@ public sealed class CorporateCaseSubmissionTests
                 "Huda Nasser", "huda@example.com", "966500000333", PackageCode: Package)));
 
         Assert.True(submitted.IsSuccess, submitted.Error?.Message);
-        Assert.Equal(ApplicantCasePortalFixture.ClientCode, submitted.Value.ClientCode);
-        Assert.Equal(ownerId, submitted.Value.SubmittedByUserId);
-        Assert.Equal(CorporateFixture.ContactName, submitted.Value.SubmittedByUserName);
-        Assert.StartsWith("032026-ACME-", submitted.Value.ReferenceNumber, StringComparison.Ordinal);
+        Assert.Equal("submitted", submitted.Value.Status);
+        Assert.Equal("monthly_invoice", submitted.Value.PaymentMethod);
+        Assert.Equal("unbilled", submitted.Value.ChargeStatus);
+        Assert.NotNull(submitted.Value.Case);
+        Assert.Equal(ApplicantCasePortalFixture.ClientCode, submitted.Value.Case!.ClientCode);
+        Assert.Equal(ownerId, submitted.Value.Case.SubmittedByUserId);
+        Assert.Equal(CorporateFixture.ContactName, submitted.Value.Case.SubmittedByUserName);
+        Assert.StartsWith("032026-ACME-", submitted.Value.Case.ReferenceNumber, StringComparison.Ordinal);
 
         var intake = Assert.Single(harness.ApplicantCases.Intakes);
 
@@ -73,7 +79,7 @@ public sealed class CorporateCaseSubmissionTests
                 "Huda Nasser", "huda@example.com", PackageCode: Package)));
 
         Assert.True(second.IsSuccess, second.Error?.Message);
-        Assert.Equal(applicant.Id.ToString("D"), second.Value.ApplicantId);
+        Assert.Equal(applicant.Id.ToString("D"), second.Value.Case!.ApplicantId);
     }
 
     [Fact]

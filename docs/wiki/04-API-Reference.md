@@ -1477,7 +1477,8 @@ failure tables live in
 | POST | `/corporate/users/{proId}/resend-invite` | `policy.corporate` + `manage_users` | Fresh invitation hash + set-password flag |
 | GET | `/corporate/packages` | `policy.corporate` (Active) | The packages of the corporate's client (`client_package_not_found` on an unknown code via `/{packageCode}`) |
 | GET | `/corporate/packages/{packageCode}` | `policy.corporate` (Active) | One package with the frozen field schema of each of its checks |
-| POST | `/corporate/cases` | `policy.corporate` + `create_case` | B2B submission on behalf of an applicant: `{ applicantName, applicantEmail, applicantPhone?, subjectName?, packageCode, selectedOptionalChecks?, documents? }` → **201**; the intake carries the corporate, the user and the user's name |
+| POST | `/corporate/cases` | `policy.corporate` + `create_case` | B2B submission on behalf of an applicant: `{ applicantName, applicantEmail, applicantPhone?, subjectName?, packageCode, selectedOptionalChecks?, documents? }` → **201** `{ status: "submitted", paymentMethod, chargeStatus, case }`, or `status: "awaiting_payment"` with `pendingSubmission` when the method is `pay_on_submit`; the intake carries the corporate, the user and the user's name |
+| POST | `/corporate/submissions/{submissionId}/payment` | `policy.corporate` + `create_case` | `{ paymentReference, paidAt?, amount? }` — releases a held pay-on-submit submission: the reference must be present and unused (`corporate_payment_reference_invalid`), the amount must cover the held price, and only then does the case reach CaseEngine |
 | GET | `/corporate/cases` | `policy.corporate` (Active) | Case dashboard: `cards` (total / pending / inProgress / closed), `rows` with `submittedByUserName` and paging; filters `status` (`pending` / `in_progress` / `closed`), `keyword`, `from`, `to`; without `view_all_cases` only the caller's own rows |
 | GET | `/corporate/cases/{referenceNumber}` | `policy.corporate` (Active) | One case view; a reference another corporate submitted (or another user's without `view_all_cases`) answers 404 |
 | GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
@@ -1505,6 +1506,8 @@ as sums over the append-only ledger, and top-ups are recorded by Finance — the
 Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `corporate_member_not_found` (404),
 `corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_permission_denied` (403),
 `corporate_client_missing` (409), `corporate_review_invalid` (400),
+`corporate_payment_method_required` (409), `corporate_pending_submission_not_found` (404),
+`corporate_payment_reference_invalid` (400),
 `corporate_wallet_insufficient` (409), `corporate_wallet_currency_mismatch` (409),
 `corporate_demo_request_not_found` (404).
 

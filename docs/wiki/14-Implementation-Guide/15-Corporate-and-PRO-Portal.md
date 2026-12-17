@@ -1,10 +1,11 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-5).** Registration against a client (the item-18 business-partner
+> **Status: built (roadmap item 19, slices 1-6).** Registration against a client (the item-18 business-partner
 > switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger, the
-> corporate users, the corporate permission flags (with the portal's own `/users` surface) and the B2B case
-> submission with the case dashboard (portal and IMS) are implemented and tested. The three payment methods'
-> draw-down is **not built yet** — see [What is not built](#what-is-not-built-yet).
+> corporate users, the corporate permission flags (with the portal's own `/users` surface), the B2B case
+> submission with the case dashboard (portal and IMS) and the three payment methods' draw-down are implemented
+> and tested. Invoices and the Finance dashboard are **not built yet** — see
+> [What is not built](#what-is-not-built-yet).
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -212,7 +213,8 @@ change, because the session that asked for it is revoked too.
 | `POST /api/v1/core/corporate/users/{proId}/resend-invite` | `pro` token + `manage_users` | Fresh invitation hash + set-password flag |
 | `GET /api/v1/core/corporate/packages` | `pro` token (Active) | The packages of the corporate's client, each with its checks and prices |
 | `GET /api/v1/core/corporate/packages/{packageCode}` | `pro` token (Active) | One package with the frozen field schema of each check |
-| `POST /api/v1/core/corporate/cases` | `pro` token + `create_case` | B2B submission on behalf of an applicant → **201** |
+| `POST /api/v1/core/corporate/cases` | `pro` token + `create_case` | B2B submission on behalf of an applicant → **201**; charged under the corporate's payment method |
+| `POST /api/v1/core/corporate/submissions/{submissionId}/payment` | `pro` token + `create_case` | Records the payment reference of a held `pay_on_submit` submission → its case is created and released |
 | `GET /api/v1/core/corporate/cases` | `pro` token (Active) | Case dashboard: cards, filtered rows, paging |
 | `GET /api/v1/core/corporate/cases/{referenceNumber}` | `pro` token (Active) | One case view |
 
@@ -351,6 +353,31 @@ the cards and the detail (another user's reference answers 404).
 `GET /api/v1/core/corporate/cases/{referenceNumber}` returns the case view (stage, checks, package, quote) for
 a case the corporate submitted; any other reference answers 404.
 
+### The payment methods and their charges
+
+The corporate's payment method (set by the IMS review) decides how a submission is charged (`CorporateCharge`):
+an Active corporate with no method answers `409 corporate_payment_method_required`.
+
+| Method | What the submission does | Charge | Response |
+|---|---|---|---|
+| `wallet_top_up` | checks the wallet balance against the quote (another wallet currency → `409 corporate_wallet_currency_mismatch`; a short balance → `409 corporate_wallet_insufficient`), creates the case, writes a `Usage` ledger entry with the case reference | `paid_wallet` | `status: "submitted"` |
+| `monthly_invoice` | creates the case at once and records the price for month-end invoicing | `unbilled` | `status: "submitted"` |
+| `pay_on_submit` | **holds** the submission in `CorporatePendingSubmissions` - nothing reaches CaseEngine and no applicant row is created | `awaiting_payment` | `status: "awaiting_payment"` with `pendingSubmission { submissionId, amount, currency, paymentInstructions, createdAt }` |
+
+A held submission is released by `POST /api/v1/core/corporate/submissions/{submissionId}/payment`:
+
+```json
+{ "paymentReference": "BANK-001", "paidAt": "2026-12-17T09:30:00+00:00", "amount": 250.00 }
+```
+
+The reference must be present and must not settle another charge
+(`400 corporate_payment_reference_invalid`), `amount` (when given) must cover the held price
+(`validation_failed`, field `amount`), `paidAt` cannot be in the future, and an already-released submission
+answers `validation_failed`. On success the case is created (stamped with the **original** submitter, even
+when someone else records the payment), the charge turns `paid_on_submit` with the reference and the payment
+date, and the submission records the case id and reference. An unknown or another corporate's submission
+answers `404 corporate_pending_submission_not_found`.
+
 ## The IMS endpoints (`/api/v1/core/corporates`)
 
 | Method and path | Permission | What it does |
@@ -387,6 +414,9 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `corporate_not_active` | 403 | The corporate is pending, suspended or rejected and the action is a trade action |
 | `corporate_permission_denied` | 403 | The corporate user does not hold the permission the action needs |
 | `corporate_client_missing` | 409 | The corporate is not bound to a client yet, so it has no packages to submit against |
+| `corporate_payment_method_required` | 409 | The corporate is Active but has no payment method yet |
+| `corporate_pending_submission_not_found` | 404 | No held submission with that id belongs to this corporate |
+| `corporate_payment_reference_invalid` | 400 | The payment reference is missing or already settles another charge |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
 | `corporate_registration_closed` | 403 | The client named by `clientCode` is inactive, unpublished or does not enable business partners |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |
@@ -395,9 +425,8 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 
 ## What is not built yet
 
-- **The three payment methods' draw-down** (`wallet_top_up` debits the ledger, `monthly_invoice` records the
-  submission for month-end invoicing, `pay_on_submit` holds the submission for a payment reference). The
-  submission itself is built; nothing consumes the corporate's payment method yet.
+- **Invoices and the Finance dashboard** — `monthly_invoice` charges sit `unbilled`; invoice generation, the
+  billing summary and the invoice screens belong to slice 7.
 - **The corporate-side insufficiency document upload and notification log** — the case view is readable, but
   the applicant portal's upload and notification routes are not yet exposed under `/corporate/cases`.
 - **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`
