@@ -325,6 +325,19 @@ public static class NotificationTemplateCatalog
             If this was not you, reset your password immediately and contact your OptimaFY account manager.
             """),
 
+        // corporate portal (roadmap item 19, slice 10): a PRO attached a document to an open insufficiency on
+        // the applicant's behalf - worded for the uploader, not for the applicant
+        new("corporate.case.insufficiency-document-uploaded", NotificationChannel.Email,
+            "OptimaFY: document received for case {{referenceNumber}}",
+            """
+            Dear {{applicantName}},
+
+            We have received the document you uploaded on the applicant's behalf for case {{referenceNumber}}
+            (check {{checkCode}}).
+
+            Our validation team will review it and contact the applicant if anything else is needed.
+            """),
+
         // applicant portal: a draft was left untouched and the applicant has not finished it yet
         new("case.draft-reminder", NotificationChannel.Email,
             "OptimaFY: finish your application {{draftNumber}}",

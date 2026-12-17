@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-dotnet test tests/OptimaFY.Tests          # 656 tests, all green
+dotnet test tests/OptimaFY.Tests          # 661 tests, all green
 dotnet test tests/OptimaFY.Tests --filter FullyQualifiedName~CaseServiceTests
 ```
 
@@ -58,6 +58,8 @@ containers, no broker: every test is a few milliseconds and can run on every sav
 | Corporate payment methods | `OptimumCore/CorporatePaymentTests` | `wallet_top_up` debits the wallet and records a `paid_wallet` charge (an empty wallet and a wrong currency are refused), `monthly_invoice` records an `unbilled` charge, `pay_on_submit` holds the submission (nothing reaches CaseEngine) until a present, unused reference covering the price releases it (re-paying and a reused reference are refused), and an Active corporate with no payment method is refused at submission |
 | Corporate invoices and billing | `OptimumCore/CorporateInvoiceTests` | Invoice generation collects the period's unbilled charges into one `INV-MMYYYY-000001` invoice (charges turn `invoiced`, a second run bills nothing, a malformed period is refused), Finance marking it paid moves the summary's outstanding figures (re-paying is refused), and the portal's billing reads need `view_billing` |
 | IMS corporate screen | `OptimumCore/CorporateAdminScreenTests` | List Corporate rows carry the applications count, the corporate-name and client-code filters narrow the list, and the summary counts pending, active and suspended corporates |
+| Corporate insufficiency upload and notification log | `OptimumCore/CorporateInsufficiencyTests` | A PRO attaches a document to an open insufficiency on the applicant's behalf (`Insufficiency` purpose, `INSUFF-<check>` reference, `document.uploaded` activity, `corporate.insufficiency-document-uploaded` audit row); an upload with no open insufficiency is `insufficiency_not_found`, an unknown check `intake_check_unresolved`, a member who cannot see the case 404 and one without `create_case` `corporate_permission_denied` (nothing stored, nothing queued); the confirmation email goes to the uploader, not the applicant; the notification log returns only the token's own mailbox with the delivery-state mapping |
+| Corporate invoice sweep | `OptimumCore/CorporateInvoiceSchedulerTests` | On or after the issue day the previous month is billed once (`INV-MMYYYY-` for that month, charges turn `invoiced`, a second tick bills nothing), an earlier day bills nothing, and a switched-off sweep issues nothing |
 | Client portal features (item 18) | `OptimumCore/ClientPortalFeatureTests` | Both switches default off, an omitted switch keeps its value, turning registration off turns auto-approval off with it, and an unknown client is not found |
 | Client master | `OptimumCore/ClientAdminTests` | Code conformance (`acme` → `ACME`), case-insensitive uniqueness, malformed codes as `validation_failed` not a crash, KAM must hold the role / exist / be active, audited owner moves, `Active`-only KAM counts, idempotent deactivation |
 | Client configuration | `OptimumCore/ClientConfigurationTests` | Adopt freezes the version (`updateAvailable` false), a later publish flips it without touching the copy, migrate retires the old row and writes `Adopted` + `Migrated` history, re-adopt is idempotent, a draft is not assignable, an inactive client cannot bind, two clients own independent copies, the internal read returns the copy **with its fingerprint** |

@@ -1481,6 +1481,8 @@ failure tables live in
 | POST | `/corporate/submissions/{submissionId}/payment` | `policy.corporate` + `create_case` | `{ paymentReference, paidAt?, amount? }` — releases a held pay-on-submit submission: the reference must be present and unused (`corporate_payment_reference_invalid`), the amount must cover the held price, and only then does the case reach CaseEngine |
 | GET | `/corporate/cases` | `policy.corporate` (Active) | Case dashboard: `cards` (total / pending / inProgress / closed), `rows` with `submittedByUserName` and paging; filters `status` (`pending` / `in_progress` / `closed`), `keyword`, `from`, `to`; without `view_all_cases` only the caller's own rows |
 | GET | `/corporate/cases/{referenceNumber}` | `policy.corporate` (Active) | One case view; a reference another corporate submitted (or another user's without `view_all_cases`) answers 404 |
+| POST | `/corporate/cases/{referenceNumber}/insufficiencies/{checkCode}/documents` | `policy.corporate` + `create_case` | Attaches a document to an open insufficiency on the applicant's behalf (**409** `insufficiency_not_found` when none is open, `intake_check_unresolved` for an unknown check, 404 for a case the corporate did not submit or the user cannot see); queues `corporate.case.insufficiency-document-uploaded` to the uploader |
+| GET | `/corporate/notifications` | `policy.corporate` (Active) | The signed-in user's own notification history, with the applicant portal's delivery-state mapping |
 | GET | `/corporate/billing/summary` | `policy.corporate` + `view_billing` | Finance dashboard: `currency`, `walletBalance`, `totalToppedUp`, `totalUsed`, `remainingCredit`, `outstandingTotal`, `outstandingInvoices`, `monthToDateSpend` |
 | GET | `/corporate/invoices` | `policy.corporate` + `view_billing` | The corporate's invoices, `status` filter (`issued` / `paid` / `overdue` / `void`), paged, without lines |
 | GET | `/corporate/invoices/{invoiceId}` | `policy.corporate` + `view_billing` | One invoice with its `lines` |
@@ -1513,10 +1515,12 @@ Error codes: `duplicate_corporate_email` (409), `corporate_not_found` (404), `co
 `corporate_user_not_found` (404), `corporate_not_active` (403), `corporate_permission_denied` (403),
 `corporate_client_missing` (409), `corporate_review_invalid` (400),
 `corporate_payment_method_required` (409), `corporate_pending_submission_not_found` (404),
-`corporate_payment_reference_invalid` (400). The corporate portal's emails use the corporate-worded
-templates `corporate.auth.otp` and `corporate.auth.password-changed` (slice 9).
-`corporate_wallet_insufficient` (409), `corporate_wallet_currency_mismatch` (409),
-`corporate_demo_request_not_found` (404).
+`corporate_payment_reference_invalid` (400), `corporate_wallet_insufficient` (409),
+`corporate_wallet_currency_mismatch` (409), `corporate_demo_request_not_found` (404). The corporate portal's
+emails use the corporate-worded templates `corporate.auth.otp`, `corporate.auth.password-changed` (slice 9)
+and `corporate.case.insufficiency-document-uploaded` (slice 10). Invoice generation is also run by the monthly
+sweep (`CorporateInvoices` settings, slice 11), which bills the previous UTC month for Active monthly-invoice
+corporates on or after the configured issue day.
 
 ### v1 client management
 

@@ -22,6 +22,12 @@ public sealed class CorporateNotifications
     /// <summary>Sent after a corporate password is replaced, so a takeover is noticed by the mailbox owner.</summary>
     public const string PasswordChangedTemplate = "corporate.auth.password-changed";
 
+    /// <summary>
+    /// Confirms a document a corporate user attached to an open insufficiency on the applicant's behalf
+    /// (slice 10). Worded for the PRO who uploaded it, never as if the applicant had done it.
+    /// </summary>
+    public const string InsufficiencyDocumentTemplate = "corporate.case.insufficiency-document-uploaded";
+
     /// <summary>The email channel byte, matching <c>NotificationChannel.Email</c> in the notification engine.</summary>
     private const byte EmailChannel = 1;
 
@@ -50,6 +56,15 @@ public sealed class CorporateNotifications
         {
             ["applicantName"] = user.FullName,
             ["changedAt"] = _clock.UtcNow.ToString("u", CultureInfo.InvariantCulture),
+        });
+
+    /// <summary>Confirms an insufficiency document the corporate user uploaded on the applicant's behalf.</summary>
+    public void InsufficiencyDocumentUploaded(Pro user, string referenceNumber, string checkCode) =>
+        Enqueue(user, InsufficiencyDocumentTemplate, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["applicantName"] = user.FullName,
+            ["referenceNumber"] = referenceNumber,
+            ["checkCode"] = checkCode,
         });
 
     private void Enqueue(Pro user, string templateKey, Dictionary<string, string?> data) =>

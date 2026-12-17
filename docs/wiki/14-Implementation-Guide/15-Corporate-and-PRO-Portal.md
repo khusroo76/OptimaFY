@@ -1,11 +1,12 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-8, plus the slice 9 email wording).** Registration against a
-> client (the item-18 business-partner switches), review, the two-step sign-in, password change and reset,
-> profile, the wallet ledger, the corporate users, the corporate permission flags (with the portal's own
-> `/users` surface), the B2B case submission with the case dashboard (portal and IMS), the three payment
-> methods' draw-down, the invoices / Finance dashboard and the IMS List Corporate catch-up are implemented and
-> tested; the corporate emails use their own `corporate.auth.*` templates. See
+> **Status: built (roadmap item 19, slices 1-10, plus the slice 11 monthly invoice sweep).** Registration
+> against a client (the item-18 business-partner switches), review, the two-step sign-in, password change and
+> reset, profile, the wallet ledger, the corporate users, the corporate permission flags (with the portal's own
+> `/users` surface), the B2B case submission with the case dashboard (portal and IMS), the insufficiency
+> document upload and the notification log, the three payment methods' draw-down, the invoices / Finance
+> dashboard, the monthly invoice sweep and the IMS List Corporate catch-up are implemented and tested; the
+> corporate emails use their own `corporate.*` templates. See
 > [What is not built](#what-is-not-built-yet) for the remainder.
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
@@ -357,6 +358,22 @@ the cards and the detail (another user's reference answers 404).
 `GET /api/v1/core/corporate/cases/{referenceNumber}` returns the case view (stage, checks, package, quote) for
 a case the corporate submitted; any other reference answers 404.
 
+An open insufficiency is answered on the same view through `POST
+/api/v1/core/corporate/cases/{referenceNumber}/insufficiencies/{checkCode}/documents` (slice 10, gate
+`create_case`). The rules mirror the applicant portal: the corporate must own the case (a non-submitter
+without `view_all_cases` gets 404), the insufficiency must be open (`409 insufficiency_not_found`), the check
+must be one the case runs (`intake_check_unresolved`) and the applicant row must be the one the corporate's
+client owns (`404 applicant_not_found`). The document is stored with purpose `Insufficiency` (OCR and the
+`document.uploaded` activity run exactly as on the applicant side), the audit row is
+`corporate.insufficiency-document-uploaded`, and **the confirmation email goes to the uploader** - template
+`corporate.case.insufficiency-document-uploaded`, so the applicant is never told they uploaded something they
+did not.
+
+`GET /api/v1/core/corporate/notifications` is the signed-in user's own notification history - the corporate
+mirror of the applicant portal's `/notifications`: the same `IApplicantNotificationGateway` over the
+notification engine's recipient history, filtered to the token's mailbox, with the same delivery-state mapping
+(`Sent → Delivered`, `Failed/Abandoned → Failed`, otherwise `Pending`).
+
 ### The payment methods and their charges
 
 The corporate's payment method (set by the IMS review) decides how a submission is charged (`CorporateCharge`):
@@ -385,13 +402,23 @@ answers `404 corporate_pending_submission_not_found`.
 ### Invoices and the Finance dashboard
 
 A `monthly_invoice` submission leaves an `Unbilled` charge. `POST /api/v1/core/corporates/{id}/invoices/generate`
-(today the only run trigger — the monthly scheduler is not scheduled yet) collects the corporate's unbilled
-charges of a period (`{ "period": "2026-04" }`, the current month when omitted) into one invoice:
+collects the corporate's unbilled charges of a period (`{ "period": "2026-04" }`, the current month when
+omitted) into one invoice:
 
 - the number is `INV-MMYYYY-000001`, from a month-scoped counter;
 - each charge becomes a line (case reference, description, amount) and turns `Invoiced` with the invoice id;
 - the invoice is issued with `dueAt` = the period's end + 14 days;
 - a second run for the same period finds no unbilled charge and answers `validation_failed` (field `period`).
+
+**The monthly sweep (slice 11).** `CorporateInvoiceSchedulerJob` (hosted by
+`CorporateInvoiceSchedulerHostedService`, the same `PeriodicTimer` shape as the draft reminder sweep, and the
+same long-lived-host caveat) bills the **previous UTC month** for every Active `monthly_invoice` corporate that
+still holds `Unbilled` charges once the day of the month is at or past `CorporateInvoices:IssueDay` (default
+`1`). It calls the same `CorporateBilling.GenerateAsync` Finance triggers by hand, so the numbering, the
+`corporate.invoice-issued` audit row and the due date are identical; a repeated tick finds the charges
+`Invoiced` and bills nothing. Settings live under `CorporateInvoices` in `appsettings.json`:
+`Enabled` (default `true`), `IntervalMinutes` (default `60`) and `IssueDay` (default `1`, clamped to 1-28).
+Turning the section off leaves generation to the IMS call only.
 
 `POST /api/v1/core/corporates/{id}/invoices/{invoiceId}/pay { paymentReference?, paidAt?, notes? }` marks the
 invoice `paid` (audited `corporate.invoice-paid`); paying again answers `validation_failed`. Invoices are
@@ -466,10 +493,6 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 
 ## What is not built yet
 
-- **The monthly invoice scheduler** — invoice generation is the IMS call only; the 1st-of-the-month background
-  job is not scheduled (the same long-lived-host caveat as the draft reminder sweep).
-- **The corporate-side insufficiency document upload and notification log** — the case view is readable, but
-  the applicant portal's upload and notification routes are not yet exposed under `/corporate/cases`.
 - **Logo upload** — `logoUrl` is a link; the solution has no object store for corporate logos yet.
 - **Filter by Services** (Form Type / Service Type) on List Corporate — the corporate is now bound to a client
   (roadmap item 18), but not to a service or a form type, so those two filters have nothing to read yet.

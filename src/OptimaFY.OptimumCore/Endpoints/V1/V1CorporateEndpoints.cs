@@ -300,6 +300,32 @@ public static class V1CorporateEndpoints
             .RequireAuthorization(Policies.Corporate)
             .WithName("V1CorporateCase");
 
+        // Slice 10: attaches a document to an open insufficiency of a corporate case, on the applicant's behalf.
+        corporate.MapPost("/cases/{referenceNumber}/insufficiencies/{checkCode}/documents", async (
+                ClaimsPrincipal principal,
+                string referenceNumber,
+                string checkCode,
+                ApplicantCaseDocumentUploadRequest request,
+                CorporateCases cases,
+                CancellationToken cancellationToken) =>
+                (await cases.UploadInsufficiencyDocumentAsync(
+                    SubjectOf(principal), referenceNumber, checkCode, request, cancellationToken)).Match(
+                    document => V1Response.Created(document, "Document uploaded."),
+                    error => V1Response.Fail(error, "contentBase64")))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateUploadInsufficiencyDocument");
+
+        // Slice 10: the signed-in corporate user's own notification history, mirroring the applicant portal's.
+        corporate.MapGet("/notifications", async (
+                ClaimsPrincipal principal,
+                CorporateInbox inbox,
+                CancellationToken cancellationToken) =>
+                (await inbox.ListAsync(SubjectOf(principal), cancellationToken)).Match(
+                    notifications => V1Response.Ok(notifications),
+                    error => V1Response.Fail(error)))
+            .RequireAuthorization(Policies.Corporate)
+            .WithName("V1CorporateNotifications");
+
         // Slice 6: releases a held pay-on-submit submission once the payment reference is recorded.
         corporate.MapPost("/submissions/{submissionId:guid}/payment", async (
                 ClaimsPrincipal principal,

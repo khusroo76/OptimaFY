@@ -110,6 +110,15 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.Corporate
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateBilling>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInbox>();
+
+// The monthly invoice sweep (roadmap item 19, slice 11): bills the previous month for every Active
+// monthly-invoice corporate on or after the configured day.
+builder.Services.AddOptions<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceOptions>()
+    .Bind(builder.Configuration.GetSection(
+        OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceOptions.SectionName));
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceSchedulerJob>();
+builder.Services.AddHostedService<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceSchedulerHostedService>();
 
 // The corporate portal's window on CaseEngine: the cases one corporate submitted (roadmap item 19, slice 5).
 builder.Services.AddHttpClient<

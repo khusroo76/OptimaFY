@@ -492,8 +492,7 @@ generation collecting a period's `Unbilled` charges (a second run finds nothing 
 total and count, month-to-date spend), `GET /corporate/invoices` (status filter, paged) and
 `GET /corporate/invoices/{invoiceId}` (with lines) — all gated on `view_billing`; the IMS invoice endpoints
 (`GET /corporates/{id}/invoices[/{invoiceId}]`, `POST .../invoices/generate`, `POST .../invoices/{invoiceId}/pay`
-on `corporates.wallet`). Generation is triggered by the IMS call — the monthly background job is not scheduled
-yet.
+on `corporates.wallet`). Generation was IMS-only until slice 11 added the monthly sweep.
 
 **Built since (slice 8):** the List Corporate rows carry `applicationsCount` (read from CaseEngine per row,
 failing soft to 0), the list gained the `corporateName` filter beside `clientCode` / `status` / `paymentMethod`
@@ -505,10 +504,27 @@ Billing). There is no list export: the client list has no export convention to m
 `corporate.auth.otp` and `corporate.auth.password-changed` — and `CorporateNotifications` now queues them, so
 a PRO is never addressed as an applicant.
 
-**Still open:** the corporate-side insufficiency document upload and notification log (deferred from slice 5),
-the monthly invoice scheduler, logo upload (blocked on item 3 / R12 — there is no object store), and the
-*Filter by Services* filters (the corporate is bound to a client, but not to a service or a form type, so
-those two filters have nothing to read).
+**Built since (slice 10, insufficiency upload + notification log):** `POST
+/corporate/cases/{referenceNumber}/insufficiencies/{checkCode}/documents` (gate `create_case`) attaches a
+document to an open insufficiency on the applicant's behalf through the same `ApplicantCaseDocuments` storage
+the applicant portal uses — the corporate must own the case and the user must see it (404 otherwise), the
+insufficiency must be open (`insufficiency_not_found`), the check must be one the case runs
+(`intake_check_unresolved`) and the applicant row must be the corporate's client's (`applicant_not_found`) —
+with the `corporate.insufficiency-document-uploaded` audit row and the new catalogue template
+`corporate.case.insufficiency-document-uploaded` queued **to the uploading PRO**, never to the applicant;
+`GET /corporate/notifications` mirrors the applicant portal's notification history for the token's mailbox
+through the same gateway; `CorporateCases` now shares one `GetScopedCaseAsync` between the case view and the
+upload.
+
+**Built since (slice 11, monthly invoice sweep):** `CorporateInvoiceSchedulerJob` and its hosted service (the
+draft reminder sweep's `PeriodicTimer` shape) bill the previous UTC month for every Active `monthly_invoice`
+corporate with `Unbilled` charges once the day reaches `CorporateInvoices:IssueDay` (default 1), calling the
+same `CorporateBilling.GenerateAsync` the IMS call uses — numbering, audit row and due date unchanged, a
+repeated tick bills nothing; options `CorporateInvoices` (`Enabled`, `IntervalMinutes`, `IssueDay`).
+
+**Still open:** logo upload (blocked on item 3 / R12 — there is no object store), and the *Filter by Services*
+filters (the corporate is bound to a client, but not to a service or a form type, so those two filters have
+nothing to read).
 
 **Slice plan (agreed 2026-12-17, decisions recorded):** the four open questions were settled as follows —
 a corporate-submitted case is **for a person the corporate user submits on behalf of** (an `Applicant` row
@@ -521,11 +537,13 @@ auto-approved without a payment method **signs in but is refused at submission**
 |---|---|---|
 | 3 | Client binding + the item-18 gate (above) | **built** |
 | 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | **built** |
-| 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | **built** (insufficiency upload / notification log still open) |
+| 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | **built** (insufficiency upload / notification log added in slice 10) |
 | 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | **built** |
-| 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | **built** (manual generation; no scheduler yet) |
+| 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | **built** (scheduler added in slice 11) |
 | 8 | IMS List Corporate and detail tabs catch-up (KPIs, filters, counters, Applications/Users/Billing tabs, export if the client list has one) | **built** (no export: the client list has none to mirror) |
 | 9 | Polish: corporate email wording, *Filter by Services* via the client binding; logo upload stays blocked on item 3 / R12 | **partial** (email wording built; *Filter by Services* and logo still blocked) |
+| 10 | Corporate-side insufficiency document upload and the notification log, with their own template | **built** |
+| 11 | Monthly invoice background sweep (previous UTC month, on or after the configured issue day) | **built** |
 
 Each slice is one migration (where needed), service + endpoints + tests, and this wiki updated in the same
 commit, so the Azure DevOps code wiki shows exactly how far the build has got if work resumes later.

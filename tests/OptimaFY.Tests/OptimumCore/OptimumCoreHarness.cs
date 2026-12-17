@@ -415,6 +415,8 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddSingleton<ILoaPdfRenderer, SimpleLoaPdfRenderer>();
         services.AddSingleton<IOptions<PaymentOptions>>(Options.Create(new PaymentOptions()));
         services.AddSingleton<IOptions<ApplicantDraftReminderOptions>>(Options.Create(new ApplicantDraftReminderOptions()));
+        services.AddSingleton<IOptions<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceOptions>>(
+            Options.Create(new OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceOptions()));
         services.AddScoped<ApplicantActivities>();
         services.AddScoped<ApplicantPackageCatalog>();
         services.AddScoped<ApplicantCaseDocuments>();
@@ -443,6 +445,8 @@ internal sealed class OptimumCoreHarness : IAsyncDisposable
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateGate>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCases>();
         services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateBilling>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInbox>();
+        services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateInvoiceSchedulerJob>();
         services.AddScoped<UserAuditLog>();
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<UserAdmin>();

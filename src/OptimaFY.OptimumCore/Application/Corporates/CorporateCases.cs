@@ -91,13 +91,15 @@ public sealed record CorporateCaseQuery(
 /// on it - and the dashboard reads shared with the IMS Applications tab. A corporate user sees every row only
 /// with <c>view_all_cases</c>; otherwise only the cases they submitted themselves.
 /// </summary>
-public sealed class CorporateCases
+public sealed partial class CorporateCases
 {
     private readonly OptimumCoreDbContext _db;
     private readonly CorporateGate _gate;
     private readonly IApplicantCaseGateway _cases;
     private readonly ICorporateCaseGateway _corporateCases;
     private readonly IntakeResolver _intakes;
+    private readonly ApplicantCaseDocuments _documents;
+    private readonly CorporateNotifications _notifications;
     private readonly ApplicantActivities _activities;
     private readonly UserAuditLog _audit;
     private readonly ISystemClock _clock;
@@ -108,6 +110,8 @@ public sealed class CorporateCases
         IApplicantCaseGateway cases,
         ICorporateCaseGateway corporateCases,
         IntakeResolver intakes,
+        ApplicantCaseDocuments documents,
+        CorporateNotifications notifications,
         ApplicantActivities activities,
         UserAuditLog audit,
         ISystemClock clock)
@@ -117,6 +121,8 @@ public sealed class CorporateCases
         _cases = cases;
         _corporateCases = corporateCases;
         _intakes = intakes;
+        _documents = documents;
+        _notifications = notifications;
         _activities = activities;
         _audit = audit;
         _clock = clock;
@@ -656,41 +662,7 @@ public sealed class CorporateCases
 
         var (user, corporate) = gate.Value;
 
-        if (string.IsNullOrWhiteSpace(referenceNumber))
-        {
-            return Result<ApplicantCaseDetail>.Fail(
-                AppError.Validation("referenceNumber", "A case reference number is required."));
-        }
-
-        var detail = await _corporateCases.GetCaseAsync(
-            corporate.Id, referenceNumber.Trim(), cancellationToken);
-
-        if (detail.IsFailure)
-        {
-            return detail;
-        }
-
-        if (!user.HasPermission(CorporatePermission.ViewAllCases))
-        {
-            var rows = await _corporateCases.GetAsync(corporate.Id, cancellationToken);
-
-            if (rows.IsFailure)
-            {
-                return Result<ApplicantCaseDetail>.Fail(rows.Error!);
-            }
-
-            var submittedByMe = rows.Value.Cases.Any(item =>
-                string.Equals(item.ReferenceNumber, referenceNumber.Trim(), StringComparison.OrdinalIgnoreCase)
-                && item.SubmittedByUserId == user.Id.ToString("D"));
-
-            if (!submittedByMe)
-            {
-                return Result<ApplicantCaseDetail>.Fail(
-                    ErrorCodes.NotFound, $"Case '{referenceNumber}' does not exist.");
-            }
-        }
-
-        return detail;
+        return await GetScopedCaseAsync(user, corporate, referenceNumber, cancellationToken);
     }
 
     /// <summary>The IMS corporate Applications tab: every case of one corporate, no user scoping.</summary>

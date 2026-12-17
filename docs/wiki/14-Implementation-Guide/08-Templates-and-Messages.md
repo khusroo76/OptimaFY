@@ -109,8 +109,13 @@ templates the applicant portal relies on:
 | `auth.otp` | Email | `applicantName`, `otpCode`, `expiresInMinutes`, `purpose` (`sign-in`, `password-change`, `password-reset`) |
 | `auth.temporary-password` | Email | `applicantName`, `email`, `temporaryPassword` |
 | `auth.password-changed` | Email | `applicantName`, `changedAt` |
+| `corporate.auth.otp` | Email | `applicantName` (the PRO's name), `otpCode`, `expiresInMinutes`, `purpose` |
+| `corporate.auth.password-changed` | Email | `applicantName` (the PRO's name), `changedAt` |
+| `corporate.case.insufficiency-document-uploaded` | Email | `applicantName` (the uploading PRO's name), `referenceNumber`, `checkCode` |
+| `case.insufficiency-document-uploaded` | Email | `applicantName`, `referenceNumber`, `checkCode` |
+| `case.draft-reminder` | Email | `applicantName`, `draftNumber`, `packageCode`, `resumeUrl` |
 
-Seeding is insert-if-missing, so an existing database picks the four rows up on the next start without
+Seeding is insert-if-missing, so an existing database picks the new rows up on the next start without
 overwriting an edited template.
 
 ### List
