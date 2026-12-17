@@ -392,6 +392,41 @@ public sealed class ClientAdmin
     }
 
     /// <summary>
+    /// The item-18 portal switches: whether business partners (PRO) may register against this client, and
+    /// whether such a registration is approved on the spot. An omitted switch keeps its current value, and
+    /// turning registration off turns auto-approval off with it. Recorded on the client's timeline.
+    /// </summary>
+    public async Task<Result<ClientResponse>> SetPortalFeaturesAsync(
+        Guid clientId,
+        bool? enableBusinessPartners,
+        bool? autoApproveBusinessPartners,
+        CancellationToken cancellationToken = default)
+    {
+        var client = await _db.Clients.FirstOrDefaultAsync(entity => entity.Id == clientId, cancellationToken);
+
+        if (client is null)
+        {
+            return ClientDirectory.NotFound(clientId);
+        }
+
+        client.ConfigurePortalFeatures(
+            enableBusinessPartners ?? client.EnableBusinessPartners,
+            autoApproveBusinessPartners ?? client.AutoApproveBusinessPartners,
+            _clock.UtcNow);
+
+        var summary = $"{client.ClientCode} portal features set: business partners "
+            + $"{(client.EnableBusinessPartners ? "enabled" : "disabled")}, auto-approve "
+            + $"{(client.AutoApproveBusinessPartners ? "on" : "off")}.";
+
+        _audit.Record(UserAuditActions.ClientUpdated, AuditEntityTypes.Client, client.Id, summary);
+        RecordTimeline(client, summary);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Result<ClientResponse>.Ok((await _directory.ProjectAsync([client], cancellationToken))[0]);
+    }
+
+    /// <summary>
     /// Why a client may not be left without its key account manager, or null when it may. An unreachable
     /// case engine fails closed: the client keeps its owner until the engine can say nothing is in flight.
     /// </summary>

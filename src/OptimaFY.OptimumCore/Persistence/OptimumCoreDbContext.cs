@@ -272,6 +272,12 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.Property(corporate => corporate.CorporateName).HasMaxLength(255).IsRequired();
             entity.Property(corporate => corporate.CorporateRegistrationId).HasMaxLength(100);
             entity.Property(corporate => corporate.CorporateType).HasMaxLength(50);
+            entity.Property(corporate => corporate.TradeName).HasMaxLength(255);
+            entity.Property(corporate => corporate.BusinessActivity).HasMaxLength(100);
+            entity.Property(corporate => corporate.Website).HasMaxLength(500);
+            entity.Property(corporate => corporate.CountryOfRegistration).HasMaxLength(100);
+            entity.Property(corporate => corporate.CountryOfOperation).HasMaxLength(100);
+            entity.Property(corporate => corporate.City).HasMaxLength(100);
             entity.Property(corporate => corporate.Sponsor).HasMaxLength(255);
             entity.Property(corporate => corporate.LogoUrl).HasMaxLength(500);
             entity.Property(corporate => corporate.ContactName).HasMaxLength(255).IsRequired();
@@ -289,6 +295,16 @@ public sealed class OptimumCoreDbContext : ServiceDbContext
             entity.HasIndex(corporate => corporate.Email).IsUnique();
             entity.HasIndex(corporate => corporate.ReviewStatus);
             entity.HasIndex(corporate => corporate.PaymentMethod);
+
+            // Roadmap item 18: the client the corporate registered against. Nullable so a corporate registered
+            // before the binding existed - or seeded outside the portal - survives the migration; the IMS can
+            // attach one. Restricted so deleting a client never deletes its partners.
+            entity.HasOne<Client>()
+                .WithMany()
+                .HasForeignKey(corporate => corporate.ClientId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(corporate => corporate.ClientId);
         });
 
         modelBuilder.Entity<CorporateWalletEntry>(entity =>

@@ -109,10 +109,11 @@ public enum CorporateDemoRequestStatus : byte
 }
 
 /// <summary>
-/// The PRO / business-partner organisation: a company that registers on the public portal, is reviewed by a
-/// key account manager and Finance, and - once Active - submits cases on behalf of applicants (B2B). It is
-/// not a <see cref="Client"/>: the client is the platform's customer and owns the checks and the workflow a
-/// corporate's submissions are pinned to.
+/// The PRO / business-partner organisation: a company that registers on the public portal against a client,
+/// is reviewed by a key account manager and Finance, and - once Active - submits cases on behalf of applicants
+/// (B2B). It is not a <see cref="Client"/>: the client is the platform's customer and owns the checks and the
+/// workflow a corporate's submissions are pinned to, which is why <see cref="ClientId"/> is what binds the two
+/// (roadmap item 18) and why a corporate cannot register against a client that does not accept business partners.
 /// </summary>
 public sealed class Corporate
 {
@@ -127,6 +128,26 @@ public sealed class Corporate
     public string? CorporateRegistrationId { get; private set; }
 
     public string? CorporateType { get; private set; }
+
+    /// <summary>
+    /// The client the corporate registered against (roadmap item 18). Null only on a corporate registered
+    /// before the binding existed or seeded outside the portal; the IMS can attach one.
+    /// </summary>
+    public Guid? ClientId { get; private set; }
+
+    /// <summary>The trading name, when it differs from the registered name.</summary>
+    public string? TradeName { get; private set; }
+
+    /// <summary>What the business does.</summary>
+    public string? BusinessActivity { get; private set; }
+
+    public string? Website { get; private set; }
+
+    public string? CountryOfRegistration { get; private set; }
+
+    public string? CountryOfOperation { get; private set; }
+
+    public string? City { get; private set; }
 
     /// <summary>The sponsor named on the registration, when one was given.</summary>
     public string? Sponsor { get; private set; }
@@ -160,7 +181,10 @@ public sealed class Corporate
 
     public DateTimeOffset? ReviewedAt { get; private set; }
 
-    /// <summary>The staff agent that last decided the review; null while the corporate is still Pending.</summary>
+    /// <summary>
+    /// The staff agent that last decided the review; null while the corporate is still Pending and on a
+    /// corporate a client's auto-approval admitted without a reviewer.
+    /// </summary>
     public Guid? ReviewedBy { get; private set; }
 
     public byte[] RowVersion { get; set; } = [];
@@ -170,6 +194,7 @@ public sealed class Corporate
 
     public static Corporate Register(
         string corporateCode,
+        Guid clientId,
         string corporateName,
         string? corporateRegistrationId,
         string? corporateType,
@@ -180,12 +205,25 @@ public sealed class Corporate
         string? phoneNumber,
         string? contactType,
         string? address,
-        DateTimeOffset now) => new()
+        DateTimeOffset now,
+        string? tradeName = null,
+        string? businessActivity = null,
+        string? website = null,
+        string? countryOfRegistration = null,
+        string? countryOfOperation = null,
+        string? city = null) => new()
     {
         CorporateCode = corporateCode,
+        ClientId = clientId,
         CorporateName = corporateName.Trim(),
         CorporateRegistrationId = Blank(corporateRegistrationId),
         CorporateType = Blank(corporateType),
+        TradeName = Blank(tradeName),
+        BusinessActivity = Blank(businessActivity),
+        Website = Blank(website),
+        CountryOfRegistration = Blank(countryOfRegistration),
+        CountryOfOperation = Blank(countryOfOperation),
+        City = Blank(city),
         Sponsor = Blank(sponsor),
         LogoUrl = Blank(logoUrl),
         ContactName = contactName.Trim(),
@@ -208,7 +246,13 @@ public sealed class Corporate
         string? contactName = null,
         string? phoneNumber = null,
         string? contactType = null,
-        string? address = null)
+        string? address = null,
+        string? tradeName = null,
+        string? businessActivity = null,
+        string? website = null,
+        string? countryOfRegistration = null,
+        string? countryOfOperation = null,
+        string? city = null)
     {
         if (!string.IsNullOrWhiteSpace(corporateName))
         {
@@ -223,6 +267,40 @@ public sealed class Corporate
         PhoneNumber = Blank(phoneNumber) ?? PhoneNumber;
         ContactType = Blank(contactType) ?? ContactType;
         Address = Blank(address) ?? Address;
+        TradeName = Blank(tradeName) ?? TradeName;
+        BusinessActivity = Blank(businessActivity) ?? BusinessActivity;
+        Website = Blank(website) ?? Website;
+        CountryOfRegistration = Blank(countryOfRegistration) ?? CountryOfRegistration;
+        CountryOfOperation = Blank(countryOfOperation) ?? CountryOfOperation;
+        City = Blank(city) ?? City;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Binds the corporate to a client (roadmap item 18). Registration names the client; this is the IMS-only
+    /// path that attaches one to a corporate registered before the binding existed, or corrects a wrong choice.
+    /// </summary>
+    public void AttachClient(Guid clientId, DateTimeOffset now)
+    {
+        ClientId = clientId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Admits the corporate without a review because the client it registered against auto-approves business
+    /// partners. Finance still decides the payment method, so it stays null until a review sets one.
+    /// </summary>
+    public void AutoApprove(string remark, DateTimeOffset now)
+    {
+        if (ReviewStatus != CorporateReviewStatus.Pending)
+        {
+            return;
+        }
+
+        ReviewStatus = CorporateReviewStatus.Active;
+        Remarks = remark;
+        ReviewedAt = now;
+        ReviewedBy = null;
         UpdatedAt = now;
     }
 

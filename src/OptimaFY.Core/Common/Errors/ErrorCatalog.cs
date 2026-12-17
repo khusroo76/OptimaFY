@@ -239,6 +239,7 @@ public static class ErrorCatalog
         new(ErrorCodes.CorporateMemberNotFound, "Corporate member not found", "No user in this corporate has that id."),
         new(ErrorCodes.CorporateUserNotFound, "Corporate user not found", "No corporate user has that email, so there is no password to reset."),
         new(ErrorCodes.CorporateNotActive, "Corporate not active", "The corporate is pending, suspended or rejected, so the portal refuses the action."),
+        new(ErrorCodes.CorporateRegistrationClosed, "Corporate registration closed", "The client does not accept business-partner registrations: it is not active and published, or its business-partner switch is off."),
         new(ErrorCodes.CorporateReviewInvalid, "Corporate review invalid", "The review status or payment method is not one of the accepted values."),
         new(ErrorCodes.CorporateWalletInsufficient, "Corporate wallet insufficient", "A draw-down would take the wallet balance below zero."),
         new(ErrorCodes.CorporateWalletCurrencyMismatch, "Corporate wallet currency mismatch", "The movement is in a different currency than the corporate's wallet."),

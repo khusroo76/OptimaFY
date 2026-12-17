@@ -26,13 +26,14 @@ public static class V1CorporateAdminEndpoints
                 string? paymentMethod,
                 string? email,
                 string? phoneNumber,
+                string? clientCode,
                 int? pageNumber,
                 int? pageSize,
                 CorporateAdmin admin,
                 CancellationToken cancellationToken) =>
             {
                 var page = await admin.ListAsync(
-                    new CorporateQuery(search, status, corporateType, paymentMethod, email, phoneNumber),
+                    new CorporateQuery(search, status, corporateType, paymentMethod, email, phoneNumber, clientCode),
                     V1Paging.Normalise(pageNumber, pageSize),
                     cancellationToken);
 

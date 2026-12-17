@@ -1,9 +1,9 @@
 # 15 · The corporate (PRO) portal and the IMS corporate screens
 
-> **Status: built (roadmap item 19, slices 1-2).** Registration, review, the two-step sign-in, password change
-> and reset, profile, the wallet ledger and the corporate users are implemented and tested. The B2B case
-> submission with its three payment methods is **not built yet** — see
-> [What is not built](#what-is-not-built-yet).
+> **Status: built (roadmap item 19, slices 1-3).** Registration against a client (the item-18 business-partner
+> switches), review, the two-step sign-in, password change and reset, profile, the wallet ledger and the
+> corporate users are implemented and tested. The B2B case submission with its three payment methods is
+> **not built yet** — see [What is not built](#what-is-not-built-yet).
 
 Two surfaces share one record: a **corporate** (the PRO / business-partner organisation, `Corporates`) and its
 **users** (`Pros` rows that carry `CorporateId`, Q20). The portal lives under `/api/v1/core/corporate` and is
@@ -13,7 +13,8 @@ anonymous for registration and the demo request, `pro`-token for everything else
 ## The flow
 
 ```
-POST /api/v1/core/corporate/register   → corporate Pending, primary owner created (email + password)
+GET  /api/v1/core/corporate/clients    → the clients that accept business partners (the form's picker)
+POST /api/v1/core/corporate/register   → corporate bound to the client, Pending - or Active when the client auto-approves
 IMS: POST /api/v1/core/corporates/{id}/review { reviewStatus, paymentMethod, remarks } → Active
 POST /api/v1/core/corporate/sign-in     → challenge + one-time code emailed
 POST /api/v1/core/corporate/verify-otp  → access + refresh token (role: pro), profile
@@ -29,7 +30,14 @@ POST /api/v1/core/corporate/register
 Content-Type: application/json
 
 {
+  "clientCode": "ACME",
   "corporateName": "Al Noor Trading Est.",
+  "tradeName": "Al Noor",
+  "businessActivity": "Trading",
+  "website": "https://alnoor.example",
+  "countryOfRegistration": "SA",
+  "countryOfOperation": "SA",
+  "city": "Riyadh",
   "contactName": "Layla Hassan",
   "email": "layla@alnoor.example",
   "password": "Optima#2026-corporate",
@@ -50,6 +58,7 @@ Content-Type: application/json
   "data": {
     "corporateId": "…",
     "corporateCode": "CORP-1A2B3C4D",
+    "clientCode": "ACME",
     "corporateName": "Al Noor Trading Est.",
     "email": "layla@alnoor.example",
     "reviewStatus": "pending"
@@ -58,10 +67,17 @@ Content-Type: application/json
 }
 ```
 
+`clientCode` is the item-18 gate: the client must exist (`validation_failed` on `clientCode` otherwise), be
+active, published, and have *Enable business partners* on. When any of those does not hold the registration is
+refused with `403 corporate_registration_closed`. When the client also has *Auto-approve business partners* on,
+the corporate lands **Active** with no payment method (remark says it was auto-approved) and the response's
+`reviewStatus` reads `active` instead of `pending`.
+
 The registering person becomes the corporate's **primary owner**: a `Pro` row with `CorporateId` set and a
 credential under `userType = Pro` keyed by the email. Refusals: `validation_failed` (a missing field),
 `password_policy` (one error per unmet rule), `duplicate_corporate_email` (the mailbox already belongs to a
-staff member, a PRO or another corporate's user).
+staff member, a PRO or another corporate's user), `corporate_registration_closed` (client not accepting
+business partners).
 
 ### `POST /api/v1/core/corporate/sign-in` and `/verify-otp`
 
@@ -155,7 +171,8 @@ change, because the session that asked for it is revoked too.
 
 | Method and path | Auth | What it answers |
 |---|---|---|
-| `POST /api/v1/core/corporate/register` | anonymous | Registers the corporate (Pending) and its primary owner |
+| `GET /api/v1/core/corporate/clients` | anonymous | The registration picker: active, published clients with *Enable business partners* on, each with `clientCode`, `clientNameEn`, `clientNameAr`, `countryCode`, `autoApprove` |
+| `POST /api/v1/core/corporate/register` | anonymous | Registers the corporate against a client (Pending, or Active when the client auto-approves) and its primary owner |
 | `POST /api/v1/core/corporate/sign-in` | anonymous | Password step: emails a one-time code |
 | `POST /api/v1/core/corporate/verify-otp` | anonymous | Code step: tokens + profile |
 | `POST /api/v1/core/corporate/password/change/request` | `pro` token | Change password, step 1: proves the current password and emails a code |
@@ -172,9 +189,15 @@ The profile shape (`GET /profile`, also the `profile` of the verified session):
 {
   "id": "…",
   "corporateCode": "CORP-1A2B3C4D",
+  "clientId": "…",
+  "clientCode": "ACME",
+  "clientName": "Acme Identity Services",
   "corporateName": "Al Noor Trading Est.",
+  "tradeName": "Al Noor",
   "corporateRegistrationId": "CR-1010101010",
   "corporateType": "LIMITED_LIABILITY",
+  "businessActivity": "Trading",
+  "website": "https://alnoor.example",
   "sponsor": "OptimaFY",
   "logoUrl": null,
   "contactName": "Layla Hassan",
@@ -182,17 +205,26 @@ The profile shape (`GET /profile`, also the `profile` of the verified session):
   "phoneNumber": "966500000111",
   "contactType": "OWNER",
   "address": "Riyadh",
+  "countryOfRegistration": "SA",
+  "countryOfOperation": "SA",
+  "city": "Riyadh",
   "paymentMethod": "wallet_top_up",
   "reviewStatus": "active",
   "remarks": "KYC checked.",
   "createdAt": "2026-12-17T09:00:00+00:00",
   "updatedAt": "2026-12-17T09:10:00+00:00",
-  "reviewedAt": "2026-12-17T09:10:00+00:00"
+  "reviewedAt": "2026-12-17T09:10:00+00:00",
+  "reviewedBy": "…",
+  "reviewedByName": "Sara Al-Otaibi"
 }
 ```
 
 `paymentMethod` is one of `wallet_top_up`, `monthly_invoice`, `pay_on_submit` (null until Finance decides it);
-`reviewStatus` is `pending`, `active`, `suspended` or `rejected`.
+`reviewStatus` is `pending`, `active`, `suspended` or `rejected`. `clientCode` / `clientName` are the client
+the corporate is bound to (null only on rows created before the binding existed). `reviewedByName` resolves
+`reviewedBy` when the agent row still exists. `PUT /profile` edits the profile fields including
+`tradeName`, `businessActivity`, `website`, `countryOfRegistration`, `countryOfOperation` and `city`, and
+**refuses `clientId`** when it differs from the bound client: a corporate does not rebind itself (IMS does).
 
 The wallet is the sum of its ledger, never a stored number:
 
@@ -223,10 +255,10 @@ The wallet is the sum of its ledger, never a stored number:
 
 | Method and path | Permission | What it does |
 |---|---|---|
-| `GET /` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, paged; each row carries `profile`, `memberCount`, `pendingInvitations`, `walletBalance`, `walletCurrency` |
+| `GET /` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged; each row carries `profile`, `memberCount`, `pendingInvitations`, `walletBalance`, `walletCurrency` |
 | `GET /summary` | `corporates.read` | The KPI strip: `totalCorporates`, `pendingCorporates`, `totalCorporateUsers`, `totalWalletBalance`, `totalDemoRequests` |
 | `GET /{corporateId}` | `corporates.read` | One corporate profile |
-| `PUT /{corporateId}` | `corporates.write` | Edit the profile |
+| `PUT /{corporateId}` | `corporates.write` | Edit the profile; `clientId` rebinds the corporate to another existing client (`validation_failed` when unknown) |
 | `POST /{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |
 | `GET /{corporateId}/users` | `corporates.read` | CorpPro Users List, each with `isPrimaryOwner`, `isActive`, `invitationPending` |
 | `POST /{corporateId}/users` | `corporates.write` | Add a user: creates the `Pro` row and invites it (no password until set) |
@@ -252,6 +284,7 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
 | `corporate_user_not_found` | 404 | No corporate user has that email (forgot password) |
 | `corporate_not_active` | 403 | The corporate is suspended or rejected |
 | `corporate_review_invalid` | 400 | A review status or payment method outside the accepted vocabulary |
+| `corporate_registration_closed` | 403 | The client named by `clientCode` is inactive, unpublished or does not enable business partners |
 | `corporate_wallet_currency_mismatch` | 409 | A movement in another currency than the wallet's |
 | `corporate_wallet_insufficient` | 409 | A draw-down would take the balance below zero |
 | `corporate_demo_request_not_found` | 404 | No demo request with that id |
@@ -263,9 +296,7 @@ Grants seeded with the migration: `finance` holds `corporates.read`, `corporates
   a payment reference). The payment method is stored and enforced at sign-in; no submission consumes it yet.
 - **Corporate-specific email wording** — the code and password-changed emails reuse the platform's `auth.otp`
   and `auth.password-changed` templates, whose seeded copy addresses an "applicant account".
-- **The client gate on the two client switches** (Q24: *Enable business partners*, *Auto-approve business
-  partners*) — those fields are roadmap item 18. Today every registration lands Pending.
 - **Logo upload** — `logoUrl` is a link; the solution has no object store for corporate logos yet.
-- **Filter by Services** (Form Type / Service Type) on List Corporate — the corporate is not yet bound to a client
-  or a service, so those two filters have nothing to read.
+- **Filter by Services** (Form Type / Service Type) on List Corporate — the corporate is now bound to a client
+  (roadmap item 18), but not to a service or a form type, so those two filters have nothing to read yet.
 

@@ -100,6 +100,7 @@ builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Applicants.Applicant
 // Corporates (roadmap item 19): the PRO / business-partner portal and the IMS corporate surface.
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateCredentials>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateNotifications>();
+builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateProfiles>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateRegistration>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporateAuthentication>();
 builder.Services.AddScoped<OptimaFY.OptimumCore.Application.Corporates.CorporatePasswords>();

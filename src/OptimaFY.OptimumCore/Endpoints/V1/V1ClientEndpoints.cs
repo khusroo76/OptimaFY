@@ -19,6 +19,14 @@ public sealed record SubmitCheckDataRequest(Dictionary<string, JsonElement>? Dat
 public sealed record SetClientPaymentTypeRequest(string? PaymentType);
 
 /// <summary>
+/// The item-18 business-partner switches: can a PRO register against this client, and is such a
+/// registration approved on the spot. An omitted switch keeps its value.
+/// </summary>
+public sealed record SetClientPortalFeaturesRequest(
+    bool? EnableBusinessPartners = null,
+    bool? AutoApproveBusinessPartners = null);
+
+/// <summary>
 /// The client master, its configuration and the key account manager lookup - the module the SPA's
 /// "Clients" section is built on.
 /// <para>
@@ -136,6 +144,18 @@ public static class V1ClientEndpoints
                     error => V1Response.Fail(error, "paymentType")))
             .RequirePermission(Permissions.ClientsWrite)
             .WithName("V1SetClientPaymentType");
+
+        clients.MapPut("/{clientId:guid}/portal-features", async (
+                Guid clientId,
+                SetClientPortalFeaturesRequest request,
+                ClientAdmin admin,
+                CancellationToken cancellationToken) =>
+                (await admin.SetPortalFeaturesAsync(
+                    clientId, request.EnableBusinessPartners, request.AutoApproveBusinessPartners, cancellationToken)).Match(
+                    client => V1Response.Ok(client, "Client portal features set."),
+                    error => V1Response.Fail(error)))
+            .RequirePermission(Permissions.ClientsWrite)
+            .WithName("V1SetClientPortalFeatures");
 
         clients.MapPut("/{clientId:guid}/key-account-manager", async (
                 Guid clientId,

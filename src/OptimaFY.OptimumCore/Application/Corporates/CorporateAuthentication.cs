@@ -62,6 +62,7 @@ public sealed class CorporateAuthentication
     private readonly OptimumCoreDbContext _db;
     private readonly CorporateCredentials _credentials;
     private readonly CorporateNotifications _notifications;
+    private readonly CorporateProfiles _profiles;
     private readonly OtpChallenges _otp;
     private readonly AuthSessions _sessions;
     private readonly TokenService _tokens;
@@ -73,6 +74,7 @@ public sealed class CorporateAuthentication
         OptimumCoreDbContext db,
         CorporateCredentials credentials,
         CorporateNotifications notifications,
+        CorporateProfiles profiles,
         OtpChallenges otp,
         AuthSessions sessions,
         TokenService tokens,
@@ -83,6 +85,7 @@ public sealed class CorporateAuthentication
         _db = db;
         _credentials = credentials;
         _notifications = notifications;
+        _profiles = profiles;
         _otp = otp;
         _sessions = sessions;
         _tokens = tokens;
@@ -242,7 +245,7 @@ public sealed class CorporateAuthentication
             grant.SessionId,
             grant.RefreshToken,
             grant.RefreshExpiresAt,
-            CorporateProfileResponse.From(corporate)));
+            await _profiles.ComposeAsync(corporate, cancellationToken)));
     }
 
     /// <summary>The claims a corporate token carries, for a session that was rotated rather than just opened.</summary>

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using OptimaFY.Core.Common.Errors;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.Core.Time;
@@ -8,7 +9,8 @@ namespace OptimaFY.OptimumCore.Application.Corporates;
 
 /// <summary>
 /// The corporate registration form. Every member is nullable so a missing field answers 400 with the field
-/// named, never a 500 from model binding.
+/// named, never a 500 from model binding. <c>ClientCode</c> is the client the partner registers against
+/// (roadmap item 18): the client must be active, published and accepting business partners.
 /// </summary>
 public sealed record CorporateRegisterRequest(
     string? CorporateName,
@@ -21,11 +23,19 @@ public sealed record CorporateRegisterRequest(
     string? Sponsor = null,
     string? LogoUrl = null,
     string? ContactType = null,
-    string? Address = null);
+    string? Address = null,
+    string? ClientCode = null,
+    string? TradeName = null,
+    string? BusinessActivity = null,
+    string? Website = null,
+    string? CountryOfRegistration = null,
+    string? CountryOfOperation = null,
+    string? City = null);
 
 public sealed record CorporateRegisterResponse(
     Guid CorporateId,
     string CorporateCode,
+    string ClientCode,
     string CorporateName,
     string Email,
     string ReviewStatus);
@@ -78,9 +88,26 @@ public sealed class CorporateRegistration
                 $"'{email}' is already registered to another account.");
         }
 
+        var client = await _db.Clients.AsNoTracking().FirstOrDefaultAsync(
+            item => item.ClientCodeNormalized == Client.Normalize(request.ClientCode), cancellationToken);
+
+        if (client is null)
+        {
+            return Result<CorporateRegisterResponse>.Fail(
+                AppError.Validation("clientCode", "Choose a client from the list."));
+        }
+
+        if (!client.IsActive || !client.IsPublished || !client.EnableBusinessPartners)
+        {
+            return Result<CorporateRegisterResponse>.Fail(
+                ErrorCodes.CorporateRegistrationClosed,
+                $"'{client.ClientCode}' does not accept business-partner registrations.");
+        }
+
         var now = _clock.UtcNow;
         var corporate = Corporate.Register(
             Corporate.GenerateCode(),
+            client.Id,
             request.CorporateName!,
             request.CorporateRegistrationId,
             request.CorporateType,
@@ -91,7 +118,20 @@ public sealed class CorporateRegistration
             request.PhoneNumber,
             request.ContactType,
             request.Address,
-            now);
+            now,
+            request.TradeName,
+            request.BusinessActivity,
+            request.Website,
+            request.CountryOfRegistration,
+            request.CountryOfOperation,
+            request.City);
+
+        if (client.AutoApproveBusinessPartners)
+        {
+            corporate.AutoApprove(
+                $"Auto-approved on registration: client {client.ClientCode} accepts business partners with auto-approval.",
+                now);
+        }
 
         var owner = Pro.Register(
             GenerateProCode(),
@@ -115,13 +155,15 @@ public sealed class CorporateRegistration
             UserAuditActions.CorporateRegistered,
             AuditEntityTypes.Corporate,
             corporate.Id,
-            $"Corporate {corporate.CorporateName} ({corporate.CorporateCode}) registered by {email}.");
+            $"Corporate {corporate.CorporateName} ({corporate.CorporateCode}) registered against client " +
+            $"{client.ClientCode} by {email}.");
 
         await _db.SaveChangesAsync(cancellationToken);
 
         return Result<CorporateRegisterResponse>.Ok(new CorporateRegisterResponse(
             corporate.Id,
             corporate.CorporateCode,
+            client.ClientCode,
             corporate.CorporateName,
             corporate.Email,
             CorporateReviewStatuses.ToCode(corporate.ReviewStatus)));
@@ -162,6 +204,41 @@ public sealed class CorporateRegistration
         if (request.Address is { Length: > 500 })
         {
             errors["address"] = ["An address cannot be longer than 500 characters."];
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ClientCode))
+        {
+            errors["clientCode"] = ["A client is required: a business partner registers against a client."];
+        }
+
+        if (request.TradeName is { Length: > 255 })
+        {
+            errors["tradeName"] = ["A trade name cannot be longer than 255 characters."];
+        }
+
+        if (request.BusinessActivity is { Length: > 100 })
+        {
+            errors["businessActivity"] = ["A business activity cannot be longer than 100 characters."];
+        }
+
+        if (request.Website is { Length: > 500 })
+        {
+            errors["website"] = ["A website cannot be longer than 500 characters."];
+        }
+
+        if (request.CountryOfRegistration is { Length: > 100 })
+        {
+            errors["countryOfRegistration"] = ["A country of registration cannot be longer than 100 characters."];
+        }
+
+        if (request.CountryOfOperation is { Length: > 100 })
+        {
+            errors["countryOfOperation"] = ["A country of operation cannot be longer than 100 characters."];
+        }
+
+        if (request.City is { Length: > 100 })
+        {
+            errors["city"] = ["A city cannot be longer than 100 characters."];
         }
 
         return errors;

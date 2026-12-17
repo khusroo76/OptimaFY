@@ -7,7 +7,10 @@ using OptimaFY.OptimumCore.Persistence;
 
 namespace OptimaFY.OptimumCore.Application.Corporates;
 
-/// <summary>The corporate profile form as the portal edits it; an omitted member keeps its value.</summary>
+/// <summary>
+/// The corporate profile form as the portal edits it; an omitted member keeps its value. <c>ClientId</c> is
+/// accepted by the IMS only: the portal cannot move itself to another client (roadmap item 18).
+/// </summary>
 public sealed record CorporateProfileUpdateRequest(
     string? CorporateName = null,
     string? CorporateRegistrationId = null,
@@ -17,7 +20,14 @@ public sealed record CorporateProfileUpdateRequest(
     string? ContactName = null,
     string? PhoneNumber = null,
     string? ContactType = null,
-    string? Address = null);
+    string? Address = null,
+    string? TradeName = null,
+    string? BusinessActivity = null,
+    string? Website = null,
+    string? CountryOfRegistration = null,
+    string? CountryOfOperation = null,
+    string? City = null,
+    Guid? ClientId = null);
 
 /// <summary>The public "Request for demo" form.</summary>
 public sealed record CorporateDemoRequestRequest(
@@ -38,20 +48,44 @@ public sealed class CorporateDirectory
 
     private readonly OptimumCoreDbContext _db;
     private readonly CorporateAuthentication _authentication;
+    private readonly CorporateProfiles _profiles;
     private readonly UserAuditLog _audit;
     private readonly ISystemClock _clock;
 
     public CorporateDirectory(
         OptimumCoreDbContext db,
         CorporateAuthentication authentication,
+        CorporateProfiles profiles,
         UserAuditLog audit,
         ISystemClock clock)
     {
         _db = db;
         _authentication = authentication;
+        _profiles = profiles;
         _audit = audit;
         _clock = clock;
     }
+
+    /// <summary>
+    /// Public: the clients a business partner may register against (roadmap item 18) - active, published
+    /// and with the business-partner switch on. The form's picker reads this; a client with either
+    /// auto-approval or registration off never appears.
+    /// </summary>
+    public async Task<IReadOnlyList<CorporateClientOption>> ListClientsAsync(
+        CancellationToken cancellationToken = default) =>
+        await _db.Clients
+            .AsNoTracking()
+            .Where(client => client.Status == ClientStatus.Active
+                && client.OnboardingStatus == ClientOnboardingStatus.Published
+                && client.EnableBusinessPartners)
+            .OrderBy(client => client.ClientNameEn)
+            .Select(client => new CorporateClientOption(
+                client.ClientCode,
+                client.ClientNameEn,
+                client.ClientNameAr,
+                client.CountryCode,
+                client.AutoApproveBusinessPartners))
+            .ToArrayAsync(cancellationToken);
 
     public async Task<Result<CorporateProfileResponse>> GetProfileAsync(
         Guid proId,
@@ -65,7 +99,7 @@ public sealed class CorporateDirectory
                 ErrorCodes.AccountInactive, "This account is not attached to a corporate.");
         }
 
-        return Result<CorporateProfileResponse>.Ok(CorporateProfileResponse.From(corporate));
+        return Result<CorporateProfileResponse>.Ok(await _profiles.ComposeAsync(corporate, cancellationToken));
     }
 
     public async Task<Result<CorporateProfileResponse>> UpdateProfileAsync(
@@ -81,6 +115,13 @@ public sealed class CorporateDirectory
                 ErrorCodes.AccountInactive, "This account is not attached to a corporate.");
         }
 
+        if (request.ClientId is { } clientId && clientId != corporate.ClientId)
+        {
+            return Result<CorporateProfileResponse>.Fail(AppError.Validation(
+                "clientId",
+                "The client binding is set at registration; only OptimaFY can move a corporate to another client."));
+        }
+
         corporate.UpdateProfile(
             _clock.UtcNow,
             request.CorporateName,
@@ -91,7 +132,13 @@ public sealed class CorporateDirectory
             request.ContactName,
             request.PhoneNumber,
             request.ContactType,
-            request.Address);
+            request.Address,
+            request.TradeName,
+            request.BusinessActivity,
+            request.Website,
+            request.CountryOfRegistration,
+            request.CountryOfOperation,
+            request.City);
 
         _audit.RecordFor(
             user.Id,
@@ -103,7 +150,7 @@ public sealed class CorporateDirectory
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        return Result<CorporateProfileResponse>.Ok(CorporateProfileResponse.From(corporate));
+        return Result<CorporateProfileResponse>.Ok(await _profiles.ComposeAsync(corporate, cancellationToken));
     }
 
     public async Task<Result<CorporateWalletSummaryResponse>> GetWalletAsync(

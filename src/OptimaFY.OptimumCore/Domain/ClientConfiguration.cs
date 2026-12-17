@@ -82,6 +82,18 @@ public sealed class Client
     /// </summary>
     public string PaymentType { get; private set; } = PaymentTypes.B2B;
 
+    /// <summary>
+    /// The business-partner portal switch (roadmap item 18): when on, a business partner (PRO) may register
+    /// against this client. A corporate registration that names a client with this off is refused.
+    /// </summary>
+    public bool EnableBusinessPartners { get; private set; }
+
+    /// <summary>
+    /// When on, a business partner that registers against this client is approved on the spot instead of
+    /// queued Pending for the IMS review. Only meaningful with <see cref="EnableBusinessPartners"/>.
+    /// </summary>
+    public bool AutoApproveBusinessPartners { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? UpdatedAt { get; private set; }
@@ -214,6 +226,20 @@ public sealed class Client
         }
 
         PaymentType = PaymentTypes.Normalize(paymentType);
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// The two business-partner portal switches. Auto-approval is meaningless without registration, so
+    /// turning registration off turns auto-approval off with it.
+    /// </summary>
+    public void ConfigurePortalFeatures(
+        bool enableBusinessPartners,
+        bool autoApproveBusinessPartners,
+        DateTimeOffset now)
+    {
+        EnableBusinessPartners = enableBusinessPartners;
+        AutoApproveBusinessPartners = enableBusinessPartners && autoApproveBusinessPartners;
         UpdatedAt = now;
     }
 

@@ -379,6 +379,20 @@ The Jira columns on the screen (`jiraIsDefault`, `jiraProjectKey`, `jiraId`) are
 no Jira integration and the backend does not carry them. They are dropped from the contract, not
 modelled.
 
+**Built so far (first slice, migration `AddCorporateClientBinding`):** the *Portal features* block's two
+business-partner switches — `EnableBusinessPartners` / `AutoApproveBusinessPartners` on the client master,
+written through `PUT /api/v1/core/clients/{clientId}/portal-features` (`clients.write`; an omitted switch
+keeps its value, and turning registration off turns auto-approval off with it) and printed on the client
+read model — with their consumer in the corporate portal (item 19): the anonymous picker
+`GET /api/v1/core/corporate/clients` and a `clientCode` gate on `POST /api/v1/core/corporate/register`
+(`403 corporate_registration_closed` when the client is inactive, unpublished or switched off;
+auto-approval lands the corporate `Active` instead of `Pending`), the corporate's client binding with the
+IMS `clientCode` filter and rebind, and the corporate profile fields (trade name, business activity,
+website, countries of registration and operation, city). Still open from the table above: alias name and
+URL name, SMS gateway and authentication method, reference-based registration and feedback flags,
+description EN/AR, the branding links, the logo (item 3 / R12), the eight counters, and the list filters,
+sorts and export.
+
 **Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
 it, the eight counters are derived from rows that already exist plus the stores this item adds (the
 user→client link, reference codes, feedback), and the list filters, sorts and export are covered by tests.
@@ -426,9 +440,39 @@ demo requests) — see
 user sets a first password; `corporate_user_not_found`; the `corporate.password-changed` audit action and the
 `auth.password-changed` email.
 
-**Still open:** the B2B case submission and the three payment methods' draw-down, the client gate on the
-item-18 switches (Q24), corporate-specific email wording (the code and password-changed emails reuse the
-applicant templates), logo upload, and the *Filter by Services* filters.
+**Built since (slice 3, migration `AddCorporateClientBinding`):** the client gate from the item-18 switches
+(Q24) — a registration names the client it registers against (`clientCode`), the anonymous
+`GET /api/v1/core/corporate/clients` picker lists the active, published clients that accept business
+partners, `403 corporate_registration_closed` refuses the rest, and a client with auto-approval on lands the
+corporate `Active` instead of `Pending`; the corporate's client binding (printed on the profile as
+`clientId` / `clientCode` / `clientName`, IMS filter `clientCode`, IMS rebind through
+`PUT /api/v1/core/corporates/{corporateId}`); the reviewer's name (`reviewedByName`) on the profile; and the
+extra profile fields (trade name, business activity, website, countries of registration and operation,
+city).
+
+**Still open:** the B2B case submission and the three payment methods' draw-down, corporate-specific email
+wording (the code and password-changed emails reuse the applicant templates), logo upload, and the
+*Filter by Services* filters (the corporate is now bound to a client, but not to a service or a form type).
+
+**Slice plan (agreed 2026-12-17, decisions recorded):** the four open questions were settled as follows —
+a corporate-submitted case is **for a person the corporate user submits on behalf of** (an `Applicant` row
+under the corporate's client, so that person can sign in later); roles are **free combinations of
+permission flags** (`create_case`, `view_billing`, `view_all_cases`, `manage_users`); a corporate
+auto-approved without a payment method **signs in but is refused at submission** with
+`corporate_payment_method_required` until Finance picks one; invoices are **records only** (no PDF).
+
+| Slice | Scope | Status |
+|---|---|---|
+| 3 | Client binding + the item-18 gate (above) | **built** |
+| 4 | Corporate permission flags on `Pro`, a `corporate_permission` claim, `corporate_permission_denied`, the `corporate_not_active` trade gate, and portal user management shared with IMS | planned |
+| 5 | B2B case submission: submitter fields on `CaseFile` (`SubmittedByCorporateId` / `SubmittedByUserId` / `SubmittedByUserName`), `by-corporate` internal route, portal `/corporate/packages` and `/corporate/cases` (cards, filters, rows, insufficiencies, notifications), IMS corporate Applications tab | planned |
+| 6 | `CorporateCharge` and the three payment methods' draw-down (`wallet_top_up`, `monthly_invoice`, `pay_on_submit` held in `CorporatePendingSubmission` until the payment reference is validated) | planned |
+| 7 | `CorporateInvoice` / `CorporateInvoiceLine`, monthly generation, the portal billing summary and invoices (gate `view_billing`), IMS invoice endpoints | planned |
+| 8 | IMS List Corporate and detail tabs catch-up (KPIs, filters, counters, Applications/Users/Billing tabs, export if the client list has one) | planned |
+| 9 | Polish: corporate email wording, *Filter by Services* via the client binding; logo upload stays blocked on item 3 / R12 | planned |
+
+Each slice is one migration (where needed), service + endpoints + tests, and this wiki updated in the same
+commit, so the Azure DevOps code wiki shows exactly how far the build has got if work resumes later.
 
 **Done when:** a corporate can register, be approved, sign in, top up, submit a B2B case under one of
 the three payment methods, and an IMS user can see the corporate, its users, its wallet and the demo

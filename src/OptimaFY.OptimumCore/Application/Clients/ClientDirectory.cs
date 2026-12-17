@@ -34,7 +34,9 @@ public sealed record ClientResponse(
     IReadOnlyList<string>? Missing = null,
     string? CountryCode = null,
     string? CountrySnapshotJson = null,
-    string PaymentType = Domain.PaymentTypes.B2B);
+    string PaymentType = Domain.PaymentTypes.B2B,
+    bool EnableBusinessPartners = false,
+    bool AutoApproveBusinessPartners = false);
 
 /// <summary>Filters for <c>GET /api/v1/core/clients</c>. Every member is optional.</summary>
 public sealed record ClientQuery(string? Search = null, Guid? KamAgentId = null, string? Status = null);
@@ -223,7 +225,9 @@ public sealed class ClientDirectory
                 Missing: missing,
                 CountryCode: client.CountryCode,
                 CountrySnapshotJson: client.CountrySnapshotJson,
-                PaymentType: client.PaymentType);
+                PaymentType: client.PaymentType,
+                EnableBusinessPartners: client.EnableBusinessPartners,
+                AutoApproveBusinessPartners: client.AutoApproveBusinessPartners);
         }).ToArray();
     }
 

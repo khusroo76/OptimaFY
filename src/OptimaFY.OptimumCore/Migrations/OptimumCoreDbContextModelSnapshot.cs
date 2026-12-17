@@ -758,6 +758,9 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.Property<DateTimeOffset?>("ApprovedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("AutoApproveBusinessPartners")
+                        .HasColumnType("bit");
+
                     b.Property<string>("ClientAddressAr")
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
@@ -802,6 +805,9 @@ namespace OptimaFY.OptimumCore.Migrations
 
                     b.Property<DateTimeOffset?>("DeactivatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("EnableBusinessPartners")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("KamAgentId")
                         .HasColumnType("uniqueidentifier");
@@ -2120,6 +2126,17 @@ namespace OptimaFY.OptimumCore.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("BusinessActivity")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("ContactName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -2146,6 +2163,14 @@ namespace OptimaFY.OptimumCore.Migrations
                     b.Property<string>("CorporateType")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("CountryOfOperation")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CountryOfRegistration")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -2192,10 +2217,20 @@ namespace OptimaFY.OptimumCore.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<string>("TradeName")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("Website")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ClientId");
 
                     b.HasIndex("CorporateCode")
                         .IsUnique();
@@ -3795,6 +3830,14 @@ namespace OptimaFY.OptimumCore.Migrations
                         .HasForeignKey("DefinitionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("OptimaFY.OptimumCore.Domain.Corporate", b =>
+                {
+                    b.HasOne("OptimaFY.OptimumCore.Domain.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("OptimaFY.OptimumCore.Domain.CorporateWalletEntry", b =>

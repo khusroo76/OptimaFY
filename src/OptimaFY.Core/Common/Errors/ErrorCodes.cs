@@ -272,6 +272,9 @@ public static class ErrorCodes
     /// <summary>The corporate is pending review, suspended or rejected, so the portal refuses the action.</summary>
     public const string CorporateNotActive = "corporate_not_active";
 
+    /// <summary>The client a corporate named does not accept business-partner registrations (roadmap item 18).</summary>
+    public const string CorporateRegistrationClosed = "corporate_registration_closed";
+
     /// <summary>The review status or payment method is not one of the values the corporate review accepts.</summary>
     public const string CorporateReviewInvalid = "corporate_review_invalid";
 
@@ -307,7 +310,8 @@ public static class ErrorCodes
             or CorporateReviewInvalid => 400,
         Unauthorized or InvalidCredentials or TokenRevoked or RefreshTokenInvalid => 401,
         Forbidden or InvalidSignature or AccountInactive or AccountLocked
-            or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive => 403,
+            or DevOtpNotEnabled or ApplicantInactive or CorporateNotActive
+            or CorporateRegistrationClosed => 403,
         NotFound or InsufficiencyNotFound or DeliveryNotFound or SpokeAlreadyStarted
             or NotificationNotFound or NotificationTemplateNotFound or SlaProfileNotFound
             or UserNotFound or RoleNotFound or OrgUnitNotFound or ProNotFound

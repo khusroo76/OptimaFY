@@ -21,6 +21,13 @@ public static class V1CorporateEndpoints
     {
         var corporate = endpoints.MapGroup("/api/v1/core/corporate").WithTags("Corporate (v1)");
 
+        // Public: the clients a business partner may register against (roadmap item 18). The registration
+        // form's picker reads it; the registration itself refuses any client not listed here.
+        corporate.MapGet("/clients", async (CorporateDirectory directory, CancellationToken cancellationToken) =>
+                V1Response.Ok(await directory.ListClientsAsync(cancellationToken)))
+            .AllowAnonymous()
+            .WithName("V1CorporateClients");
+
         corporate.MapPost("/register", async (
                 CorporateRegisterRequest request,
                 CorporateRegistration registration,

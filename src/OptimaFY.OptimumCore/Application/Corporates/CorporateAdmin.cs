@@ -8,14 +8,15 @@ using OptimaFY.OptimumCore.Persistence;
 
 namespace OptimaFY.OptimumCore.Application.Corporates;
 
-/// <summary>The List Corporate filters: one search box plus the four columns the screen filters on.</summary>
+/// <summary>The List Corporate filters: one search box plus the columns the screen filters on, client included.</summary>
 public sealed record CorporateQuery(
     string? Search = null,
     string? Status = null,
     string? CorporateType = null,
     string? PaymentMethod = null,
     string? Email = null,
-    string? PhoneNumber = null);
+    string? PhoneNumber = null,
+    string? ClientCode = null);
 
 /// <summary>One row of List Corporate: the profile plus the counters the row shows.</summary>
 public sealed record CorporateListItemResponse(
@@ -58,6 +59,7 @@ public sealed class CorporateAdmin
     private readonly OptimumCoreDbContext _db;
     private readonly CorporateCredentials _credentials;
     private readonly CorporateDirectory _directory;
+    private readonly CorporateProfiles _profiles;
     private readonly UserAuditLog _audit;
     private readonly ICurrentUser _currentUser;
     private readonly ISystemClock _clock;
@@ -66,6 +68,7 @@ public sealed class CorporateAdmin
         OptimumCoreDbContext db,
         CorporateCredentials credentials,
         CorporateDirectory directory,
+        CorporateProfiles profiles,
         UserAuditLog audit,
         ICurrentUser currentUser,
         ISystemClock clock)
@@ -73,6 +76,7 @@ public sealed class CorporateAdmin
         _db = db;
         _credentials = credentials;
         _directory = directory;
+        _profiles = profiles;
         _audit = audit;
         _currentUser = currentUser;
         _clock = clock;
@@ -126,6 +130,13 @@ public sealed class CorporateAdmin
             corporates = corporates.Where(corporate => corporate.PhoneNumber == phone);
         }
 
+        if (!string.IsNullOrWhiteSpace(query.ClientCode))
+        {
+            var clientCode = Client.Normalize(query.ClientCode);
+            corporates = corporates.Where(corporate => _db.Clients.Any(client =>
+                client.Id == corporate.ClientId && client.ClientCodeNormalized == clientCode));
+        }
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -177,7 +188,7 @@ public sealed class CorporateAdmin
 
         return corporate is null
             ? Result<CorporateProfileResponse>.Fail(ErrorCodes.CorporateNotFound, "No such corporate.")
-            : Result<CorporateProfileResponse>.Ok(CorporateProfileResponse.From(corporate));
+            : Result<CorporateProfileResponse>.Ok(await _profiles.ComposeAsync(corporate, cancellationToken));
     }
 
     public async Task<Result<CorporateProfileResponse>> UpdateAsync(
@@ -193,6 +204,19 @@ public sealed class CorporateAdmin
             return Result<CorporateProfileResponse>.Fail(ErrorCodes.CorporateNotFound, "No such corporate.");
         }
 
+        // The IMS may (re)bind a corporate to a client - the portal cannot; a legacy corporate has no binding
+        // and this is the only path that can attach one (roadmap item 18).
+        if (request.ClientId is { } clientId && clientId != corporate.ClientId)
+        {
+            if (!await _db.Clients.AnyAsync(client => client.Id == clientId, cancellationToken))
+            {
+                return Result<CorporateProfileResponse>.Fail(AppError.Validation(
+                    "clientId", "No such client."));
+            }
+
+            corporate.AttachClient(clientId, _clock.UtcNow);
+        }
+
         corporate.UpdateProfile(
             _clock.UtcNow,
             request.CorporateName,
@@ -203,7 +227,13 @@ public sealed class CorporateAdmin
             request.ContactName,
             request.PhoneNumber,
             request.ContactType,
-            request.Address);
+            request.Address,
+            request.TradeName,
+            request.BusinessActivity,
+            request.Website,
+            request.CountryOfRegistration,
+            request.CountryOfOperation,
+            request.City);
 
         _audit.Record(
             UserAuditActions.CorporateUpdated,
@@ -213,7 +243,7 @@ public sealed class CorporateAdmin
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        return Result<CorporateProfileResponse>.Ok(CorporateProfileResponse.From(corporate));
+        return Result<CorporateProfileResponse>.Ok(await _profiles.ComposeAsync(corporate, cancellationToken));
     }
 
     /// <summary>
@@ -266,7 +296,7 @@ public sealed class CorporateAdmin
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        return Result<CorporateProfileResponse>.Ok(CorporateProfileResponse.From(corporate));
+        return Result<CorporateProfileResponse>.Ok(await _profiles.ComposeAsync(corporate, cancellationToken));
     }
 
     /// <summary>The per-row counters: members, pending invitations and the wallet balance.</summary>
@@ -296,14 +326,16 @@ public sealed class CorporateAdmin
             .Select(entry => new CorporateLedgerLine(entry.CorporateId, entry.SignedAmount, entry.Currency))
             .ToArrayAsync(cancellationToken);
 
+        var profiles = await _profiles.ComposeAsync(corporates, cancellationToken);
+
         return corporates
-            .Select(corporate =>
+            .Select((corporate, index) =>
             {
                 var entries = ledger.Where(entry => entry.CorporateId == corporate.Id).ToArray();
                 var corporateMembers = members.Where(member => member.CorporateId == corporate.Id).ToArray();
 
                 return new CorporateListItemResponse(
-                    CorporateProfileResponse.From(corporate),
+                    profiles[index],
                     corporateMembers.Length,
                     corporateMembers.Count(member => invitations.Contains(member.ProId)),
                     entries.Sum(entry => entry.SignedAmount),

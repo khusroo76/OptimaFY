@@ -1428,7 +1428,12 @@ future or stale `paidAt` (7-day capture window), and stores one `ApplicantPaymen
 (`409 conflict` on reuse by an active record; a `Rejected` row from a refused case is retried with the same
 reference). For a `B2B` client payment is skipped and no row is written. Clients default to `B2B`; staff switch
 a client with `PUT /api/v1/core/clients/{clientId}/payment-type` (`{ "paymentType": "B2C" }`, permission
-`clients.write`). The dashboard (`GET /dashboard`) carries `paymentType`.
+`clients.write`). The dashboard (`GET /dashboard`) carries `paymentType`. The same permission sets a client's
+business-partner portal switches (roadmap item 18) with
+`PUT /api/v1/core/clients/{clientId}/portal-features`
+(`{ "enableBusinessPartners": true, "autoApproveBusinessPartners": false }`; both optional, an omitted switch
+keeps its value, and turning registration off turns auto-approval off with it). The client read model carries
+`enableBusinessPartners` and `autoApproveBusinessPartners`.
 
 **OCR.** Every case-document upload runs `IDocumentOcrEngine`: the shipped `StubDocumentOcrEngine` is
 deterministic and parses MRZ zone text with `PassportMrz` (detected type `PASSPORT`, extracted fields); setting
@@ -1457,7 +1462,8 @@ failure tables live in
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/corporate/register` | Anonymous | Self registration → **201**, corporate `Pending`, registering person becomes the primary owner |
+| POST | `/corporate/register` | Anonymous | Self registration → **201**; requires `clientCode` (roadmap item 18: the client must be active, published and have `enableBusinessPartners`; `403 corporate_registration_closed` otherwise); lands `Pending` - or `Active` with no payment method when the client's `autoApproveBusinessPartners` is on; registering person becomes the primary owner |
+| GET | `/corporate/clients` | Anonymous | The registration form's client picker: active, published clients with `enableBusinessPartners`, each with `autoApprove` |
 | POST | `/corporate/sign-in` | Anonymous | Step 1: `{ email, password, isDev? }` → `CorporateChallengeResponse` (never a token) |
 | POST | `/corporate/verify-otp` | Anonymous | Step 2: `{ challengeId, otp }` → `CorporateSessionResponse` (role `pro`, `user`, `profile`, refresh pair) |
 | POST | `/corporate/password/change/request` | `policy.corporate` | `{ currentPassword, isDev? }` → code for the password change |
@@ -1466,7 +1472,7 @@ failure tables live in
 | POST | `/corporate/demo-requests` | Anonymous | `{ fullName, email, phoneNumber?, corporateName?, message? }` → **201** |
 | GET / PUT | `/corporate/profile` | `policy.corporate` | The corporate profile; PUT is a partial edit |
 | GET | `/corporate/wallet` | `policy.corporate` | `{ currency, totalToppedUp, totalUsed, balance, entries[] }` — sums of the ledger |
-| GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
+| GET | `/corporates` | `corporates.read` | List Corporate: `search`, `status`, `corporateType`, `paymentMethod`, `email`, `phoneNumber`, `clientCode`, paged, with `memberCount`, `pendingInvitations`, `walletBalance` |
 | GET | `/corporates/summary` | `corporates.read` | The KPI strip (corporates, pending, users, wallet, demo requests) |
 | GET / PUT | `/corporates/{corporateId}` | `corporates.read` / `corporates.write` | One profile; the edit |
 | POST | `/corporates/{corporateId}/review` | `corporates.review` | `{ reviewStatus, paymentMethod?, remarks? }` — status + payment method is the approval |

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OptimaFY.Core.Common.Results;
 using OptimaFY.OptimumCore.Application;
+using OptimaFY.OptimumCore.Application.Clients;
 using OptimaFY.OptimumCore.Application.Corporates;
 using OptimaFY.OptimumCore.Domain;
 using OptimaFY.OptimumCore.Persistence;
@@ -11,7 +12,9 @@ namespace OptimaFY.Tests.OptimumCore;
 
 /// <summary>
 /// Shared setup for the corporate suites: the registration form a corporate posts on the public portal, the
-/// review call the IMS makes, and the two-step sign-in a corporate user walks through.
+/// review call the IMS makes, and the two-step sign-in a corporate user walks through. Registration names a
+/// client (roadmap item 18), so the fixture publishes one with the business-partner switch on before the
+/// first registration.
 /// </summary>
 internal static class CorporateFixture
 {
@@ -19,13 +22,60 @@ internal static class CorporateFixture
     public const string ContactName = "Layla Hassan";
     public const string Email = "layla@alnoor.example";
     public const string Password = "Optima#2026-corporate";
+    public const string ClientCode = "SCE";
 
     public static AuthOptions DevOptions => new() { AllowDevOtpResponse = true };
+
+    /// <summary>
+    /// Publishes a client through the real onboarding flow and sets its business-partner switches. The first
+    /// client on a harness walks the onboarding fixture; later codes adopt the global catalogue it created.
+    /// </summary>
+    public static async Task<Client> PrepareClientAsync(
+        OptimumCoreHarness harness,
+        string clientCode = ClientCode,
+        bool enableBusinessPartners = true,
+        bool autoApproveBusinessPartners = false)
+    {
+        var snapshot = await harness.ReadAsync(async services =>
+        {
+            var db = services.GetRequiredService<OptimumCoreDbContext>();
+
+            return new
+            {
+                Any = await db.Clients.AnyAsync(),
+                Existing = await db.Clients.FirstOrDefaultAsync(client => client.ClientCode == clientCode),
+            };
+        });
+
+        var client = snapshot.Existing ?? (snapshot.Any
+            ? await harness.CreateAdditionalPublishedClientAsync(clientCode)
+            : await harness.CreatePublishedClientAsync(clientCode));
+
+        var updated = await harness.WriteAsync(services => services.GetRequiredService<ClientAdmin>()
+            .SetPortalFeaturesAsync(client.Id, enableBusinessPartners, autoApproveBusinessPartners));
+
+        Assert.True(updated.IsSuccess, updated.Error?.Message);
+
+        return client;
+    }
+
+    /// <summary>Publishes the default client when the harness has none yet, so a registration has one to name.</summary>
+    public static async Task EnsureClientAsync(OptimumCoreHarness harness)
+    {
+        var exists = await harness.ReadAsync(services => services.GetRequiredService<OptimumCoreDbContext>()
+            .Clients.AnyAsync(client => client.ClientCode == ClientCode));
+
+        if (!exists)
+        {
+            await PrepareClientAsync(harness);
+        }
+    }
 
     public static CorporateRegisterRequest RegisterRequest(
         string corporateName = CorporateName,
         string email = Email,
-        string? password = Password) => new(
+        string? password = Password,
+        string? clientCode = ClientCode) => new(
             CorporateName: corporateName,
             ContactName: ContactName,
             Email: email,
@@ -35,13 +85,18 @@ internal static class CorporateFixture
             CorporateType: "LIMITED_LIABILITY",
             Sponsor: "OptimaFY",
             ContactType: "OWNER",
-            Address: "Riyadh");
+            Address: "Riyadh",
+            ClientCode: clientCode);
 
-    public static Task<Result<CorporateRegisterResponse>> RegisterAsync(
+    public static async Task<Result<CorporateRegisterResponse>> RegisterAsync(
         OptimumCoreHarness harness,
-        CorporateRegisterRequest? request = null) =>
-        harness.WriteAsync(services => services.GetRequiredService<CorporateRegistration>()
+        CorporateRegisterRequest? request = null)
+    {
+        await EnsureClientAsync(harness);
+
+        return await harness.WriteAsync(services => services.GetRequiredService<CorporateRegistration>()
             .RegisterAsync(request ?? RegisterRequest()));
+    }
 
     public static async Task<Corporate> RegisteredAsync(
         OptimumCoreHarness harness,
