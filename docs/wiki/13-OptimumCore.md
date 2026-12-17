@@ -461,6 +461,7 @@ level never has to know the enum's names. `POST /org-units` is the master-data g
 own, so a rota editor can keep an office current without being able to move the tree.
 
 | GET · POST | `/api/v1/core/clients` | `clients.read` · `clients.write` |
+| GET | `/api/v1/core/clients/export` | `clients.read` (CSV of the filtered, sorted list — item 18) |
 | GET · PUT | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
 | PUT | `/api/v1/core/clients/{clientId}/profile` | `clients.write` (identity, service configuration, portal switches, descriptions, branding links — item 18) |
 | PATCH | `/api/v1/core/clients/{clientId}/activate` · `/deactivate` | `clients.deactivate` |

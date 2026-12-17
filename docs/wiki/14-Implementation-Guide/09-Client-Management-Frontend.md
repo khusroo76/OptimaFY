@@ -94,7 +94,8 @@ falls back to 25 when you send something out of range.
 
 | Method | Path | Permission | Body / query |
 |---|---|---|---|
-| `GET` | `/api/v1/core/clients` | `clients.read` | `?search=&kamAgentId=&status=Active\|Inactive&pageNumber=&pageSize=` |
+| `GET` | `/api/v1/core/clients` | `clients.read` | `?search=&kamAgentId=&status=Active\|Inactive&serviceProvider=&serviceType=&paymentGateway=&smsGateway=&authenticationMethod=&enableBusinessPartners=&autoApproveBusinessPartners=&enableReferenceBasedRegistration=&enableFeedback=&sort=&direction=&pageNumber=&pageSize=` |
+| `GET` | `/api/v1/core/clients/export` | `clients.read` | the same filters and sort, unpaged — a `text/csv` download (`clients-YYYYMMDD-HHmmss.csv`); columns `clientCode, clientNameEn, clientNameAr, aliasName, urlName, status, countryCode, paymentType, serviceProvider, serviceType, paymentGateway, smsGateway, authenticationMethod, enableBusinessPartners, autoApproveBusinessPartners, enableReferenceBasedRegistration, enableFeedback, kamName, createdAt, updatedAt` |
 | `POST` | `/api/v1/core/clients` | `clients.write` | `{ clientCode, clientNameEn, clientAddressEn, kamAgentId?, clientNameAr?, clientAddressAr? }` |
 | `GET` | `/api/v1/core/clients/{clientId}` | `clients.read` | — |
 | `PUT` | `/api/v1/core/clients/{clientId}` | `clients.write` | `{ clientNameEn?, clientAddressEn?, clientNameAr?, clientAddressAr? }` |
@@ -165,6 +166,16 @@ least one check adopted. `missing` lists what is still absent — `"client-inact
 `"checks"` — so the list can render one badge and one tooltip instead of three booleans. It is the same
 rule the case engine applies before it starts a case, so a client the UI calls *ready* is exactly one that
 will not be refused at activation.
+
+The list filters on `search`, `kamAgentId`, `status`, the five service-configuration fields
+(`serviceProvider`, `serviceType`, `paymentGateway`, `smsGateway`, `authenticationMethod` — folded, so the
+match is case-insensitive on every provider) and the four portal switches (`enableBusinessPartners`,
+`autoApproveBusinessPartners`, `enableReferenceBasedRegistration`, `enableFeedback`). `sort` is one of
+`clientCode` (default), `clientName`, `createdAt`, `updatedAt`, `serviceProvider`, `paymentGateway`;
+`direction` is `asc` (default) or `desc`; an unknown key falls back to `clientCode` rather than answering
+an error, and every ordering ends on the client code so paging is stable. `GET /clients/export` takes the
+same query without paging and returns the rows as CSV (cells quoted when they carry a comma, a quote or a
+line break).
 
 Two rules the UI must not try to work around, both answered by the case engine and both **409**:
 

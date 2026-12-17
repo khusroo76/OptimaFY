@@ -57,13 +57,38 @@ public static class V1ClientEndpoints
                 string? search,
                 Guid? kamAgentId,
                 string? status,
+                string? serviceProvider,
+                string? serviceType,
+                string? paymentGateway,
+                string? smsGateway,
+                string? authenticationMethod,
+                bool? enableBusinessPartners,
+                bool? autoApproveBusinessPartners,
+                bool? enableReferenceBasedRegistration,
+                bool? enableFeedback,
+                string? sort,
+                string? direction,
                 int? pageNumber,
                 int? pageSize,
                 ClientDirectory directory,
                 CancellationToken cancellationToken) =>
             {
                 var page = await directory.ListAsync(
-                    new ClientQuery(search, kamAgentId, status),
+                    new ClientQuery(
+                        search,
+                        kamAgentId,
+                        status,
+                        serviceProvider,
+                        serviceType,
+                        paymentGateway,
+                        smsGateway,
+                        authenticationMethod,
+                        enableBusinessPartners,
+                        autoApproveBusinessPartners,
+                        enableReferenceBasedRegistration,
+                        enableFeedback,
+                        sort,
+                        direction),
                     V1Paging.Normalise(pageNumber, pageSize),
                     cancellationToken);
 
@@ -71,6 +96,51 @@ public static class V1ClientEndpoints
             })
             .RequirePermission(Permissions.ClientsRead)
             .WithName("V1ListClients");
+
+        // Roadmap item 18: the same filtered and sorted list as a CSV download, unpaged.
+        clients.MapGet("/export", async (
+                string? search,
+                Guid? kamAgentId,
+                string? status,
+                string? serviceProvider,
+                string? serviceType,
+                string? paymentGateway,
+                string? smsGateway,
+                string? authenticationMethod,
+                bool? enableBusinessPartners,
+                bool? autoApproveBusinessPartners,
+                bool? enableReferenceBasedRegistration,
+                bool? enableFeedback,
+                string? sort,
+                string? direction,
+                ClientDirectory directory,
+                CancellationToken cancellationToken) =>
+            {
+                var rows = await directory.ExportAsync(
+                    new ClientQuery(
+                        search,
+                        kamAgentId,
+                        status,
+                        serviceProvider,
+                        serviceType,
+                        paymentGateway,
+                        smsGateway,
+                        authenticationMethod,
+                        enableBusinessPartners,
+                        autoApproveBusinessPartners,
+                        enableReferenceBasedRegistration,
+                        enableFeedback,
+                        sort,
+                        direction),
+                    cancellationToken);
+
+                return Results.File(
+                    System.Text.Encoding.UTF8.GetBytes(ClientListExport.ToCsv(rows)),
+                    "text/csv",
+                    $"clients-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
+            })
+            .RequirePermission(Permissions.ClientsRead)
+            .WithName("V1ExportClients");
 
         clients.MapPost("/", async (
                 CreateClientRequest request,

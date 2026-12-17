@@ -1540,7 +1540,8 @@ are in [09 · Client Management](14-Implementation-Guide/09-Client-Management-Fr
 
 | Method | Path | Permission |
 |---|---|---|
-| `GET` | `/api/v1/core/clients?search=&kamAgentId=&status=&pageNumber=&pageSize=` | `clients.read` |
+| `GET` | `/api/v1/core/clients?search=&kamAgentId=&status=&serviceProvider=&serviceType=&paymentGateway=&smsGateway=&authenticationMethod=&enableBusinessPartners=&autoApproveBusinessPartners=&enableReferenceBasedRegistration=&enableFeedback=&sort=&direction=&pageNumber=&pageSize=` | `clients.read` (`sort`: `clientCode` / `clientName` / `createdAt` / `updatedAt` / `serviceProvider` / `paymentGateway`, `direction`: `asc` / `desc`, an unknown key falls back to `clientCode`; the five service-configuration filters match case-insensitively) |
+| `GET` | `/api/v1/core/clients/export` (the same filters and sort) | `clients.read` — `text/csv` download of the filtered, sorted list, unpaged |
 | `POST` | `/api/v1/core/clients` | `clients.write` |
 | `GET` · `PUT` | `/api/v1/core/clients/{clientId}` | `clients.read` · `clients.write` |
 | `PUT` | `/api/v1/core/clients/{clientId}/profile` | `clients.write` (identity, service configuration, portal switches, descriptions, branding links — item 18) |

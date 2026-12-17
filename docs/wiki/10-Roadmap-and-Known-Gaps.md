@@ -373,7 +373,7 @@ design shows or cannot save it. The audit against the four screens found:
 | Branding and links | Base URL, home page, support URL, about us URL, privacy policy URL, terms of use URL, pricing URL, YouTube URL | — |
 | Logo | Upload / replace / remove; the list shows the logo | — (no object store; item 3 covers evidence storage) |
 | Counters | Forms (= checks adopted by the client), applications, applications in progress, business partners, client users, reference codes, feedback, last reference code used at | one of the eight (client checks) |
-| List | Filter on the five service-configuration fields and the four portal flags; sort on client code, name, created, updated, service provider, payment gateway; export | filters are narrower; no export |
+| List | Filter on the five service-configuration fields and the four portal flags; sort on client code, name, created, updated, service provider, payment gateway; export | built in slice 2 below (filters, six sorts, CSV export) |
 
 The Jira columns on the screen (`jiraIsDefault`, `jiraProjectKey`, `jiraId`) are dead: the solution has
 no Jira integration and the backend does not carry them. They are dropped from the contract, not
@@ -399,8 +399,17 @@ above over-read "service provider/type/payment gateway exist"), the two remainin
 `AboutUsUrl`, `PrivacyPolicyUrl`, `TermsOfUseUrl`, `PricingUrl`, `YouTubeUrl`) — nineteen columns on
 `Clients`, written through `PUT /api/v1/core/clients/{clientId}/profile` (`clients.write`; omitted keeps,
 empty string clears, a link must be an absolute http(s) URL, field-keyed `validation_failed` before anything
-is stored, `client.updated` audit + timeline row) and printed on the client read model. **Still open from the
-table above:** the logo (item 3 / R12), the eight counters, and the list filters, sorts and export.
+is stored, `client.updated` audit + timeline row) and printed on the client read model.
+
+**Built since (item 18, slice 2):** the *List* block — `GET /api/v1/core/clients` now filters on the five
+service-configuration fields (`serviceProvider`, `serviceType`, `paymentGateway`, `smsGateway`,
+`authenticationMethod`, matched case-insensitively) and the four portal switches
+(`enableBusinessPartners`, `autoApproveBusinessPartners`, `enableReferenceBasedRegistration`,
+`enableFeedback`), sorts on `clientCode` / `clientName` / `createdAt` / `updatedAt` / `serviceProvider` /
+`paymentGateway` in `asc` / `desc` (an unknown key falls back to `clientCode`; every ordering ends on the
+client code so paging is stable), and `GET /api/v1/core/clients/export` (`clients.read`) downloads the same
+filtered, sorted rows unpaged as RFC 4180 CSV (`ClientListExport`, 20 columns). **Still open from the table
+above:** the logo (item 3 / R12) and the eight counters.
 
 **Done when:** every block above is readable and writable through the client API, IMS `/clients` shows
 it, the eight counters are derived from rows that already exist plus the stores this item adds (the

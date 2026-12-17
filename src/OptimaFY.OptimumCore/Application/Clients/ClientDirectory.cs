@@ -57,8 +57,27 @@ public sealed record ClientResponse(
     string? PricingUrl = null,
     string? YouTubeUrl = null);
 
-/// <summary>Filters for <c>GET /api/v1/core/clients</c>. Every member is optional.</summary>
-public sealed record ClientQuery(string? Search = null, Guid? KamAgentId = null, string? Status = null);
+/// <summary>
+/// Filters and sort for <c>GET /api/v1/core/clients</c> and its CSV export (roadmap item 18). Every member is
+/// optional; <c>Sort</c> is one of <c>clientCode</c> (the default), <c>clientName</c>, <c>createdAt</c>,
+/// <c>updatedAt</c>, <c>serviceProvider</c> or <c>paymentGateway</c>, and <c>Direction</c> is <c>asc</c> (the
+/// default) or <c>desc</c>.
+/// </summary>
+public sealed record ClientQuery(
+    string? Search = null,
+    Guid? KamAgentId = null,
+    string? Status = null,
+    string? ServiceProvider = null,
+    string? ServiceType = null,
+    string? PaymentGateway = null,
+    string? SmsGateway = null,
+    string? AuthenticationMethod = null,
+    bool? EnableBusinessPartners = null,
+    bool? AutoApproveBusinessPartners = null,
+    bool? EnableReferenceBasedRegistration = null,
+    bool? EnableFeedback = null,
+    string? Sort = null,
+    string? Direction = null);
 
 /// <summary>
 /// The read model for the client master. The KAM lookup lives here too because it is the same
@@ -76,8 +95,32 @@ public sealed class ClientDirectory
         PageRequest page,
         CancellationToken cancellationToken = default)
     {
-        var clients = _db.Clients.AsNoTracking();
+        var window = await Ordered(Filtered(_db.Clients.AsNoTracking(), query), query)
+            .ToPagedResponseAsync(page, cancellationToken);
 
+        return new PagedResponse<ClientResponse>(
+            await ProjectAsync(window.Items, cancellationToken),
+            window.Page,
+            window.PageSize,
+            window.TotalCount);
+    }
+
+    /// <summary>
+    /// Every client the filters match, in the list's order, for the CSV export: the same filter and sort rules
+    /// as <see cref="ListAsync"/> without paging.
+    /// </summary>
+    public async Task<ClientResponse[]> ExportAsync(
+        ClientQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var clients = await Ordered(Filtered(_db.Clients.AsNoTracking(), query), query)
+            .ToArrayAsync(cancellationToken);
+
+        return await ProjectAsync(clients, cancellationToken);
+    }
+
+    private static IQueryable<Client> Filtered(IQueryable<Client> clients, ClientQuery query)
+    {
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim();
@@ -100,16 +143,91 @@ public sealed class ClientDirectory
             clients = clients.Where(client => client.Status == status);
         }
 
-        var window = await clients
-            .OrderBy(client => client.ClientCode)
-            .ToPagedResponseAsync(page, cancellationToken);
+        // The five service-configuration fields of the item-18 list filter, folded so the match is
+        // case-insensitive on every provider, as SQL Server's collation makes it.
+        if (Fold(query.ServiceProvider) is { } serviceProvider)
+        {
+            clients = clients.Where(client =>
+                client.ServiceProvider != null && client.ServiceProvider.ToUpper() == serviceProvider);
+        }
 
-        return new PagedResponse<ClientResponse>(
-            await ProjectAsync(window.Items, cancellationToken),
-            window.Page,
-            window.PageSize,
-            window.TotalCount);
+        if (Fold(query.ServiceType) is { } serviceType)
+        {
+            clients = clients.Where(client =>
+                client.ServiceType != null && client.ServiceType.ToUpper() == serviceType);
+        }
+
+        if (Fold(query.PaymentGateway) is { } paymentGateway)
+        {
+            clients = clients.Where(client =>
+                client.PaymentGateway != null && client.PaymentGateway.ToUpper() == paymentGateway);
+        }
+
+        if (Fold(query.SmsGateway) is { } smsGateway)
+        {
+            clients = clients.Where(client =>
+                client.SmsGateway != null && client.SmsGateway.ToUpper() == smsGateway);
+        }
+
+        if (Fold(query.AuthenticationMethod) is { } authenticationMethod)
+        {
+            clients = clients.Where(client =>
+                client.AuthenticationMethod != null && client.AuthenticationMethod.ToUpper() == authenticationMethod);
+        }
+
+        if (query.EnableBusinessPartners is { } enableBusinessPartners)
+        {
+            clients = clients.Where(client => client.EnableBusinessPartners == enableBusinessPartners);
+        }
+
+        if (query.AutoApproveBusinessPartners is { } autoApproveBusinessPartners)
+        {
+            clients = clients.Where(client => client.AutoApproveBusinessPartners == autoApproveBusinessPartners);
+        }
+
+        if (query.EnableReferenceBasedRegistration is { } enableReferenceBasedRegistration)
+        {
+            clients = clients.Where(client =>
+                client.EnableReferenceBasedRegistration == enableReferenceBasedRegistration);
+        }
+
+        if (query.EnableFeedback is { } enableFeedback)
+        {
+            clients = clients.Where(client => client.EnableFeedback == enableFeedback);
+        }
+
+        return clients;
     }
+
+    /// <summary>
+    /// The list's ordering. An unknown sort key falls back to the client code rather than refusing the
+    /// request, and every ordering ends on the client code so the paging is stable.
+    /// </summary>
+    private static IQueryable<Client> Ordered(IQueryable<Client> clients, ClientQuery query)
+    {
+        var descending = string.Equals(query.Direction?.Trim(), "desc", StringComparison.OrdinalIgnoreCase);
+
+        IOrderedQueryable<Client> ordered = (query.Sort?.Trim().ToLowerInvariant()) switch
+        {
+            "clientname" => Order(clients, client => client.ClientNameEn, descending),
+            "createdat" => Order(clients, client => client.CreatedAt, descending),
+            "updatedat" => Order(clients, client => client.UpdatedAt, descending),
+            "serviceprovider" => Order(clients, client => client.ServiceProvider, descending),
+            "paymentgateway" => Order(clients, client => client.PaymentGateway, descending),
+            _ => Order(clients, client => client.ClientCode, descending),
+        };
+
+        return ordered.ThenBy(client => client.ClientCode);
+    }
+
+    private static IOrderedQueryable<Client> Order<TKey>(
+        IQueryable<Client> clients,
+        System.Linq.Expressions.Expression<Func<Client, TKey>> selector,
+        bool descending) =>
+        descending ? clients.OrderByDescending(selector) : clients.OrderBy(selector);
+
+    private static string? Fold(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
 
     public async Task<Result<ClientResponse>> GetAsync(Guid clientId, CancellationToken cancellationToken = default)
     {
